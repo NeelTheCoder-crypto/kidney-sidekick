@@ -57,7 +57,16 @@ Express 5 API server. Routes live in `src/routes/` and use `@workspace/api-zod` 
 - Entry: `src/index.ts` — reads `PORT`, starts Express
 - App setup: `src/app.ts` — mounts CORS, JSON/urlencoded parsing, routes at `/api`
 - Routes: `src/routes/index.ts` mounts sub-routers; `src/routes/health.ts` exposes `GET /health` (full path: `/api/health`)
-- Depends on: `@workspace/db`, `@workspace/api-zod`
+- Depends on: `@workspace/db`, `@workspace/api-zod`, `zod`
+
+#### Kidney Sidekick — Food Checker API
+
+- `src/routes/food.ts` — Food safety checker for CKD patients
+  - `GET /api/` — API info and traffic light legend
+  - `POST /api/food/check` — Accepts `{ food_name: string }`, returns `{ food_name, safety_rating, nutrients, explanation }`
+  - Traffic light ratings: Green (safe), Yellow (moderate), Red (avoid)
+  - Mock nutrient data: potassium_mg, sodium_mg, protein_g for 18 common foods
+  - Graceful fallback: unknown foods return Yellow with a "consult your dietitian" message
 - `pnpm --filter @workspace/api-server run dev` — run the dev server
 - `pnpm --filter @workspace/api-server run build` — production esbuild bundle (`dist/index.cjs`)
 - Build bundles an allowlist of deps (express, cors, pg, drizzle-orm, zod, etc.) and externalizes the rest
