@@ -114,6 +114,12 @@ Generated React Query hooks from OpenAPI spec.
 
 Utility scripts. Each script is a `.ts` file in `src/` with a matching npm script.
 
+## Known Pitfalls / Historical Bugs Fixed
+
+- **Dynamic JWT import in food route**: Originally used `await import("jsonwebtoken")` inside the route handler. In the esbuild ESM bundle this caused silent failure (jwt.default was undefined), leaving `userId` null and disabling personalization. Fixed by exporting `verifyToken()` from `middlewares/auth.ts` and using a static import.
+- **Field name mismatch in food checker**: `computePersonalizedRating` read `todayTotals.potassium_mg` but the `daily_logs` table stores `total_potassium_mg`. The projected-total check always received `undefined` (treated as 0), so Red ratings were never triggered by running totals. Fixed by aligning field names across the type declaration and the `check()` calls.
+- **Zod import path**: Use `import { z } from "zod"` (not `"zod/v4"`) — esbuild cannot resolve the subpath export with the current workspace setup.
+
 ## NKF/KDOQI Default Threshold Logic
 
 Protein (g/day) = weight_kg × rate based on CKD stage:

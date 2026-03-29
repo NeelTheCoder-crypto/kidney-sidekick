@@ -7,8 +7,7 @@ import {
   dailyLogsTable,
 } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
-import { requireAuth } from "../middlewares/auth";
-import { signToken as _signToken } from "../middlewares/auth";
+import { verifyToken } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
@@ -258,7 +257,7 @@ function findFood(foodName: string): FoodEntry | null {
 
 function computePersonalizedRating(
   entry: FoodEntry,
-  todayTotals: { potassium_mg?: number | null; sodium_mg?: number | null; protein_g?: number | null; phosphorus_mg?: number | null },
+  todayTotals: { total_potassium_mg?: number | null; total_sodium_mg?: number | null; total_protein_g?: number | null; total_phosphorus_mg?: number | null },
   thresholds: { potassium_mg_max?: number | null; sodium_mg_max?: number | null; protein_g_max?: number | null; phosphorus_mg_max?: number | null }
 ): { rating: SafetyRating; warnings: string[] } {
   const warnings: string[] = [];
@@ -277,10 +276,10 @@ function computePersonalizedRating(
     }
   };
 
-  check("potassium", entry.potassium_mg, todayTotals.potassium_mg, thresholds.potassium_mg_max);
-  check("sodium", entry.sodium_mg, todayTotals.sodium_mg, thresholds.sodium_mg_max);
-  check("protein", entry.protein_g, todayTotals.protein_g, thresholds.protein_g_max);
-  check("phosphorus", entry.phosphorus_mg, todayTotals.phosphorus_mg, thresholds.phosphorus_mg_max);
+  check("potassium", entry.potassium_mg, todayTotals.total_potassium_mg, thresholds.potassium_mg_max);
+  check("sodium", entry.sodium_mg, todayTotals.total_sodium_mg, thresholds.sodium_mg_max);
+  check("protein", entry.protein_g, todayTotals.total_protein_g, thresholds.protein_g_max);
+  check("phosphorus", entry.phosphorus_mg, todayTotals.total_phosphorus_mg, thresholds.phosphorus_mg_max);
 
   return { rating, warnings };
 }
@@ -322,14 +321,8 @@ router.post("/food/check", async (req, res) => {
 
   let userId: string | null = null;
   if (token) {
-    try {
-      const jwt = await import("jsonwebtoken");
-      const secret = process.env["SESSION_SECRET"] ?? "fallback-dev-secret";
-      const payload = jwt.default.verify(token, secret) as { user_id: string };
-      userId = payload.user_id;
-    } catch {
-      // Unauthenticated mode — ignore invalid token
-    }
+    const payload = verifyToken(token);
+    if (payload) userId = payload.user_id;
   }
 
   const parse = FoodCheckRequestSchema.safeParse(req.body);
@@ -342,7 +335,7 @@ router.post("/food/check", async (req, res) => {
 
   let excludedFoods: string[] = [];
   let thresholds: { potassium_mg_max?: number | null; sodium_mg_max?: number | null; protein_g_max?: number | null; phosphorus_mg_max?: number | null } = {};
-  let todayTotals: { potassium_mg?: number | null; sodium_mg?: number | null; protein_g?: number | null; phosphorus_mg?: number | null } = {};
+  let todayTotals: { total_potassium_mg?: number | null; total_sodium_mg?: number | null; total_protein_g?: number | null; total_phosphorus_mg?: number | null } = {};
 
   if (userId) {
     const [exclusionRows, thresholdRow, todayLog] = await Promise.all([
