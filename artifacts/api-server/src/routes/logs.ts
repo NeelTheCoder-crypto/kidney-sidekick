@@ -1,0 +1,158 @@
+import { Router, type IRouter } from "express";
+import { z } from "zod";
+import { db } from "@workspace/db";
+import { dailyLogsTable, loggedFoodsTable, nutrientThresholdsTable } from "@workspace/db";
+import { eq, and } from "drizzle-orm";
+import { requireAuth } from "../middlewares/auth";
+
+const router: IRouter = Router();
+
+const LoggedFoodSchema = z.object({
+  meal_type: z.enum(["breakfast", "lunch", "dinner", "snack"]),
+  food_name: z.string().min(1).max(100),
+  quantity: z.number().positive().optional(),
+  calories: z.number().min(0).optional(),
+  protein_g: z.number().min(0).optional(),
+  potassium_mg: z.number().min(0).optional(),
+  sodium_mg: z.number().min(0).optional(),
+  phosphorus_mg: z.number().min(0).optional(),
+  fluid_ml: z.number().min(0).optional(),
+});
+
+const CreateDailyLogSchema = z.object({
+  log_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  foods: z.array(LoggedFoodSchema).min(1),
+});
+
+router.get("/logs/daily", requireAuth, async (req, res) => {
+  const user_id = req.user!.user_id;
+  const { date } = req.query;
+
+  let query = db
+    .select()
+    .from(dailyLogsTable)
+    .where(eq(dailyLogsTable.user_id, user_id));
+
+  let logs;
+  if (date && typeof date === "string") {
+    logs = await db
+      .select()
+      .from(dailyLogsTable)
+      .where(and(eq(dailyLogsTable.user_id, user_id), eq(dailyLogsTable.log_date, date)));
+  } else {
+    logs = await query;
+  }
+
+  const logsWithFoods = await Promise.all(
+    logs.map(async (log) => {
+      const foods = await db
+        .select()
+        .from(loggedFoodsTable)
+        .where(eq(loggedFoodsTable.log_id, log.log_id));
+      return { ...log, foods };
+    })
+  );
+
+  const [thresholds] = await db
+    .select()
+    .from(nutrientThresholdsTable)
+    .where(eq(nutrientThresholdsTable.user_id, user_id))
+    .limit(1);
+
+  res.json({ logs: logsWithFoods, thresholds: thresholds ?? null });
+});
+
+router.post("/logs/daily", requireAuth, async (req, res) => {
+  const user_id = req.user!.user_id;
+  const parse = CreateDailyLogSchema.safeParse(req.body);
+  if (!parse.success) {
+    res.status(400).json({ error: "Invalid request", details: parse.error.issues });
+    return;
+  }
+
+  const { log_date, foods } = parse.data;
+
+  const totals = foods.reduce(
+    (acc, f) => ({
+      total_calories: (acc.total_calories ?? 0) + (f.calories ?? 0),
+      total_protein_g: (acc.total_protein_g ?? 0) + (f.protein_g ?? 0),
+      total_potassium_mg: (acc.total_potassium_mg ?? 0) + (f.potassium_mg ?? 0),
+      total_sodium_mg: (acc.total_sodium_mg ?? 0) + (f.sodium_mg ?? 0),
+      total_phosphorus_mg: (acc.total_phosphorus_mg ?? 0) + (f.phosphorus_mg ?? 0),
+      total_fluid_ml: (acc.total_fluid_ml ?? 0) + (f.fluid_ml ?? 0),
+    }),
+    {
+      total_calories: 0,
+      total_protein_g: 0,
+      total_potassium_mg: 0,
+      total_sodium_mg: 0,
+      total_phosphorus_mg: 0,
+      total_fluid_ml: 0,
+    }
+  );
+
+  const [existing] = await db
+    .select()
+    .from(dailyLogsTable)
+    .where(and(eq(dailyLogsTable.user_id, user_id), eq(dailyLogsTable.log_date, log_date)))
+    .limit(1);
+
+  let log;
+  if (existing) {
+    [log] = await db
+      .update(dailyLogsTable)
+      .set({
+        total_calories: (existing.total_calories ?? 0) + totals.total_calories,
+        total_protein_g: (existing.total_protein_g ?? 0) + totals.total_protein_g,
+        total_potassium_mg: (existing.total_potassium_mg ?? 0) + totals.total_potassium_mg,
+        total_sodium_mg: (existing.total_sodium_mg ?? 0) + totals.total_sodium_mg,
+        total_phosphorus_mg: (existing.total_phosphorus_mg ?? 0) + totals.total_phosphorus_mg,
+        total_fluid_ml: (existing.total_fluid_ml ?? 0) + totals.total_fluid_ml,
+        updated_at: new Date(),
+      })
+      .where(eq(dailyLogsTable.log_id, existing.log_id))
+      .returning();
+  } else {
+    [log] = await db
+      .insert(dailyLogsTable)
+      .values({ user_id, log_date, ...totals })
+      .returning();
+  }
+
+  const loggedFoods = await db
+    .insert(loggedFoodsTable)
+    .values(foods.map((f) => ({ log_id: log.log_id, ...f })))
+    .returning();
+
+  const [thresholds] = await db
+    .select()
+    .from(nutrientThresholdsTable)
+    .where(eq(nutrientThresholdsTable.user_id, user_id))
+    .limit(1);
+
+  const warnings: string[] = [];
+  if (thresholds) {
+    if (thresholds.potassium_mg_max && log.total_potassium_mg! >= thresholds.potassium_mg_max * 0.8) {
+      warnings.push(`Potassium at ${Math.round((log.total_potassium_mg! / thresholds.potassium_mg_max) * 100)}% of daily limit`);
+    }
+    if (thresholds.sodium_mg_max && log.total_sodium_mg! >= thresholds.sodium_mg_max * 0.8) {
+      warnings.push(`Sodium at ${Math.round((log.total_sodium_mg! / thresholds.sodium_mg_max) * 100)}% of daily limit`);
+    }
+    if (thresholds.protein_g_max && log.total_protein_g! >= thresholds.protein_g_max * 0.8) {
+      warnings.push(`Protein at ${Math.round((log.total_protein_g! / thresholds.protein_g_max) * 100)}% of daily limit`);
+    }
+    if (thresholds.phosphorus_mg_max && log.total_phosphorus_mg! >= thresholds.phosphorus_mg_max * 0.8) {
+      warnings.push(`Phosphorus at ${Math.round((log.total_phosphorus_mg! / thresholds.phosphorus_mg_max) * 100)}% of daily limit`);
+    }
+  }
+
+  res.status(201).json({
+    message: "Food logged successfully",
+    log,
+    foods: loggedFoods,
+    warnings,
+    thresholds: thresholds ?? null,
+  });
+});
+
+export default router;

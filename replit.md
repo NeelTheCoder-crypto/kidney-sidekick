@@ -12,9 +12,10 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - **TypeScript version**: 5.9
 - **API framework**: Express 5
 - **Database**: PostgreSQL + Drizzle ORM
+- **Auth**: JWT (jsonwebtoken) + bcryptjs
 - **Validation**: Zod (`zod/v4`), `drizzle-zod`
 - **API codegen**: Orval (from OpenAPI spec)
-- **Build**: esbuild (CJS bundle)
+- **Build**: esbuild (ESM bundle)
 
 ## Structure
 
@@ -28,78 +29,99 @@ artifacts-monorepo/
 │   ├── api-zod/            # Generated Zod schemas from OpenAPI
 │   └── db/                 # Drizzle ORM schema + DB connection
 ├── scripts/                # Utility scripts (single workspace package)
-│   └── src/                # Individual .ts scripts, run via `pnpm --filter @workspace/scripts run <script>`
-├── pnpm-workspace.yaml     # pnpm workspace (artifacts/*, lib/*, lib/integrations/*, scripts)
-├── tsconfig.base.json      # Shared TS options (composite, bundler resolution, es2022)
+│   └── src/                # Individual .ts scripts
+├── pnpm-workspace.yaml     # pnpm workspace
+├── tsconfig.base.json      # Shared TS options
 ├── tsconfig.json           # Root TS project references
 └── package.json            # Root package with hoisted devDeps
 ```
 
 ## TypeScript & Composite Projects
 
-Every package extends `tsconfig.base.json` which sets `composite: true`. The root `tsconfig.json` lists all packages as project references. This means:
-
-- **Always typecheck from the root** — run `pnpm run typecheck` (which runs `tsc --build --emitDeclarationOnly`). This builds the full dependency graph so that cross-package imports resolve correctly. Running `tsc` inside a single package will fail if its dependencies haven't been built yet.
-- **`emitDeclarationOnly`** — we only emit `.d.ts` files during typecheck; actual JS bundling is handled by esbuild/tsx/vite...etc, not `tsc`.
-- **Project references** — when package A depends on package B, A's `tsconfig.json` must list B in its `references` array. `tsc --build` uses this to determine build order and skip up-to-date packages.
+Every package extends `tsconfig.base.json` which sets `composite: true`. Run `pnpm run typecheck` from root.
 
 ## Root Scripts
 
-- `pnpm run build` — runs `typecheck` first, then recursively runs `build` in all packages that define it
+- `pnpm run build` — runs `typecheck` first, then recursively runs `build` in all packages
 - `pnpm run typecheck` — runs `tsc --build --emitDeclarationOnly` using project references
 
 ## Packages
 
 ### `artifacts/api-server` (`@workspace/api-server`)
 
-Express 5 API server. Routes live in `src/routes/` and use `@workspace/api-zod` for request and response validation and `@workspace/db` for persistence.
+Express 5 API server for **Kidney Sidekick** — a CKD food safety app.
 
 - Entry: `src/index.ts` — reads `PORT`, starts Express
-- App setup: `src/app.ts` — mounts CORS, JSON/urlencoded parsing, routes at `/api`
-- Routes: `src/routes/index.ts` mounts sub-routers; `src/routes/health.ts` exposes `GET /health` (full path: `/api/health`)
-- Depends on: `@workspace/db`, `@workspace/api-zod`, `zod`
+- App setup: `src/app.ts` — CORS, JSON parsing, pino logging, routes at `/api`
+- Middleware: `src/middlewares/auth.ts` — JWT auth middleware (`requireAuth`)
 
-#### Kidney Sidekick — Food Checker API
+#### Routes
 
-- `src/routes/food.ts` — Food safety checker for CKD patients
-  - `GET /api/` — API info and traffic light legend
-  - `POST /api/food/check` — Accepts `{ food_name: string }`, returns `{ food_name, safety_rating, nutrients, explanation }`
-  - Traffic light ratings: Green (safe), Yellow (moderate), Red (avoid)
-  - Mock nutrient data: potassium_mg, sodium_mg, protein_g for 18 common foods
-  - Graceful fallback: unknown foods return Yellow with a "consult your dietitian" message
-- `pnpm --filter @workspace/api-server run dev` — run the dev server
-- `pnpm --filter @workspace/api-server run build` — production esbuild bundle (`dist/index.cjs`)
-- Build bundles an allowlist of deps (express, cors, pg, drizzle-orm, zod, etc.) and externalizes the rest
+| File | Path(s) | Auth |
+|------|---------|------|
+| `routes/health.ts` | `GET /api/healthz` | No |
+| `routes/food.ts` | `GET /api/`, `POST /api/food/check` | Optional |
+| `routes/auth.ts` | `POST /api/auth/register`, `POST /api/auth/login` | No |
+| `routes/meals.ts` | `GET/POST /api/meals`, `POST /api/meals/preference`, `GET /api/meals/favorites` | Yes |
+| `routes/logs.ts` | `GET/POST /api/logs/daily` | Yes |
+| `routes/labs.ts` | `POST /api/labs/upload`, `GET /api/labs/trends` | Yes |
+| `routes/preferences.ts` | `GET/POST /api/preferences`, `/preferences/thresholds`, `/preferences/exclusions`, `/preferences/comorbidities` | Yes |
+
+#### Key behaviors
+
+- **Auth**: `POST /api/auth/register` creates user + auto-provisions default NKF/KDOQI nutrient thresholds based on CKD stage, weight, and dialysis type. Returns JWT.
+- **Food Checker**: Works without auth (basic mock data) or with auth (personalized — checks exclusions, projects today's running totals vs thresholds). Returns `Green/Yellow/Red` + full nutrient breakdown + portion guidance.
+- **Diet Logger**: Accumulates daily totals; returns threshold warnings when ≥80% of any daily limit is reached.
+- **Lab Analyzer**: Accepts lab entries, computes trend (increasing/decreasing/stable) and alert level (normal/warning/critical). If potassium is critical, auto-adjusts the user's potassium threshold.
+- **Preferences**: Manages diet type, fluid limits, cuisine preferences, food exclusions, comorbidities, and nutrient thresholds.
 
 ### `lib/db` (`@workspace/db`)
 
-Database layer using Drizzle ORM with PostgreSQL. Exports a Drizzle client instance and schema models.
+Database layer using Drizzle ORM with PostgreSQL.
 
-- `src/index.ts` — creates a `Pool` + Drizzle instance, exports schema
-- `src/schema/index.ts` — barrel re-export of all models
-- `src/schema/<modelname>.ts` — table definitions with `drizzle-zod` insert schemas (no models definitions exist right now)
-- `drizzle.config.ts` — Drizzle Kit config (requires `DATABASE_URL`, automatically provided by Replit)
-- Exports: `.` (pool, db, schema), `./schema` (schema only)
+#### Schema tables
 
-Production migrations are handled by Replit when publishing. In development, we just use `pnpm --filter @workspace/db run push`, and we fallback to `pnpm --filter @workspace/db run push-force`.
+| Table | File |
+|-------|------|
+| `users` | `schema/users.ts` |
+| `comorbidities` | `schema/comorbidities.ts` |
+| `preferences` | `schema/preferences.ts` |
+| `nutrient_thresholds` | `schema/nutrient_thresholds.ts` |
+| `food_exclusions` | `schema/food_exclusions.ts` |
+| `daily_logs` + `logged_foods` | `schema/daily_logs.ts` |
+| `meals` + `meal_preference_logs` | `schema/meals.ts` |
+| `shopping_lists` | `schema/shopping_lists.ts` |
+| `lab_reports` | `schema/lab_reports.ts` |
+| `ai_insights` + `audit_logs` | `schema/ai_insights.ts` |
+| `recipe_qa_logs` | `schema/recipe_qa_logs.ts` |
+
+Push schema: `pnpm --filter @workspace/db run push`
 
 ### `lib/api-spec` (`@workspace/api-spec`)
 
-Owns the OpenAPI 3.1 spec (`openapi.yaml`) and the Orval config (`orval.config.ts`). Running codegen produces output into two sibling packages:
-
-1. `lib/api-client-react/src/generated/` — React Query hooks + fetch client
-2. `lib/api-zod/src/generated/` — Zod schemas
-
+Owns the OpenAPI 3.1 spec and Orval codegen config.
 Run codegen: `pnpm --filter @workspace/api-spec run codegen`
 
 ### `lib/api-zod` (`@workspace/api-zod`)
 
-Generated Zod schemas from the OpenAPI spec (e.g. `HealthCheckResponse`). Used by `api-server` for response validation.
+Generated Zod schemas from OpenAPI spec.
 
 ### `lib/api-client-react` (`@workspace/api-client-react`)
 
-Generated React Query hooks and fetch client from the OpenAPI spec (e.g. `useHealthCheck`, `healthCheck`).
+Generated React Query hooks from OpenAPI spec.
 
 ### `scripts` (`@workspace/scripts`)
 
-Utility scripts package. Each script is a `.ts` file in `src/` with a corresponding npm script in `package.json`. Run scripts via `pnpm --filter @workspace/scripts run <script>`. Scripts can import any workspace package (e.g., `@workspace/db`) by adding it as a dependency in `scripts/package.json`.
+Utility scripts. Each script is a `.ts` file in `src/` with a matching npm script.
+
+## NKF/KDOQI Default Threshold Logic
+
+Protein (g/day) = weight_kg × rate based on CKD stage:
+- Stage 1–3: 0.7 g/kg
+- Stage 4: 0.6 g/kg
+- Stage 5 (no dialysis): 0.575 g/kg
+- Dialysis: 1.1 g/kg
+
+Potassium: 2500 mg (stage 4–5 / dialysis), 3000 mg otherwise
+Sodium: 2300 mg (all stages)
+Phosphorus: 900 mg/day
