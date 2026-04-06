@@ -11,7 +11,7 @@ const ShoppingItemSchema = z.object({
   name: z.string().min(1),
   quantity: z.number().positive(),
   unit: z.string().min(1),
-  category: z.enum(["Produce", "Proteins", "Grains", "Dairy", "Pantry", "Beverages", "Other"]).default("Other"),
+  category: z.enum(["Produce", "Proteins", "Grains", "Dairy", "Pantry", "Beverages", "Manual", "Other"]).default("Other"),
   checked: z.boolean().default(false),
 });
 
@@ -184,6 +184,66 @@ router.post("/shopping/list", requireAuth, async (req, res) => {
   }
 
   res.status(200).json({ message: "Shopping list saved", shopping_list: result });
+});
+
+router.post("/shopping/list/refresh", requireAuth, async (req, res) => {
+  const user_id = req.user!.user_id;
+  const { date } = req.query;
+  const targetDate = (typeof date === "string" && date) || new Date().toISOString().slice(0, 10);
+
+  const [existing] = await db
+    .select()
+    .from(shoppingListsTable)
+    .where(and(eq(shoppingListsTable.user_id, user_id), eq(shoppingListsTable.list_date, targetDate)))
+    .limit(1);
+
+  const existingItems: ShoppingItem[] = (existing?.items as ShoppingItem[]) ?? [];
+  const manualItems = existingItems.filter((item) => item.category === "Manual" || (item as { manual?: boolean }).manual);
+
+  const userMeals = await db
+    .select()
+    .from(mealsTable)
+    .where(and(eq(mealsTable.user_id, user_id), eq(mealsTable.plan_date, targetDate)));
+
+  let sourceMeals = userMeals;
+  if (sourceMeals.length === 0) {
+    const likedRows = await db
+      .select({ meal: mealsTable })
+      .from(mealPreferenceLogsTable)
+      .innerJoin(mealsTable, eq(mealPreferenceLogsTable.meal_id, mealsTable.meal_id))
+      .where(and(eq(mealPreferenceLogsTable.user_id, user_id), eq(mealPreferenceLogsTable.liked, true)))
+      .orderBy(desc(mealPreferenceLogsTable.timestamp))
+      .limit(28);
+    sourceMeals = likedRows.map((r) => r.meal);
+  }
+
+  const allIngredients: Array<{ name: string; quantity: number; unit: string }> = [];
+  for (const meal of sourceMeals) {
+    if (meal.ingredients) allIngredients.push(...meal.ingredients);
+  }
+
+  const planItems = buildItemsFromIngredients(allIngredients);
+  const mergedMap = new Map<string, ShoppingItem>();
+  for (const item of planItems) mergedMap.set(item.name.toLowerCase(), item);
+  for (const item of manualItems) mergedMap.set(item.name.toLowerCase(), item);
+
+  const items = Array.from(mergedMap.values());
+
+  let result;
+  if (existing) {
+    [result] = await db
+      .update(shoppingListsTable)
+      .set({ items, updated_at: new Date() })
+      .where(eq(shoppingListsTable.shopping_list_id, existing.shopping_list_id))
+      .returning();
+  } else {
+    [result] = await db
+      .insert(shoppingListsTable)
+      .values({ user_id, list_date: targetDate, items })
+      .returning();
+  }
+
+  res.json({ message: "Shopping list refreshed from plan", shopping_list: result, source_meal_count: sourceMeals.length });
 });
 
 router.patch("/shopping/list/item", requireAuth, async (req, res) => {

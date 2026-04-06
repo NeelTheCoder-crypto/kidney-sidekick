@@ -66,7 +66,7 @@ const MEAL_TYPE_CONFIG: Record<MealType, { label: string; icon: string; color: s
 };
 
 const MEAL_TYPES: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
-const SHOPPING_CATEGORIES = ["Produce", "Proteins", "Grains", "Dairy", "Pantry", "Beverages", "Other"];
+const SHOPPING_CATEGORIES = ["Produce", "Proteins", "Grains", "Dairy", "Pantry", "Beverages", "Manual", "Other"];
 
 function getWeekDays() {
   const today = new Date();
@@ -592,9 +592,8 @@ export default function MealsScreen() {
   });
 
   const refreshShoppingMutation = useMutation({
-    mutationFn: () => apiFetch<{ shopping_list: ShoppingList }>("/api/shopping/list", {
+    mutationFn: () => apiFetch<{ shopping_list: ShoppingList }>(`/api/shopping/list/refresh?date=${todayStr}`, {
       method: "POST",
-      body: JSON.stringify({ list_date: todayStr, items: [] }),
     }),
     onSuccess: (data) => {
       if (data.shopping_list) {
@@ -919,7 +918,7 @@ export default function MealsScreen() {
                     returnKeyType="done"
                     onSubmitEditing={() => {
                       if (!addShoppingItem.trim()) return;
-                      addShoppingMutation.mutate({ name: addShoppingItem.trim(), quantity: 1, unit: "item", category: "Other", checked: false });
+                      addShoppingMutation.mutate({ name: addShoppingItem.trim(), quantity: 1, unit: "item", category: "Manual", checked: false });
                     }}
                   />
                   {addShoppingMutation.isPending ? (
@@ -928,7 +927,7 @@ export default function MealsScreen() {
                     <TouchableOpacity
                       onPress={() => {
                         if (!addShoppingItem.trim()) return;
-                        addShoppingMutation.mutate({ name: addShoppingItem.trim(), quantity: 1, unit: "item", category: "Other", checked: false });
+                        addShoppingMutation.mutate({ name: addShoppingItem.trim(), quantity: 1, unit: "item", category: "Manual", checked: false });
                       }}
                     >
                       <Text style={[styles.addItemBtn, { color: colors.primary }]}>Add</Text>

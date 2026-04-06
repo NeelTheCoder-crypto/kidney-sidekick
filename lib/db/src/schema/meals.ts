@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, real, timestamp, json, boolean } from "drizzle-orm/pg-core";
+import { pgTable, uuid, varchar, real, timestamp, json, boolean, date } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { mealTypeEnum } from "./daily_logs";
@@ -6,6 +6,8 @@ import { usersTable } from "./users";
 
 export const mealsTable = pgTable("meals", {
   meal_id: uuid("meal_id").primaryKey().defaultRandom(),
+  user_id: uuid("user_id").references(() => usersTable.user_id, { onDelete: "cascade" }),
+  plan_date: date("plan_date"),
   meal_name: varchar("meal_name", { length: 100 }).notNull(),
   meal_type: mealTypeEnum("meal_type").notNull(),
   cuisine_type: varchar("cuisine_type", { length: 50 }),
