@@ -135,7 +135,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             method: "POST",
             headers: authHeader,
             body: JSON.stringify(c),
-          }).catch(() => {})
+          })
         )
       );
     }
@@ -145,7 +145,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         method: "POST",
         headers: authHeader,
         body: JSON.stringify({ top_cuisines }),
-      }).catch(() => {});
+      });
     }
   }, []);
 

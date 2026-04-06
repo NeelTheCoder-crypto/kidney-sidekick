@@ -105,7 +105,7 @@ export default function HomeScreen() {
   ];
 
   const isLoading = logsQuery.isLoading || prefsQuery.isLoading;
-  const hasError = logsQuery.isError;
+  const hasError = logsQuery.isError || prefsQuery.isError;
   const isRefetching = logsQuery.isRefetching || prefsQuery.isRefetching;
 
   const onRefresh = useCallback(() => {
