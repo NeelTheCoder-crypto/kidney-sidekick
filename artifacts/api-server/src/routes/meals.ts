@@ -166,24 +166,29 @@ async function generateForDate(
 router.get("/meals/favorites", requireAuth, async (req, res) => {
   const user_id = req.user!.user_id;
 
-  const liked = await db
-    .select({ meal: mealsTable, timestamp: mealPreferenceLogsTable.timestamp })
+  const allPrefs = await db
+    .select({
+      meal: mealsTable,
+      liked: mealPreferenceLogsTable.liked,
+      timestamp: mealPreferenceLogsTable.timestamp,
+    })
     .from(mealPreferenceLogsTable)
     .innerJoin(mealsTable, eq(mealPreferenceLogsTable.meal_id, mealsTable.meal_id))
-    .where(and(
-      eq(mealPreferenceLogsTable.user_id, user_id),
-      eq(mealPreferenceLogsTable.liked, true)
-    ))
+    .where(eq(mealPreferenceLogsTable.user_id, user_id))
     .orderBy(desc(mealPreferenceLogsTable.timestamp));
 
-  const seen = new Set<string>();
-  const favorites = liked.filter((r) => {
-    if (seen.has(r.meal.meal_id)) return false;
-    seen.add(r.meal.meal_id);
-    return true;
-  });
+  const latestByMeal = new Map<string, { meal: typeof allPrefs[0]["meal"]; liked: boolean }>();
+  for (const row of allPrefs) {
+    if (!latestByMeal.has(row.meal.meal_id)) {
+      latestByMeal.set(row.meal.meal_id, { meal: row.meal, liked: row.liked });
+    }
+  }
 
-  res.json({ favorites: favorites.map((f) => f.meal), count: favorites.length });
+  const favorites = Array.from(latestByMeal.values())
+    .filter((r) => r.liked)
+    .map((r) => r.meal);
+
+  res.json({ favorites, count: favorites.length });
 });
 
 router.get("/meals/:meal_id", requireAuth, async (req, res) => {
@@ -309,6 +314,8 @@ router.post("/meals/:meal_id/swap", requireAuth, async (req, res) => {
       })
       .returning();
 
+    await db.delete(mealsTable).where(eq(mealsTable.meal_id, meal_id));
+
     res.status(201).json({ message: "Meal swapped with favorite", meal: newMeal, replaced_meal_id: meal_id });
     return;
   }
@@ -347,6 +354,8 @@ router.post("/meals/:meal_id/swap", requireAuth, async (req, res) => {
         recipe_steps: aiMeal.recipe_steps,
       })
       .returning();
+
+    await db.delete(mealsTable).where(eq(mealsTable.meal_id, meal_id));
 
     res.status(201).json({
       message: "Meal swapped with AI-generated replacement",
@@ -407,6 +416,8 @@ router.post("/meals/:meal_id/regenerate", requireAuth, async (req, res) => {
         recipe_steps: aiMeal.recipe_steps,
       })
       .returning();
+
+    await db.delete(mealsTable).where(eq(mealsTable.meal_id, meal_id));
 
     res.status(201).json({
       message: "Meal regenerated",

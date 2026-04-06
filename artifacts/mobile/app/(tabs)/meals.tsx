@@ -566,7 +566,7 @@ export default function MealsScreen() {
 
   const checkItemMutation = useMutation({
     mutationFn: ({ item_name, checked }: { item_name: string; checked: boolean }) =>
-      apiFetch("/api/shopping/list/item", { method: "PATCH", body: JSON.stringify({ item_name, checked }) }),
+      apiFetch("/api/shopping/list/item", { method: "PATCH", body: JSON.stringify({ item_name, checked, list_date: weekStartStr }) }),
     onMutate: async ({ item_name, checked }) => {
       await queryClient.cancelQueries({ queryKey: ["shopping-list", weekStartStr] });
       const prev = queryClient.getQueryData<{ shopping_list: ShoppingList | null }>(["shopping-list", weekStartStr]);

@@ -23,6 +23,7 @@ const UpsertShoppingListSchema = z.object({
 const UpdateItemSchema = z.object({
   item_name: z.string(),
   checked: z.boolean(),
+  list_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 type ShoppingItem = z.infer<typeof ShoppingItemSchema>;
@@ -285,17 +286,17 @@ router.patch("/shopping/list/item", requireAuth, async (req, res) => {
     return;
   }
 
-  const { item_name, checked } = parse.data;
-  const today = new Date().toISOString().slice(0, 10);
+  const { item_name, checked, list_date } = parse.data;
+  const targetListDate = list_date ?? getWeekRange(new Date().toISOString().slice(0, 10)).weekStart;
 
   const [existing] = await db
     .select()
     .from(shoppingListsTable)
-    .where(and(eq(shoppingListsTable.user_id, user_id), eq(shoppingListsTable.list_date, today)))
+    .where(and(eq(shoppingListsTable.user_id, user_id), eq(shoppingListsTable.list_date, targetListDate)))
     .limit(1);
 
   if (!existing) {
-    res.status(404).json({ error: "Shopping list not found for today" });
+    res.status(404).json({ error: "Shopping list not found" });
     return;
   }
 
