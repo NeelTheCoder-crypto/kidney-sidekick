@@ -149,7 +149,7 @@ export default function RegisterScreen() {
       };
       await register(data);
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      router.replace("/(tabs)/");
+      router.replace("/(tabs)" as never);
     } catch (err: unknown) {
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       const msg = err instanceof Error ? err.message : "Registration failed";
@@ -326,13 +326,31 @@ function Step1({ colors, form, update }: { colors: ReturnType<typeof useColors>;
   );
 }
 
+function computeAge(dob: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) return null;
+  const birth = new Date(dob);
+  if (isNaN(birth.getTime())) return null;
+  const today = new Date();
+  let age = today.getFullYear() - birth.getFullYear();
+  const m = today.getMonth() - birth.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
+  return age > 0 && age < 130 ? age : null;
+}
+
 function Step2({ colors, form, update }: { colors: ReturnType<typeof useColors>; form: FormData; update: (k: keyof FormData, v: string) => void }) {
+  const age = computeAge(form.date_of_birth);
   return (
     <View>
       <Text style={[styles.stepTitle, { color: colors.foreground }]}>About you</Text>
       <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>Used to calculate personalized nutrient limits</Text>
       <Field label="Date of Birth (YYYY-MM-DD)">
         <InputBox value={form.date_of_birth} onChangeText={(v) => update("date_of_birth", v)} placeholder="1980-01-15" keyboardType="numeric" icon="calendar" colors={colors} />
+        {age !== null && (
+          <View style={[styles.ageBadge, { backgroundColor: colors.secondary }]}>
+            <Feather name="user" size={13} color={colors.primary} />
+            <Text style={[styles.ageText, { color: colors.primary }]}>Age: {age} years</Text>
+          </View>
+        )}
       </Field>
       <Field label="Gender">
         <View style={styles.choiceRow}>
@@ -534,4 +552,6 @@ const styles = StyleSheet.create({
   severityBtns: { flexDirection: "row", gap: 6 },
   severityBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, borderWidth: 1.5 },
   severityBtnText: { fontSize: 12, fontFamily: "Rubik_500Medium" },
+  ageBadge: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, alignSelf: "flex-start" },
+  ageText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
 });

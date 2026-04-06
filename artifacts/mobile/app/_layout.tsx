@@ -35,7 +35,7 @@ function AuthGuard() {
     if (!isAuthenticated && !inAuthGroup) {
       router.replace("/(auth)/login");
     } else if (isAuthenticated && inAuthGroup) {
-      router.replace("/(tabs)/");
+      router.replace("/(tabs)" as never);
     }
   }, [isAuthenticated, isLoading, segments]);
 

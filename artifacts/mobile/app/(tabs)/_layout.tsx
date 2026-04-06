@@ -19,7 +19,7 @@ function NativeTabLayout() {
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="food">
         <Icon sf={{ default: "magnifyingglass", selected: "magnifyingglass.circle.fill" }} />
-        <Label>Food</Label>
+        <Label>Food Checker</Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="meals">
         <Icon sf={{ default: "fork.knife", selected: "fork.knife.circle.fill" }} />
