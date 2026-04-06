@@ -1,7 +1,9 @@
 import { db } from "@workspace/db";
 import { auditLogsTable } from "@workspace/db";
+import type { InsertAuditLog } from "@workspace/db";
 
 type SafetyRating = "Green" | "Yellow" | "Red";
+type AuditAction = "displayed" | "adjusted" | "flagged";
 
 interface NutrientAmounts {
   protein_g?: number | null;
@@ -27,8 +29,12 @@ interface TodayTotals {
 export interface CheckerResult {
   rating: SafetyRating;
   warnings: string[];
-  action: "displayed" | "adjusted" | "flagged";
+  action: AuditAction;
   review_needed: boolean;
+}
+
+function writeAuditLog(row: InsertAuditLog): void {
+  db.insert(auditLogsTable).values(row).catch(() => {});
 }
 
 export async function makerCheckerFoodCheck(
@@ -52,10 +58,14 @@ export async function makerCheckerFoodCheck(
     const projected = (todayAmount ?? 0) + itemAmount;
     const pct = projected / max;
     if (pct > 1.0) {
-      warnings.push(`Adding this food will exceed your daily ${nutrientLabel} limit (${Math.round(pct * 100)}% of limit)`);
+      warnings.push(
+        `Adding this food will exceed your daily ${nutrientLabel} limit (${Math.round(pct * 100)}% of limit)`
+      );
       finalRating = "Red";
     } else if (pct > 0.8) {
-      warnings.push(`This will bring your daily ${nutrientLabel} to ${Math.round(pct * 100)}% of your limit`);
+      warnings.push(
+        `This will bring your daily ${nutrientLabel} to ${Math.round(pct * 100)}% of your limit`
+      );
       if (finalRating === "Green") finalRating = "Yellow";
     }
   };
@@ -67,40 +77,34 @@ export async function makerCheckerFoodCheck(
     check("phosphorus", makerNutrients.phosphorus_mg, todayTotals.total_phosphorus_mg, thresholds.phosphorus_mg_max);
   }
 
-  const action: "displayed" | "adjusted" | "flagged" =
-    finalRating !== makerRating ? "adjusted" : "displayed";
+  const action: AuditAction = finalRating !== makerRating ? "adjusted" : "displayed";
 
-  const checkerOutput = { rating: finalRating, warnings, action };
+  writeAuditLog({
+    user_id: userId,
+    maker_output: { rating: makerRating, nutrients: makerNutrients },
+    checker_output: { rating: finalRating, warnings, action },
+    action_taken: action,
+  });
 
-  db.insert(auditLogsTable)
-    .values({
-      user_id: userId,
-      maker_output: { rating: makerRating, nutrients: makerNutrients } as unknown as Record<string, unknown>,
-      checker_output: checkerOutput as unknown as Record<string, unknown>,
-      action_taken: action,
-    })
-    .catch(() => {});
-
-  return {
-    rating: finalRating,
-    warnings,
-    action,
-    review_needed: false,
-  };
+  return { rating: finalRating, warnings, action, review_needed: false };
 }
 
 export async function makerCheckerMeal(
   userId: string,
-  makerMeal: Record<string, unknown>,
+  makerMeal: {
+    meal_name: string;
+    potassium_mg?: number;
+    sodium_mg?: number;
+    protein_g?: number;
+    phosphorus_mg?: number;
+    [key: string]: unknown;
+  },
   thresholds: Thresholds
-): Promise<{ meal: Record<string, unknown>; action: "displayed" | "adjusted" | "flagged"; warnings: string[] }> {
+): Promise<{ meal: typeof makerMeal & { checker_warnings: string[]; review_needed?: boolean }; action: AuditAction; warnings: string[] }> {
   const warnings: string[] = [];
-  let action: "displayed" | "adjusted" | "flagged" = "displayed";
+  let action: AuditAction = "displayed";
 
-  const potassium = makerMeal["potassium_mg"] as number | undefined;
-  const sodium = makerMeal["sodium_mg"] as number | undefined;
-  const protein = makerMeal["protein_g"] as number | undefined;
-  const phosphorus = makerMeal["phosphorus_mg"] as number | undefined;
+  const { potassium_mg: potassium, sodium_mg: sodium, protein_g: protein, phosphorus_mg: phosphorus } = makerMeal;
 
   if (thresholds.potassium_mg_max && potassium && potassium > thresholds.potassium_mg_max * 0.4) {
     warnings.push(`This meal contains ${potassium}mg potassium — more than 40% of your daily limit in one meal`);
@@ -108,29 +112,43 @@ export async function makerCheckerMeal(
   }
   if (thresholds.sodium_mg_max && sodium && sodium > thresholds.sodium_mg_max * 0.5) {
     warnings.push(`This meal contains ${sodium}mg sodium — more than 50% of your daily limit in one meal`);
-    action = action === "flagged" ? "flagged" : "adjusted";
+    if (action !== "flagged") action = "adjusted";
   }
   if (thresholds.phosphorus_mg_max && phosphorus && phosphorus > thresholds.phosphorus_mg_max * 0.4) {
     warnings.push(`This meal contains ${phosphorus}mg phosphorus — more than 40% of your daily limit in one meal`);
-    action = action === "flagged" ? "flagged" : "adjusted";
+    if (action !== "flagged") action = "adjusted";
   }
   if (thresholds.protein_g_max && protein && protein > thresholds.protein_g_max * 0.4) {
     warnings.push(`This meal contains ${protein}g protein — more than 40% of your daily limit in one meal`);
-    action = action === "flagged" ? "flagged" : "adjusted";
+    if (action !== "flagged") action = "adjusted";
   }
 
-  const checkedMeal = action === "flagged"
-    ? { ...makerMeal, checker_warnings: warnings, review_needed: true }
-    : { ...makerMeal, checker_warnings: warnings };
+  const checkedMeal = {
+    ...makerMeal,
+    checker_warnings: warnings,
+    ...(action === "flagged" ? { review_needed: true } : {}),
+  };
 
-  db.insert(auditLogsTable)
-    .values({
-      user_id: userId,
-      maker_output: makerMeal as unknown as Record<string, unknown>,
-      checker_output: checkedMeal as unknown as Record<string, unknown>,
-      action_taken: action,
-    })
-    .catch(() => {});
+  writeAuditLog({
+    user_id: userId,
+    maker_output: makerMeal,
+    checker_output: checkedMeal,
+    action_taken: action,
+  });
 
   return { meal: checkedMeal, action, warnings };
+}
+
+export async function auditAIOutput(
+  userId: string,
+  outputType: string,
+  makerOutput: Record<string, unknown>,
+  checkerOutput: Record<string, unknown>
+): Promise<void> {
+  writeAuditLog({
+    user_id: userId,
+    maker_output: { type: outputType, ...makerOutput },
+    checker_output: { type: outputType, reviewed: true, ...checkerOutput },
+    action_taken: "displayed",
+  });
 }

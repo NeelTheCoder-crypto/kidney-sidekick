@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import { answerRecipeQuestion } from "../lib/ai";
 import { getUserAIContext } from "../lib/userContext";
+import { auditAIOutput } from "../lib/makerChecker";
 
 const router: IRouter = Router();
 
@@ -43,6 +44,13 @@ router.post("/recipe/qa", requireAuth, async (req, res) => {
       : undefined;
 
     const answerText = await answerRecipeQuestion(question_text, context, mealContext);
+
+    auditAIOutput(
+      user_id,
+      "recipe_qa",
+      { question: question_text, meal_id: meal_id ?? null },
+      { answer_length: answerText.length, meal_name: meal?.meal_name ?? null }
+    ).catch(() => {});
 
     await db.insert(recipeQaLogsTable).values({
       user_id,

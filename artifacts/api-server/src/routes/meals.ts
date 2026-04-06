@@ -37,6 +37,49 @@ router.get("/meals", requireAuth, async (req, res) => {
   const { meal_type, cuisine_type, generate } = req.query;
   const user_id = req.user!.user_id;
 
+  if (generate === "true") {
+    try {
+      const context = await getUserAIContext(user_id, false, true);
+      if (!context) {
+        res.status(400).json({ error: "User profile not found" });
+        return;
+      }
+      const typesToGenerate: Array<"breakfast" | "lunch" | "dinner" | "snack"> = meal_type
+        ? [meal_type as "breakfast" | "lunch" | "dinner" | "snack"]
+        : ["breakfast", "lunch", "dinner", "snack"];
+
+      const aiMeals = await generateMealsWithAI(context, typesToGenerate);
+
+      const inserted = await Promise.all(
+        aiMeals.map(async (m) => {
+          const { meal, warnings } = await makerCheckerMeal(user_id, m, context.thresholds);
+          const [row] = await db
+            .insert(mealsTable)
+            .values({
+              meal_name: m.meal_name,
+              meal_type: m.meal_type,
+              cuisine_type: m.cuisine_type,
+              calories: m.calories,
+              protein_g: m.protein_g,
+              potassium_mg: m.potassium_mg,
+              sodium_mg: m.sodium_mg,
+              phosphorus_mg: m.phosphorus_mg,
+              fluid_ml: m.fluid_ml,
+              ingredients: m.ingredients,
+              recipe_steps: m.recipe_steps,
+            })
+            .returning();
+          return { ...row, checker_warnings: warnings };
+        })
+      );
+
+      res.json({ meals: inserted, count: inserted.length, ai_generated: true });
+    } catch {
+      res.status(500).json({ error: "AI meal generation failed. Please try again." });
+    }
+    return;
+  }
+
   const meals = await db
     .select()
     .from(mealsTable)
@@ -48,50 +91,6 @@ router.get("/meals", requireAuth, async (req, res) => {
   }
   if (cuisine_type && typeof cuisine_type === "string") {
     filtered = filtered.filter((m) => m.cuisine_type?.toLowerCase() === cuisine_type.toLowerCase());
-  }
-
-  if ((filtered.length === 0 || generate === "true")) {
-    try {
-      const context = await getUserAIContext(user_id, false, true);
-      if (context) {
-        const typesToGenerate: Array<"breakfast" | "lunch" | "dinner" | "snack"> = meal_type
-          ? [meal_type as "breakfast" | "lunch" | "dinner" | "snack"]
-          : ["breakfast", "lunch", "dinner", "snack"];
-
-        const aiMeals = await generateMealsWithAI(context, typesToGenerate);
-
-        const inserted = await Promise.all(
-          aiMeals.map(async (m) => {
-            const { meal, warnings } = await makerCheckerMeal(user_id, m as unknown as Record<string, unknown>, context.thresholds);
-            const [row] = await db
-              .insert(mealsTable)
-              .values({
-                meal_name: m.meal_name,
-                meal_type: m.meal_type,
-                cuisine_type: m.cuisine_type,
-                calories: m.calories,
-                protein_g: m.protein_g,
-                potassium_mg: m.potassium_mg,
-                sodium_mg: m.sodium_mg,
-                phosphorus_mg: m.phosphorus_mg,
-                fluid_ml: m.fluid_ml,
-                ingredients: m.ingredients,
-                recipe_steps: m.recipe_steps,
-              })
-              .returning();
-            return { ...row, checker_warnings: warnings };
-          })
-        );
-
-        res.json({ meals: inserted, count: inserted.length, ai_generated: true });
-        return;
-      }
-    } catch {
-      if (filtered.length === 0) {
-        res.json({ meals: [], count: 0, message: "No meals found and AI generation failed. Please try again." });
-        return;
-      }
-    }
   }
 
   res.json({ meals: filtered, count: filtered.length, ai_generated: false });
@@ -188,21 +187,21 @@ router.post("/meals/:meal_id/regenerate", requireAuth, async (req, res) => {
     return;
   }
 
-  try {
-    const context = await getUserAIContext(user_id, false, true);
-    if (!context) {
-      res.status(400).json({ error: "User profile not found" });
-      return;
-    }
+  const context = await getUserAIContext(user_id, false, true);
+  if (!context) {
+    res.status(400).json({ error: "User profile not found" });
+    return;
+  }
 
+  try {
     const aiMeals = await generateMealsWithAI(context, [existingMeal.meal_type]);
     const aiMeal = aiMeals[0];
     if (!aiMeal) {
-      res.status(500).json({ error: "AI meal generation failed" });
+      res.status(500).json({ error: "AI meal generation produced no result" });
       return;
     }
 
-    const { meal, warnings } = await makerCheckerMeal(user_id, aiMeal as unknown as Record<string, unknown>, context.thresholds);
+    const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, aiMeal, context.thresholds);
 
     const [newMeal] = await db
       .insert(mealsTable)
@@ -223,7 +222,7 @@ router.post("/meals/:meal_id/regenerate", requireAuth, async (req, res) => {
 
     res.status(201).json({
       message: "Meal regenerated",
-      meal: { ...newMeal, checker_warnings: warnings },
+      meal: { ...newMeal, checker_warnings: warnings, review_needed: checkedMeal.review_needed },
       replaced_meal_id: meal_id,
     });
   } catch {

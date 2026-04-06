@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { db } from "@workspace/db";
-import { shoppingListsTable, mealsTable } from "@workspace/db";
+import { shoppingListsTable, mealsTable, mealPreferenceLogsTable } from "@workspace/db";
 import { eq, and, desc } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 
@@ -25,6 +25,8 @@ const UpdateItemSchema = z.object({
   checked: z.boolean(),
 });
 
+type ShoppingItem = z.infer<typeof ShoppingItemSchema>;
+
 function categorizeIngredient(name: string): string {
   const n = name.toLowerCase();
   if (/chicken|beef|fish|salmon|tuna|turkey|egg|pork|shrimp/.test(n)) return "Proteins";
@@ -32,8 +34,34 @@ function categorizeIngredient(name: string): string {
   if (/milk|cheese|yogurt|butter|cream/.test(n)) return "Dairy";
   if (/apple|blueberr|strawberr|cabbage|cauliflower|lettuce|carrot|zucchini|cucumber|onion|garlic|pepper/.test(n)) return "Produce";
   if (/oil|salt|sugar|spice|herb|sauce|vinegar|soy/.test(n)) return "Pantry";
-  if (/water|juice|tea|coffee|milk/.test(n)) return "Beverages";
+  if (/water|juice|tea|coffee/.test(n)) return "Beverages";
   return "Other";
+}
+
+function buildItemsFromIngredients(
+  ingredients: Array<{ name: string; quantity: number; unit: string }>
+): ShoppingItem[] {
+  const itemMap = new Map<string, { quantity: number; unit: string; category: string }>();
+  for (const ing of ingredients) {
+    const key = ing.name.toLowerCase().trim();
+    const existing = itemMap.get(key);
+    if (existing && existing.unit === ing.unit) {
+      existing.quantity += ing.quantity;
+    } else {
+      itemMap.set(key, {
+        quantity: ing.quantity,
+        unit: ing.unit,
+        category: categorizeIngredient(ing.name),
+      });
+    }
+  }
+  return Array.from(itemMap.entries()).map(([name, data]) => ({
+    name: name.charAt(0).toUpperCase() + name.slice(1),
+    quantity: Math.round(data.quantity * 10) / 10,
+    unit: data.unit,
+    category: data.category as ShoppingItem["category"],
+    checked: false,
+  }));
 }
 
 router.get("/shopping/list", requireAuth, async (req, res) => {
@@ -53,52 +81,39 @@ router.get("/shopping/list", requireAuth, async (req, res) => {
     return;
   }
 
-  const recentMeals = await db
-    .select()
-    .from(mealsTable)
-    .orderBy(desc(mealsTable.created_at))
+  const likedMealRows = await db
+    .select({ meal: mealsTable })
+    .from(mealPreferenceLogsTable)
+    .innerJoin(mealsTable, eq(mealPreferenceLogsTable.meal_id, mealsTable.meal_id))
+    .where(and(eq(mealPreferenceLogsTable.user_id, user_id), eq(mealPreferenceLogsTable.liked, true)))
+    .orderBy(desc(mealPreferenceLogsTable.timestamp))
     .limit(28);
 
-  if (recentMeals.length === 0) {
-    res.json({ shopping_list: null, message: "No meals found to generate a shopping list from. Add meals first." });
+  const sourceMeals = likedMealRows.map((r) => r.meal);
+
+  if (sourceMeals.length === 0) {
+    res.json({
+      shopping_list: null,
+      message:
+        "Like some meals first to generate a personalized shopping list, or add items manually.",
+    });
     return;
   }
 
-  const itemMap = new Map<string, { quantity: number; unit: string; category: string }>();
-  for (const meal of recentMeals) {
-    const ingredients = meal.ingredients as Array<{ name: string; quantity: number; unit: string }> | null;
-    if (!ingredients) continue;
-    for (const ing of ingredients) {
-      const key = ing.name.toLowerCase().trim();
-      if (itemMap.has(key)) {
-        const existing = itemMap.get(key)!;
-        if (existing.unit === ing.unit) {
-          existing.quantity += ing.quantity;
-        }
-      } else {
-        itemMap.set(key, {
-          quantity: ing.quantity,
-          unit: ing.unit,
-          category: categorizeIngredient(ing.name),
-        });
-      }
-    }
+  const allIngredients: Array<{ name: string; quantity: number; unit: string }> = [];
+  for (const meal of sourceMeals) {
+    const ingredients = meal.ingredients;
+    if (ingredients) allIngredients.push(...ingredients);
   }
 
-  const items = Array.from(itemMap.entries()).map(([name, data]) => ({
-    name: name.charAt(0).toUpperCase() + name.slice(1),
-    quantity: Math.round(data.quantity * 10) / 10,
-    unit: data.unit,
-    category: data.category,
-    checked: false,
-  }));
+  const items = buildItemsFromIngredients(allIngredients);
 
   const [newList] = await db
     .insert(shoppingListsTable)
     .values({ user_id, list_date: targetDate, items })
     .returning();
 
-  res.status(201).json({ shopping_list: newList, generated: true });
+  res.status(201).json({ shopping_list: newList, generated: true, source_meal_count: sourceMeals.length });
 });
 
 router.post("/shopping/list", requireAuth, async (req, res) => {
@@ -121,17 +136,12 @@ router.post("/shopping/list", requireAuth, async (req, res) => {
 
   let result;
   if (existing) {
-    const existingItems = (existing.items as typeof items) ?? [];
-    const mergedMap = new Map<string, typeof items[0]>();
-
-    for (const item of existingItems) {
-      mergedMap.set(item.name.toLowerCase(), item);
-    }
-    for (const item of items) {
-      mergedMap.set(item.name.toLowerCase(), { ...mergedMap.get(item.name.toLowerCase()), ...item });
-    }
-
+    const existingItems = (existing.items as ShoppingItem[]) ?? [];
+    const mergedMap = new Map<string, ShoppingItem>();
+    for (const item of existingItems) mergedMap.set(item.name.toLowerCase(), item);
+    for (const item of items) mergedMap.set(item.name.toLowerCase(), { ...mergedMap.get(item.name.toLowerCase()), ...item });
     const merged = Array.from(mergedMap.values());
+
     [result] = await db
       .update(shoppingListsTable)
       .set({ items: merged, updated_at: new Date() })
@@ -169,7 +179,7 @@ router.patch("/shopping/list/item", requireAuth, async (req, res) => {
     return;
   }
 
-  const items = (existing.items as Array<{ name: string; quantity: number; unit: string; category: string; checked: boolean }>) ?? [];
+  const items = (existing.items as ShoppingItem[]) ?? [];
   const updated = items.map((item) =>
     item.name.toLowerCase() === item_name.toLowerCase() ? { ...item, checked } : item
   );
