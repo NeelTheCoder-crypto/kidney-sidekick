@@ -337,14 +337,42 @@ function computeAge(dob: string): number | null {
   return age > 0 && age < 130 ? age : null;
 }
 
+function formatDateInput(raw: string): string {
+  const digits = raw.replace(/\D/g, "").slice(0, 8);
+  if (digits.length <= 4) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 4)}-${digits.slice(4)}`;
+  return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6)}`;
+}
+
 function Step2({ colors, form, update }: { colors: ReturnType<typeof useColors>; form: FormData; update: (k: keyof FormData, v: string) => void }) {
   const age = computeAge(form.date_of_birth);
+
+  function handleDateChange(raw: string) {
+    update("date_of_birth", formatDateInput(raw));
+  }
+
   return (
     <View>
       <Text style={[styles.stepTitle, { color: colors.foreground }]}>About you</Text>
       <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>Used to calculate personalized nutrient limits</Text>
-      <Field label="Date of Birth (YYYY-MM-DD)">
-        <InputBox value={form.date_of_birth} onChangeText={(v) => update("date_of_birth", v)} placeholder="1980-01-15" keyboardType="numeric" icon="calendar" colors={colors} />
+      <Field label="Date of Birth">
+        <View style={[fStyles.inputWrap, { borderColor: colors.border, backgroundColor: colors.background }]}>
+          <Feather name="calendar" size={15} color={colors.mutedForeground} style={{ marginRight: 8 }} />
+          <TextInput
+            style={[fStyles.input, { color: colors.foreground }]}
+            value={form.date_of_birth}
+            onChangeText={handleDateChange}
+            placeholder="YYYY-MM-DD"
+            placeholderTextColor={colors.mutedForeground}
+            keyboardType="numeric"
+            maxLength={10}
+          />
+          {form.date_of_birth.length > 0 && (
+            <Text style={[fStyles.dateMask, { color: colors.mutedForeground }]}>
+              {form.date_of_birth.length < 10 ? "YYYY-MM-DD".slice(form.date_of_birth.length) : ""}
+            </Text>
+          )}
+        </View>
         {age !== null && (
           <View style={[styles.ageBadge, { backgroundColor: colors.secondary }]}>
             <Feather name="user" size={13} color={colors.primary} />
@@ -510,6 +538,7 @@ const fStyles = StyleSheet.create({
   label: { fontSize: 13, fontFamily: "Rubik_500Medium", marginBottom: 6 },
   inputWrap: { flexDirection: "row", alignItems: "center", borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 12, height: 48 },
   input: { flex: 1, fontSize: 15, fontFamily: "Rubik_400Regular" },
+  dateMask: { fontSize: 15, fontFamily: "Rubik_400Regular", opacity: 0.35 },
 });
 
 const styles = StyleSheet.create({
