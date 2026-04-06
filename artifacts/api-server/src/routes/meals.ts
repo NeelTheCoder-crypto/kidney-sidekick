@@ -51,7 +51,7 @@ router.get("/meals", requireAuth, async (req, res) => {
   }
 
   const explicitGenerate = generate === "true";
-  const shouldGenerate = explicitGenerate || filtered.length === 0;
+  const shouldGenerate = explicitGenerate || meals.length === 0;
 
   if (shouldGenerate) {
     try {
@@ -67,43 +67,40 @@ router.get("/meals", requireAuth, async (req, res) => {
 
       const MEAL_TYPES = ["breakfast", "lunch", "dinner", "snack"] as const;
 
-      let typesToGenerate: Array<"breakfast" | "lunch" | "dinner" | "snack">;
-      if (meal_type && typeof meal_type === "string") {
-        typesToGenerate = [meal_type as "breakfast" | "lunch" | "dinner" | "snack"];
-      } else if (explicitGenerate) {
-        typesToGenerate = [...MEAL_TYPES];
-      } else {
-        const hour = new Date().getHours();
-        const inferredType: "breakfast" | "lunch" | "dinner" | "snack" =
-          hour < 10 ? "breakfast" : hour < 14 ? "lunch" : hour < 18 ? "snack" : "dinner";
-        typesToGenerate = [inferredType];
+      const typesToGenerate: Array<"breakfast" | "lunch" | "dinner" | "snack"> = meal_type && typeof meal_type === "string"
+        ? [meal_type as "breakfast" | "lunch" | "dinner" | "snack"]
+        : [...MEAL_TYPES];
+
+      const inserted: Array<Record<string, unknown>> = [];
+      for (const mealType of typesToGenerate) {
+        try {
+          const aiMeals = await generateMealsWithAI(context, [mealType]);
+          for (const m of aiMeals) {
+            const { meal: _meal, warnings } = await makerCheckerMeal(user_id, m, context.thresholds);
+            const [row] = await db
+              .insert(mealsTable)
+              .values({
+                meal_name: m.meal_name,
+                meal_type: m.meal_type,
+                cuisine_type: m.cuisine_type,
+                calories: m.calories,
+                protein_g: m.protein_g,
+                potassium_mg: m.potassium_mg,
+                sodium_mg: m.sodium_mg,
+                phosphorus_mg: m.phosphorus_mg,
+                fluid_ml: m.fluid_ml,
+                ingredients: m.ingredients,
+                recipe_steps: m.recipe_steps,
+              })
+              .returning();
+            inserted.push({ ...row, checker_warnings: warnings });
+          }
+        } catch {
+          console.warn(`[meals] skipped ${mealType}: generation failed`);
+        }
       }
 
-      const aiMeals = await generateMealsWithAI(context, typesToGenerate);
-
-      const inserted = await Promise.all(
-        aiMeals.map(async (m) => {
-          const { meal, warnings } = await makerCheckerMeal(user_id, m, context.thresholds);
-          const [row] = await db
-            .insert(mealsTable)
-            .values({
-              meal_name: m.meal_name,
-              meal_type: m.meal_type,
-              cuisine_type: m.cuisine_type,
-              calories: m.calories,
-              protein_g: m.protein_g,
-              potassium_mg: m.potassium_mg,
-              sodium_mg: m.sodium_mg,
-              phosphorus_mg: m.phosphorus_mg,
-              fluid_ml: m.fluid_ml,
-              ingredients: m.ingredients,
-              recipe_steps: m.recipe_steps,
-            })
-            .returning();
-          return { ...row, checker_warnings: warnings };
-        })
-      );
-
+      if (inserted.length === 0) throw new Error("All meal types failed to generate");
       res.json({ meals: inserted, count: inserted.length, ai_generated: true });
     } catch (err) {
       console.error("[meals] generation error:", err instanceof Error ? err.message : String(err));

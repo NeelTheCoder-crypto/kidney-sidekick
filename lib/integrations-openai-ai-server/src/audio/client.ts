@@ -127,7 +127,8 @@ export async function voiceChat(
       ],
     }],
   });
-  const message = response.choices[0]?.message as any;
+  interface AudioMessage { audio?: { transcript?: string; data?: string }; content?: string | null }
+  const message = response.choices[0]?.message as AudioMessage;
   const transcript = message?.audio?.transcript || message?.content || "";
   const audioData = message?.audio?.data ?? "";
   return {
@@ -158,7 +159,8 @@ export async function voiceChatStream(
 
   return (async function* () {
     for await (const chunk of stream) {
-      const delta = chunk.choices?.[0]?.delta as any;
+      interface AudioDelta { audio?: { transcript?: string; data?: string } }
+      const delta = chunk.choices?.[0]?.delta as AudioDelta | undefined;
       if (!delta) continue;
       if (delta?.audio?.transcript) {
         yield { type: "transcript", data: delta.audio.transcript };
@@ -185,7 +187,8 @@ export async function textToSpeech(
       { role: "user", content: `Repeat the following text verbatim: ${text}` },
     ],
   });
-  const audioData = (response.choices[0]?.message as any)?.audio?.data ?? "";
+  interface AudioMessage { audio?: { data?: string } }
+  const audioData = (response.choices[0]?.message as AudioMessage)?.audio?.data ?? "";
   return Buffer.from(audioData, "base64");
 }
 
@@ -207,7 +210,8 @@ export async function textToSpeechStream(
 
   return (async function* () {
     for await (const chunk of stream) {
-      const delta = chunk.choices?.[0]?.delta as any;
+      interface AudioDelta { audio?: { data?: string } }
+      const delta = chunk.choices?.[0]?.delta as AudioDelta | undefined;
       if (!delta) continue;
       if (delta?.audio?.data) {
         yield delta.audio.data;

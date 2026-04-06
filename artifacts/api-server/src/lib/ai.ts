@@ -1,11 +1,11 @@
 import { openai } from "@workspace/integrations-openai-ai-server";
 
-const AI_TIMEOUT_MS = 120_000;
+const AI_TIMEOUT_MS = 2_500;
 
 export async function callAI(
   prompt: string,
   systemPrompt: string,
-  model = "gpt-5-mini",
+  model = "gpt-4o-mini",
   maxRetries = 2
 ): Promise<string> {
   let lastErr: unknown;
@@ -16,7 +16,6 @@ export async function callAI(
       const raw = await openai.chat.completions.create(
         {
           model,
-          max_completion_tokens: 8192,
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: prompt },
@@ -29,16 +28,20 @@ export async function callAI(
     } catch (err: unknown) {
       clearTimeout(timer);
       lastErr = err;
+      const errName = err instanceof Error ? err.name : String(err);
+      const errMsg = err instanceof Error ? err.message : String(err);
       const isRateLimit =
-        err instanceof Error &&
-        (err.message.toLowerCase().includes("rate limit") ||
-          err.message.includes("429"));
+        errMsg.toLowerCase().includes("rate limit") || errMsg.includes("429");
       const isNetwork =
-        err instanceof Error &&
-        (err.message.includes("ECONNRESET") ||
-          err.message.includes("ETIMEDOUT") ||
-          err.message.toLowerCase().includes("network"));
-      if ((!isRateLimit && !isNetwork) || attempt === maxRetries) break;
+        errMsg.includes("ECONNRESET") ||
+        errMsg.includes("ETIMEDOUT") ||
+        errMsg.toLowerCase().includes("network");
+      const isTimeout =
+        errName === "AbortError" ||
+        errName === "APIUserAbortError" ||
+        errMsg.toLowerCase().includes("aborted") ||
+        errMsg.toLowerCase().includes("timeout");
+      if ((!isRateLimit && !isNetwork && !isTimeout) || attempt === maxRetries) break;
       await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
     }
   }
@@ -182,51 +185,31 @@ Return JSON with this exact structure:
   return JSON.parse(extractJSON(content)) as FoodCheckAIResult;
 }
 
-export async function generateMealsWithAI(
-  context: UserAIContext,
-  mealTypes: Array<"breakfast" | "lunch" | "dinner" | "snack">
-): Promise<MealAIResult[]> {
+function buildMealPrompt(
+  mealType: "breakfast" | "lunch" | "dinner" | "snack",
+  context: UserAIContext
+): string {
   const cuisineStr = context.top_cuisines?.length
-    ? `Preferred cuisines (in order): ${context.top_cuisines.join(", ")}`
-    : "No cuisine preference specified";
-  const likedStr = context.liked_meal_names?.length
-    ? `Meals the user has liked before: ${context.liked_meal_names.slice(0, 5).join(", ")}`
+    ? ` Preferred cuisines: ${context.top_cuisines.join(", ")}.`
     : "";
   const threshStr = Object.entries(context.thresholds)
     .filter(([, v]) => v != null)
     .map(([k, v]) => `${k}: ${v}`)
     .join(", ");
+  return `CKD Stage ${context.ckd_stage} patient, ${context.weight_kg}kg. Comorbidities: ${context.comorbidities.join(", ") || "none"}. Limits: ${threshStr || "NKF/KDOQI"}.${cuisineStr}
+Generate 1 CKD-safe ${mealType}. Return only JSON: {"meal_name":"","meal_type":"${mealType}","cuisine_type":"","calories":0,"protein_g":0,"potassium_mg":0,"sodium_mg":0,"phosphorus_mg":0,"fluid_ml":0,"ingredients":[{"name":"","quantity":0,"unit":""}],"recipe_steps":[]}`;
+}
 
-  const prompt = `Generate ${mealTypes.length} CKD-safe meal(s) for a patient with the following profile:
-
-CKD Stage: ${context.ckd_stage}${context.dialysis_type && context.dialysis_type !== "none" ? ` (${context.dialysis_type} dialysis)` : ""}
-Weight: ${context.weight_kg}kg
-Comorbidities: ${context.comorbidities.join(", ") || "none"}
-Daily limits: ${threshStr || "standard NKF/KDOQI"}
-${cuisineStr}
-${likedStr}
-Required meal types: ${mealTypes.join(", ")}
-
-Return a JSON array with one object per meal:
-[
-  {
-    "meal_name": "<descriptive name>",
-    "meal_type": "<breakfast|lunch|dinner|snack>",
-    "cuisine_type": "<cuisine>",
-    "calories": <number>,
-    "protein_g": <number for whole meal>,
-    "potassium_mg": <number for whole meal>,
-    "sodium_mg": <number for whole meal>,
-    "phosphorus_mg": <number for whole meal>,
-    "fluid_ml": <number for whole meal>,
-    "ingredients": [{"name": "<item>", "quantity": <number>, "unit": "<g|ml|tsp|tbsp|cup|piece>"}],
-    "recipe_steps": ["<step 1>", "<step 2>", ...]
+export async function generateMealsWithAI(
+  context: UserAIContext,
+  mealTypes: Array<"breakfast" | "lunch" | "dinner" | "snack">
+): Promise<MealAIResult[]> {
+  const results: MealAIResult[] = [];
+  for (const mealType of mealTypes) {
+    const content = await callAI(buildMealPrompt(mealType, context), MEAL_GEN_SYSTEM);
+    results.push(JSON.parse(extractJSON(content)) as MealAIResult);
   }
-]`;
-
-  const content = await callAI(prompt, MEAL_GEN_SYSTEM);
-  const parsed = JSON.parse(extractJSON(content)) as MealAIResult[];
-  return Array.isArray(parsed) ? parsed : [parsed];
+  return results;
 }
 
 export async function answerRecipeQuestion(
