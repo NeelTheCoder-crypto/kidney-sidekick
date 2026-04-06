@@ -1,8 +1,524 @@
-import React from "react";
-import { View, Text, StyleSheet, Platform } from "react-native";
+import React, { useState, useCallback, useRef } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  RefreshControl,
+  ActivityIndicator,
+  Modal,
+  TextInput,
+  FlatList,
+  Platform,
+  Animated as RNAnimated,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useColors } from "@/hooks/useColors";
+import { apiFetch } from "@/lib/apiClient";
+import { useVoiceInput } from "@/hooks/useVoiceInput";
+import * as Haptics from "expo-haptics";
+
+type MealType = "breakfast" | "lunch" | "dinner" | "snack";
+type TabId = "plan" | "favorites" | "shopping";
+
+interface Ingredient {
+  name: string;
+  quantity: number;
+  unit: string;
+}
+
+interface Meal {
+  meal_id: string;
+  meal_name: string;
+  meal_type: MealType;
+  cuisine_type?: string | null;
+  calories?: number | null;
+  protein_g?: number | null;
+  potassium_mg?: number | null;
+  sodium_mg?: number | null;
+  phosphorus_mg?: number | null;
+  fluid_ml?: number | null;
+  ingredients?: Ingredient[] | null;
+  recipe_steps?: string[] | null;
+}
+
+interface ShoppingItem {
+  name: string;
+  quantity: number;
+  unit: string;
+  category: string;
+  checked: boolean;
+}
+
+interface ShoppingList {
+  shopping_list_id: string;
+  list_date: string;
+  items: ShoppingItem[];
+}
+
+const MEAL_TYPE_CONFIG: Record<MealType, { label: string; icon: string; color: string; bg: string }> = {
+  breakfast: { label: "Breakfast", icon: "sunrise", color: "#f59e0b", bg: "#fef3c7" },
+  lunch: { label: "Lunch", icon: "sun", color: "#10b981", bg: "#d1fae5" },
+  dinner: { label: "Dinner", icon: "moon", color: "#6366f1", bg: "#ede9fe" },
+  snack: { label: "Snack", icon: "coffee", color: "#ec4899", bg: "#fce7f3" },
+};
+
+const SHOPPING_CATEGORIES = ["Produce", "Proteins", "Grains", "Dairy", "Pantry", "Beverages", "Other"];
+
+function getWeekDays() {
+  const today = new Date();
+  const days: { label: string; short: string; date: string; isToday: boolean }[] = [];
+  for (let i = -1; i <= 5; i++) {
+    const d = new Date(today);
+    d.setDate(today.getDate() + i);
+    const dateStr = d.toISOString().slice(0, 10);
+    const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    days.push({
+      label: dayNames[d.getDay()],
+      short: dayNames[d.getDay()],
+      date: dateStr,
+      isToday: i === 0,
+    });
+  }
+  return days;
+}
+
+function NutrientChip({ label, value, unit, color }: { label: string; value?: number | null; unit: string; color: string }) {
+  if (!value) return null;
+  return (
+    <View style={[chipStyles.chip, { backgroundColor: color + "22" }]}>
+      <Text style={[chipStyles.text, { color }]}>{Math.round(value)}{unit} {label}</Text>
+    </View>
+  );
+}
+
+const chipStyles = StyleSheet.create({
+  chip: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, marginRight: 4, marginBottom: 4 },
+  text: { fontSize: 11, fontFamily: "Rubik_500Medium" },
+});
+
+function MealCard({
+  meal,
+  colors,
+  onPress,
+  onRegenerate,
+  isRegenerating,
+  likedIds,
+}: {
+  meal: Meal;
+  colors: ReturnType<typeof useColors>;
+  onPress: () => void;
+  onRegenerate: () => void;
+  isRegenerating: boolean;
+  likedIds: Set<string>;
+}) {
+  const cfg = MEAL_TYPE_CONFIG[meal.meal_type];
+  const isLiked = likedIds.has(meal.meal_id);
+
+  return (
+    <TouchableOpacity
+      style={[mcStyles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+      onPress={onPress}
+      activeOpacity={0.85}
+    >
+      <View style={mcStyles.header}>
+        <View style={[mcStyles.typeBadge, { backgroundColor: cfg.bg }]}>
+          <Feather name={cfg.icon as never} size={14} color={cfg.color} />
+          <Text style={[mcStyles.typeLabel, { color: cfg.color }]}>{cfg.label}</Text>
+        </View>
+        <View style={mcStyles.headerRight}>
+          {isLiked && <Feather name="heart" size={16} color="#ef4444" />}
+          {isRegenerating ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <TouchableOpacity onPress={onRegenerate} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Feather name="refresh-cw" size={16} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+      <Text style={[mcStyles.name, { color: colors.foreground }]} numberOfLines={2}>{meal.meal_name}</Text>
+      {meal.cuisine_type && (
+        <Text style={[mcStyles.cuisine, { color: colors.mutedForeground }]}>{meal.cuisine_type}</Text>
+      )}
+      <View style={mcStyles.nutrients}>
+        <NutrientChip label="K" value={meal.potassium_mg} unit="mg" color="#f59e0b" />
+        <NutrientChip label="Na" value={meal.sodium_mg} unit="mg" color="#3b82f6" />
+        <NutrientChip label="P" value={meal.phosphorus_mg} unit="mg" color="#8b5cf6" />
+        <NutrientChip label="Prot" value={meal.protein_g} unit="g" color="#10b981" />
+      </View>
+      <View style={mcStyles.footer}>
+        {meal.calories != null && (
+          <Text style={[mcStyles.cal, { color: colors.mutedForeground }]}>{Math.round(meal.calories)} kcal</Text>
+        )}
+        <Text style={[mcStyles.viewDetail, { color: colors.primary }]}>View Recipe →</Text>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+const mcStyles = StyleSheet.create({
+  card: { borderRadius: 16, borderWidth: 1, padding: 16, marginBottom: 12 },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 },
+  typeBadge: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
+  typeLabel: { fontSize: 12, fontFamily: "Rubik_600SemiBold" },
+  headerRight: { flexDirection: "row", alignItems: "center", gap: 12 },
+  name: { fontSize: 16, fontFamily: "Rubik_600SemiBold", marginBottom: 4, lineHeight: 22 },
+  cuisine: { fontSize: 13, fontFamily: "Rubik_400Regular", marginBottom: 8, fontStyle: "italic" },
+  nutrients: { flexDirection: "row", flexWrap: "wrap", marginBottom: 8 },
+  footer: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  cal: { fontSize: 13, fontFamily: "Rubik_400Regular" },
+  viewDetail: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
+});
+
+function RecipeDetailModal({
+  meal,
+  visible,
+  onClose,
+  colors,
+  initialLiked,
+  onPreferenceChange,
+}: {
+  meal: Meal | null;
+  visible: boolean;
+  onClose: () => void;
+  colors: ReturnType<typeof useColors>;
+  initialLiked: boolean | null;
+  onPreferenceChange: (mealId: string, liked: boolean) => void;
+}) {
+  const [liked, setLiked] = useState<boolean | null>(initialLiked);
+  const [qaMessages, setQaMessages] = useState<{ role: "user" | "ai"; text: string }[]>([]);
+  const [qaInput, setQaInput] = useState("");
+  const [qaLoading, setQaLoading] = useState(false);
+  const [showQA, setShowQA] = useState(false);
+  const qaScrollRef = useRef<ScrollView>(null);
+
+  const voice = useVoiceInput((text) => setQaInput(text));
+
+  const prefMutation = useMutation({
+    mutationFn: ({ meal_id, liked }: { meal_id: string; liked: boolean }) =>
+      apiFetch("/api/meals/preference", { method: "POST", body: JSON.stringify({ meal_id, liked }) }),
+    onSuccess: (_, vars) => {
+      setLiked(vars.liked);
+      onPreferenceChange(vars.meal_id, vars.liked);
+    },
+  });
+
+  const handlePref = (l: boolean) => {
+    if (!meal) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    prefMutation.mutate({ meal_id: meal.meal_id, liked: l });
+  };
+
+  const submitQA = async () => {
+    if (!meal || !qaInput.trim()) return;
+    const q = qaInput.trim();
+    setQaInput("");
+    setQaMessages((prev) => [...prev, { role: "user", text: q }]);
+    setQaLoading(true);
+    try {
+      const res = await apiFetch<{ answer: string }>("/api/recipe/qa", {
+        method: "POST",
+        body: JSON.stringify({ meal_id: meal.meal_id, question_text: q }),
+      });
+      setQaMessages((prev) => [...prev, { role: "ai", text: res.answer }]);
+      setTimeout(() => qaScrollRef.current?.scrollToEnd({ animated: true }), 100);
+    } catch {
+      setQaMessages((prev) => [...prev, { role: "ai", text: "Sorry, I couldn't answer that. Please try again." }]);
+    } finally {
+      setQaLoading(false);
+    }
+  };
+
+  React.useEffect(() => {
+    setLiked(initialLiked);
+    setQaMessages([]);
+    setQaInput("");
+    setShowQA(false);
+  }, [meal?.meal_id, initialLiked]);
+
+  if (!meal) return null;
+
+  return (
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <View style={[rdStyles.container, { backgroundColor: colors.background }]}>
+        <View style={[rdStyles.dragHandle, { backgroundColor: colors.border }]} />
+        <View style={[rdStyles.header, { borderBottomColor: colors.border }]}>
+          <TouchableOpacity onPress={onClose} style={rdStyles.closeBtn}>
+            <Feather name="x" size={22} color={colors.foreground} />
+          </TouchableOpacity>
+          <Text style={[rdStyles.title, { color: colors.foreground }]} numberOfLines={2}>{meal.meal_name}</Text>
+          <View style={rdStyles.prefButtons}>
+            <TouchableOpacity
+              style={[rdStyles.prefBtn, liked === true && rdStyles.prefBtnActive, { borderColor: "#ef4444" }]}
+              onPress={() => handlePref(true)}
+              disabled={prefMutation.isPending}
+            >
+              <Feather name="heart" size={18} color={liked === true ? "#ef4444" : colors.mutedForeground} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[rdStyles.prefBtn, liked === false && rdStyles.prefBtnActiveGray, { borderColor: colors.border }]}
+              onPress={() => handlePref(false)}
+              disabled={prefMutation.isPending}
+            >
+              <Feather name="thumbs-down" size={18} color={liked === false ? colors.foreground : colors.mutedForeground} />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <ScrollView style={rdStyles.scroll} contentContainerStyle={rdStyles.scrollContent} showsVerticalScrollIndicator={false}>
+          {/* Nutrient summary */}
+          <View style={[rdStyles.nutrientCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>Nutrients</Text>
+            <View style={rdStyles.nutrientGrid}>
+              {[
+                { label: "Calories", val: meal.calories, unit: "kcal" },
+                { label: "Protein", val: meal.protein_g, unit: "g" },
+                { label: "Potassium", val: meal.potassium_mg, unit: "mg" },
+                { label: "Sodium", val: meal.sodium_mg, unit: "mg" },
+                { label: "Phosphorus", val: meal.phosphorus_mg, unit: "mg" },
+                { label: "Fluid", val: meal.fluid_ml, unit: "ml" },
+              ]
+                .filter((n) => n.val != null)
+                .map((n) => (
+                  <View key={n.label} style={[rdStyles.nutrientCell, { backgroundColor: colors.background }]}>
+                    <Text style={[rdStyles.nutrientVal, { color: colors.foreground }]}>{Math.round(n.val!)} {n.unit}</Text>
+                    <Text style={[rdStyles.nutrientLabel, { color: colors.mutedForeground }]}>{n.label}</Text>
+                  </View>
+                ))}
+            </View>
+          </View>
+
+          {/* Ingredients */}
+          {meal.ingredients && meal.ingredients.length > 0 && (
+            <View style={[rdStyles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>Ingredients</Text>
+              {meal.ingredients.map((ing, i) => (
+                <View key={i} style={[rdStyles.ingRow, i < meal.ingredients!.length - 1 && { borderBottomColor: colors.border, borderBottomWidth: 1 }]}>
+                  <Text style={[rdStyles.ingName, { color: colors.foreground }]}>{ing.name}</Text>
+                  <Text style={[rdStyles.ingQty, { color: colors.mutedForeground }]}>{ing.quantity} {ing.unit}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {/* Steps */}
+          {meal.recipe_steps && meal.recipe_steps.length > 0 && (
+            <View style={[rdStyles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>Instructions</Text>
+              {meal.recipe_steps.map((step, i) => (
+                <View key={i} style={rdStyles.stepRow}>
+                  <View style={[rdStyles.stepNum, { backgroundColor: colors.primary }]}>
+                    <Text style={rdStyles.stepNumText}>{i + 1}</Text>
+                  </View>
+                  <Text style={[rdStyles.stepText, { color: colors.foreground }]}>{step}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {/* Recipe Q&A */}
+          <TouchableOpacity
+            style={[rdStyles.qaToggle, { backgroundColor: colors.card, borderColor: colors.border }]}
+            onPress={() => setShowQA((v) => !v)}
+          >
+            <Feather name="message-circle" size={18} color={colors.primary} />
+            <Text style={[rdStyles.qaToggleText, { color: colors.primary }]}>Recipe Q&A</Text>
+            <Feather name={showQA ? "chevron-up" : "chevron-down"} size={16} color={colors.primary} />
+          </TouchableOpacity>
+
+          {showQA && (
+            <View style={[rdStyles.qaPanel, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <ScrollView
+                ref={qaScrollRef}
+                style={rdStyles.qaMessages}
+                contentContainerStyle={{ paddingBottom: 8 }}
+                showsVerticalScrollIndicator={false}
+              >
+                {qaMessages.length === 0 && (
+                  <Text style={[rdStyles.qaEmpty, { color: colors.mutedForeground }]}>
+                    Ask anything about this recipe — substitutions, portion tips, CKD guidance...
+                  </Text>
+                )}
+                {qaMessages.map((msg, i) => (
+                  <View key={i} style={[rdStyles.bubble, msg.role === "user" ? rdStyles.userBubble : rdStyles.aiBubble, { backgroundColor: msg.role === "user" ? colors.primary : colors.background, borderColor: colors.border }]}>
+                    <Text style={[rdStyles.bubbleText, { color: msg.role === "user" ? "#fff" : colors.foreground }]}>{msg.text}</Text>
+                  </View>
+                ))}
+                {qaLoading && (
+                  <View style={[rdStyles.aiBubble, { backgroundColor: colors.background, borderColor: colors.border, borderWidth: 1, borderRadius: 12, padding: 12, alignSelf: "flex-start", marginBottom: 8 }]}>
+                    <ActivityIndicator size="small" color={colors.primary} />
+                  </View>
+                )}
+              </ScrollView>
+              <View style={[rdStyles.qaInputRow, { borderTopColor: colors.border }]}>
+                <TextInput
+                  style={[rdStyles.qaInput, { color: colors.foreground, backgroundColor: colors.background, borderColor: colors.border }]}
+                  placeholder="Ask a question..."
+                  placeholderTextColor={colors.mutedForeground}
+                  value={qaInput}
+                  onChangeText={setQaInput}
+                  onSubmitEditing={submitQA}
+                  returnKeyType="send"
+                />
+                {voice.isSupported && (
+                  <TouchableOpacity
+                    style={[rdStyles.micBtn, { backgroundColor: voice.state === "listening" ? "#fee2e2" : colors.background, borderColor: colors.border }]}
+                    onPress={() => voice.state === "listening" ? voice.stop() : voice.start()}
+                  >
+                    <Feather name="mic" size={16} color={voice.state === "listening" ? "#ef4444" : colors.mutedForeground} />
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  style={[rdStyles.sendBtn, { backgroundColor: colors.primary, opacity: qaInput.trim() ? 1 : 0.5 }]}
+                  onPress={submitQA}
+                  disabled={!qaInput.trim() || qaLoading}
+                >
+                  <Feather name="send" size={15} color="#fff" />
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+          <View style={{ height: 40 }} />
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+const rdStyles = StyleSheet.create({
+  container: { flex: 1 },
+  dragHandle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginTop: 8, marginBottom: 4 },
+  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, gap: 12 },
+  closeBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+  title: { flex: 1, fontSize: 17, fontFamily: "Rubik_600SemiBold", lineHeight: 22 },
+  prefButtons: { flexDirection: "row", gap: 8 },
+  prefBtn: { width: 36, height: 36, borderRadius: 10, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  prefBtnActive: { backgroundColor: "#fee2e2" },
+  prefBtnActiveGray: { backgroundColor: "#f1f5f9" },
+  scroll: { flex: 1 },
+  scrollContent: { paddingHorizontal: 16, paddingTop: 16 },
+  nutrientCard: { borderRadius: 14, borderWidth: 1, padding: 14, marginBottom: 14 },
+  sectionTitle: { fontSize: 15, fontFamily: "Rubik_600SemiBold", marginBottom: 12 },
+  nutrientGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  nutrientCell: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, minWidth: 80, alignItems: "center" },
+  nutrientVal: { fontSize: 14, fontFamily: "Rubik_700Bold" },
+  nutrientLabel: { fontSize: 11, fontFamily: "Rubik_400Regular", marginTop: 2 },
+  section: { borderRadius: 14, borderWidth: 1, padding: 14, marginBottom: 14 },
+  ingRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 8 },
+  ingName: { fontSize: 14, fontFamily: "Rubik_400Regular", flex: 1 },
+  ingQty: { fontSize: 13, fontFamily: "Rubik_500Medium" },
+  stepRow: { flexDirection: "row", gap: 12, marginBottom: 12, alignItems: "flex-start" },
+  stepNum: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  stepNumText: { fontSize: 12, fontFamily: "Rubik_700Bold", color: "#fff" },
+  stepText: { flex: 1, fontSize: 14, fontFamily: "Rubik_400Regular", lineHeight: 20 },
+  qaToggle: { flexDirection: "row", alignItems: "center", gap: 8, padding: 14, borderRadius: 14, borderWidth: 1, marginBottom: 12 },
+  qaToggleText: { flex: 1, fontSize: 15, fontFamily: "Rubik_600SemiBold" },
+  qaPanel: { borderRadius: 14, borderWidth: 1, marginBottom: 14, overflow: "hidden" },
+  qaMessages: { maxHeight: 260, padding: 12 },
+  qaEmpty: { fontSize: 13, fontFamily: "Rubik_400Regular", textAlign: "center", paddingVertical: 16, lineHeight: 20 },
+  bubble: { borderRadius: 12, padding: 12, marginBottom: 8, maxWidth: "85%" },
+  userBubble: { alignSelf: "flex-end" },
+  aiBubble: { alignSelf: "flex-start", borderWidth: 1 },
+  bubbleText: { fontSize: 14, fontFamily: "Rubik_400Regular", lineHeight: 20 },
+  qaInputRow: { flexDirection: "row", gap: 8, padding: 12, borderTopWidth: 1, alignItems: "center" },
+  qaInput: { flex: 1, borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, fontFamily: "Rubik_400Regular" },
+  micBtn: { width: 36, height: 36, borderRadius: 10, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  sendBtn: { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+});
+
+function SwapModal({
+  visible,
+  onClose,
+  meal,
+  colors,
+  favorites,
+  onSwap,
+  onGenerateNew,
+  isGenerating,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  meal: Meal | null;
+  colors: ReturnType<typeof useColors>;
+  favorites: Meal[];
+  onSwap: (replacement: Meal) => void;
+  onGenerateNew: () => void;
+  isGenerating: boolean;
+}) {
+  return (
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <View style={[swapStyles.container, { backgroundColor: colors.background }]}>
+        <View style={[swapStyles.dragHandle, { backgroundColor: colors.border }]} />
+        <View style={[swapStyles.header, { borderBottomColor: colors.border }]}>
+          <Text style={[swapStyles.title, { color: colors.foreground }]}>Swap "{meal?.meal_type}" meal</Text>
+          <TouchableOpacity onPress={onClose}>
+            <Feather name="x" size={22} color={colors.foreground} />
+          </TouchableOpacity>
+        </View>
+        <FlatList
+          data={favorites.filter((f) => f.meal_type === meal?.meal_type)}
+          keyExtractor={(item) => item.meal_id}
+          ListHeaderComponent={
+            <TouchableOpacity
+              style={[swapStyles.generateBtn, { backgroundColor: colors.primary }]}
+              onPress={onGenerateNew}
+              disabled={isGenerating}
+            >
+              {isGenerating ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <>
+                  <Feather name="zap" size={16} color="#fff" />
+                  <Text style={swapStyles.generateBtnText}>Generate New Alternative</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          }
+          ListEmptyComponent={
+            !isGenerating ? (
+              <Text style={[swapStyles.empty, { color: colors.mutedForeground }]}>
+                No favorites of this meal type yet. Like some meals to add them here.
+              </Text>
+            ) : null
+          }
+          renderItem={({ item }) => (
+            <TouchableOpacity
+              style={[swapStyles.favItem, { backgroundColor: colors.card, borderColor: colors.border }]}
+              onPress={() => onSwap(item)}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={[swapStyles.favName, { color: colors.foreground }]}>{item.meal_name}</Text>
+                {item.cuisine_type && (
+                  <Text style={[swapStyles.favCuisine, { color: colors.mutedForeground }]}>{item.cuisine_type}</Text>
+                )}
+              </View>
+              <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          )}
+          contentContainerStyle={swapStyles.list}
+        />
+      </View>
+    </Modal>
+  );
+}
+
+const swapStyles = StyleSheet.create({
+  container: { flex: 1 },
+  dragHandle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginTop: 8, marginBottom: 4 },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", padding: 16, borderBottomWidth: 1 },
+  title: { fontSize: 18, fontFamily: "Rubik_600SemiBold" },
+  list: { padding: 16 },
+  generateBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 50, borderRadius: 14, marginBottom: 16 },
+  generateBtnText: { fontSize: 15, fontFamily: "Rubik_600SemiBold", color: "#fff" },
+  empty: { textAlign: "center", fontSize: 14, fontFamily: "Rubik_400Regular", paddingVertical: 24, lineHeight: 22 },
+  favItem: { flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14, borderWidth: 1, marginBottom: 10 },
+  favName: { fontSize: 15, fontFamily: "Rubik_500Medium", marginBottom: 2 },
+  favCuisine: { fontSize: 13, fontFamily: "Rubik_400Regular", fontStyle: "italic" },
+});
 
 export default function MealsScreen() {
   const colors = useColors();
@@ -10,35 +526,483 @@ export default function MealsScreen() {
   const isWeb = Platform.OS === "web";
   const topPad = isWeb ? 67 : insets.top;
   const bottomPad = isWeb ? 34 + 84 : insets.bottom + 84;
+  const queryClient = useQueryClient();
+
+  const weekDays = getWeekDays();
+  const todayStr = new Date().toISOString().slice(0, 10);
+
+  const [activeTab, setActiveTab] = useState<TabId>("plan");
+  const [selectedDate, setSelectedDate] = useState(todayStr);
+  const [selectedMeal, setSelectedMeal] = useState<Meal | null>(null);
+  const [showRecipeDetail, setShowRecipeDetail] = useState(false);
+  const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
+  const [swapMeal, setSwapMeal] = useState<Meal | null>(null);
+  const [showSwap, setShowSwap] = useState(false);
+  const [regeneratingIds, setRegeneratingIds] = useState<Set<string>>(new Set());
+
+  const [addShoppingItem, setAddShoppingItem] = useState("");
+
+  const mealsQuery = useQuery({
+    queryKey: ["meals", selectedDate],
+    queryFn: () => apiFetch<{ meals: Meal[]; ai_generated: boolean }>(`/api/meals`),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const favoritesQuery = useQuery({
+    queryKey: ["meals-favorites"],
+    queryFn: () => apiFetch<{ favorites: Meal[] }>("/api/meals/favorites"),
+    staleTime: 60 * 1000,
+  });
+
+  const shoppingQuery = useQuery({
+    queryKey: ["shopping-list", todayStr],
+    queryFn: () => apiFetch<{ shopping_list: ShoppingList | null; message?: string }>(`/api/shopping/list?date=${todayStr}`),
+    enabled: activeTab === "shopping",
+    staleTime: 2 * 60 * 1000,
+  });
+
+  const checkItemMutation = useMutation({
+    mutationFn: ({ item_name, checked }: { item_name: string; checked: boolean }) =>
+      apiFetch("/api/shopping/list/item", { method: "PATCH", body: JSON.stringify({ item_name, checked }) }),
+    onMutate: async ({ item_name, checked }) => {
+      await queryClient.cancelQueries({ queryKey: ["shopping-list", todayStr] });
+      const prev = queryClient.getQueryData<{ shopping_list: ShoppingList | null }>(["shopping-list", todayStr]);
+      queryClient.setQueryData<{ shopping_list: ShoppingList | null }>(["shopping-list", todayStr], (old) => {
+        if (!old?.shopping_list) return old;
+        return {
+          ...old,
+          shopping_list: {
+            ...old.shopping_list,
+            items: old.shopping_list.items.map((it) =>
+              it.name.toLowerCase() === item_name.toLowerCase() ? { ...it, checked } : it
+            ),
+          },
+        };
+      });
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData(["shopping-list", todayStr], ctx.prev);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["shopping-list", todayStr] }),
+  });
+
+  const addShoppingMutation = useMutation({
+    mutationFn: (item: ShoppingItem) =>
+      apiFetch("/api/shopping/list", {
+        method: "POST",
+        body: JSON.stringify({ items: [item] }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["shopping-list", todayStr] });
+      setAddShoppingItem("");
+    },
+  });
+
+  const refreshShoppingMutation = useMutation({
+    mutationFn: () => apiFetch("/api/shopping/list", { method: "POST", body: JSON.stringify({ items: [] }) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["shopping-list", todayStr] }),
+  });
+
+  const regenerateMutation = useMutation({
+    mutationFn: (meal_id: string) =>
+      apiFetch<{ meal: Meal }>(`/api/meals/${meal_id}/regenerate`, { method: "POST" }),
+    onMutate: (meal_id) => {
+      setRegeneratingIds((prev) => new Set([...prev, meal_id]));
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["meals", selectedDate] });
+    },
+    onSettled: (_, __, meal_id) => {
+      setRegeneratingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(meal_id);
+        return next;
+      });
+    },
+  });
+
+  const swapGenerateMutation = useMutation({
+    mutationFn: ({ meal_type }: { meal_type: string }) =>
+      apiFetch<{ meals: Meal[] }>(`/api/meals?meal_type=${meal_type}&generate=true`),
+    onSuccess: (data) => {
+      const newMeal = data.meals[0];
+      if (newMeal && swapMeal) {
+        setShowSwap(false);
+        queryClient.invalidateQueries({ queryKey: ["meals", selectedDate] });
+      }
+    },
+  });
+
+  const meals = mealsQuery.data?.meals ?? [];
+  const favorites = favoritesQuery.data?.favorites ?? [];
+  const shoppingList = shoppingQuery.data?.shopping_list;
+
+  const mealsByType = React.useMemo(() => {
+    const map: Partial<Record<MealType, Meal[]>> = {};
+    for (const m of meals) {
+      if (!map[m.meal_type]) map[m.meal_type] = [];
+      map[m.meal_type]!.push(m);
+    }
+    return map;
+  }, [meals]);
+
+  const groupedShopping = React.useMemo(() => {
+    const items = shoppingList?.items ?? [];
+    const map: Record<string, ShoppingItem[]> = {};
+    for (const item of items) {
+      const cat = item.category || "Other";
+      if (!map[cat]) map[cat] = [];
+      map[cat].push(item);
+    }
+    return map;
+  }, [shoppingList]);
+
+  const handlePreferenceChange = useCallback((mealId: string, liked: boolean) => {
+    if (liked) {
+      setLikedIds((prev) => new Set([...prev, mealId]));
+    } else {
+      setLikedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(mealId);
+        return next;
+      });
+    }
+    queryClient.invalidateQueries({ queryKey: ["meals-favorites"] });
+  }, [queryClient]);
+
+  const openRecipe = (meal: Meal) => {
+    setSelectedMeal(meal);
+    setShowRecipeDetail(true);
+  };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: topPad + 24, paddingBottom: bottomPad }]}>
-      <Text style={[styles.title, { color: colors.foreground }]}>Meal Ideas</Text>
-      <View style={[styles.placeholder, { borderColor: colors.border }]}>
-        <View style={[styles.iconWrap, { backgroundColor: "#fef3c7" }]}>
-          <Feather name="book-open" size={32} color={colors.warning} />
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <View style={[styles.topBar, { paddingTop: topPad + 12, backgroundColor: colors.background, borderBottomColor: colors.border }]}>
+        <Text style={[styles.screenTitle, { color: colors.foreground }]}>Meal Planner</Text>
+
+        {/* Segment control */}
+        <View style={[styles.segmentRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          {(["plan", "favorites", "shopping"] as TabId[]).map((tab) => (
+            <TouchableOpacity
+              key={tab}
+              style={[styles.segmentBtn, activeTab === tab && { backgroundColor: colors.primary }]}
+              onPress={() => setActiveTab(tab)}
+            >
+              <Text style={[styles.segmentText, { color: activeTab === tab ? "#fff" : colors.mutedForeground }]}>
+                {tab === "plan" ? "Plan" : tab === "favorites" ? "Favorites" : "Shopping"}
+              </Text>
+            </TouchableOpacity>
+          ))}
         </View>
-        <Text style={[styles.placeholderTitle, { color: colors.foreground }]}>Coming in Task #3</Text>
-        <Text style={[styles.placeholderText, { color: colors.mutedForeground }]}>
-          AI-generated meal plans tailored to your CKD stage, cuisine preferences, and nutrient thresholds.
-        </Text>
       </View>
+
+      {/* Week strip (only for Plan tab) */}
+      {activeTab === "plan" && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={[styles.weekStrip, { backgroundColor: colors.background, borderBottomColor: colors.border }]}
+          contentContainerStyle={styles.weekStripContent}
+        >
+          {weekDays.map((day) => (
+            <TouchableOpacity
+              key={day.date}
+              style={[
+                styles.dayPill,
+                selectedDate === day.date && { backgroundColor: colors.primary },
+                day.isToday && selectedDate !== day.date && { borderColor: colors.primary, borderWidth: 1.5 },
+                { borderColor: selectedDate === day.date ? colors.primary : "transparent" },
+              ]}
+              onPress={() => setSelectedDate(day.date)}
+            >
+              <Text style={[styles.dayLabel, { color: selectedDate === day.date ? "#fff" : colors.mutedForeground }]}>
+                {day.short}
+              </Text>
+              <Text style={[styles.dayDate, { color: selectedDate === day.date ? "#fff" : colors.foreground }]}>
+                {day.date.slice(8)}
+              </Text>
+              {day.isToday && <View style={[styles.todayDot, { backgroundColor: selectedDate === day.date ? "#fff" : colors.primary }]} />}
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      )}
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomPad }]}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={mealsQuery.isLoading && activeTab === "plan"}
+            onRefresh={() => {
+              if (activeTab === "plan") mealsQuery.refetch();
+              else if (activeTab === "favorites") favoritesQuery.refetch();
+              else shoppingQuery.refetch();
+            }}
+            tintColor={colors.primary}
+          />
+        }
+      >
+        {/* PLAN TAB */}
+        {activeTab === "plan" && (
+          <>
+            {mealsQuery.isLoading ? (
+              <View style={styles.loadingState}>
+                <ActivityIndicator size="large" color={colors.primary} />
+                <Text style={[styles.loadingText, { color: colors.mutedForeground }]}>
+                  Generating CKD-safe meals...
+                </Text>
+              </View>
+            ) : mealsQuery.isError ? (
+              <View style={styles.emptyState}>
+                <Feather name="alert-circle" size={36} color={colors.warning} />
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Couldn't load meals</Text>
+                <TouchableOpacity onPress={() => mealsQuery.refetch()} style={[styles.retryBtn, { backgroundColor: colors.primary }]}>
+                  <Text style={styles.retryBtnText}>Try Again</Text>
+                </TouchableOpacity>
+              </View>
+            ) : meals.length === 0 ? (
+              <View style={styles.emptyState}>
+                <Feather name="book-open" size={36} color={colors.mutedForeground} />
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No meals yet</Text>
+                <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
+                  Pull down to generate your first CKD-safe meal plan.
+                </Text>
+              </View>
+            ) : (
+              (["breakfast", "lunch", "dinner", "snack"] as MealType[]).map((mealType) => {
+                const typeMeals = mealsByType[mealType] ?? [];
+                if (typeMeals.length === 0) return null;
+                return (
+                  <View key={mealType}>
+                    {typeMeals.map((meal) => (
+                      <View key={meal.meal_id} style={styles.mealCardWrap}>
+                        <MealCard
+                          meal={meal}
+                          colors={colors}
+                          onPress={() => openRecipe(meal)}
+                          onRegenerate={() => regenerateMutation.mutate(meal.meal_id)}
+                          isRegenerating={regeneratingIds.has(meal.meal_id)}
+                          likedIds={likedIds}
+                        />
+                        <TouchableOpacity
+                          style={[styles.swapBtn, { borderColor: colors.border }]}
+                          onPress={() => {
+                            setSwapMeal(meal);
+                            setShowSwap(true);
+                          }}
+                        >
+                          <Feather name="shuffle" size={14} color={colors.mutedForeground} />
+                          <Text style={[styles.swapBtnText, { color: colors.mutedForeground }]}>Swap</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+                );
+              })
+            )}
+          </>
+        )}
+
+        {/* FAVORITES TAB */}
+        {activeTab === "favorites" && (
+          <>
+            {favoritesQuery.isLoading ? (
+              <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
+            ) : favorites.length === 0 ? (
+              <View style={styles.emptyState}>
+                <Feather name="heart" size={36} color={colors.mutedForeground} />
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No favorites yet</Text>
+                <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
+                  Like meals from the Plan tab to save them here.
+                </Text>
+              </View>
+            ) : (
+              favorites.map((meal) => (
+                <MealCard
+                  key={meal.meal_id}
+                  meal={meal}
+                  colors={colors}
+                  onPress={() => openRecipe(meal)}
+                  onRegenerate={() => regenerateMutation.mutate(meal.meal_id)}
+                  isRegenerating={regeneratingIds.has(meal.meal_id)}
+                  likedIds={new Set(favorites.map((f) => f.meal_id))}
+                />
+              ))
+            )}
+          </>
+        )}
+
+        {/* SHOPPING TAB */}
+        {activeTab === "shopping" && (
+          <>
+            <View style={styles.shoppingHeader}>
+              <Text style={[styles.shoppingDate, { color: colors.mutedForeground }]}>
+                Week of {todayStr}
+              </Text>
+              <TouchableOpacity
+                style={[styles.refreshBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
+                onPress={() => shoppingQuery.refetch()}
+                disabled={shoppingQuery.isLoading}
+              >
+                {shoppingQuery.isLoading ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                ) : (
+                  <>
+                    <Feather name="refresh-cw" size={14} color={colors.primary} />
+                    <Text style={[styles.refreshBtnText, { color: colors.primary }]}>Refresh from Plan</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+
+            {shoppingQuery.isLoading ? (
+              <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
+            ) : !shoppingList ? (
+              <View style={styles.emptyState}>
+                <Feather name="shopping-cart" size={36} color={colors.mutedForeground} />
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No shopping list yet</Text>
+                <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
+                  Like some meals in the Plan tab to auto-generate your grocery list.
+                </Text>
+              </View>
+            ) : (
+              <>
+                {SHOPPING_CATEGORIES.filter((cat) => groupedShopping[cat]?.length).map((cat) => (
+                  <View key={cat} style={[styles.shoppingGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                    <Text style={[styles.shoppingGroupTitle, { color: colors.foreground }]}>{cat}</Text>
+                    {groupedShopping[cat].map((item) => (
+                      <TouchableOpacity
+                        key={item.name}
+                        style={styles.shoppingItem}
+                        onPress={() => checkItemMutation.mutate({ item_name: item.name, checked: !item.checked })}
+                        activeOpacity={0.7}
+                      >
+                        <View style={[styles.checkbox, { borderColor: colors.border, backgroundColor: item.checked ? colors.primary : "transparent" }]}>
+                          {item.checked && <Feather name="check" size={12} color="#fff" />}
+                        </View>
+                        <Text style={[styles.itemName, { color: item.checked ? colors.mutedForeground : colors.foreground, textDecorationLine: item.checked ? "line-through" : "none" }]}>
+                          {item.name}
+                        </Text>
+                        <Text style={[styles.itemQty, { color: colors.mutedForeground }]}>
+                          {item.quantity} {item.unit}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                ))}
+
+                {/* Manual add item */}
+                <View style={[styles.addItemRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                  <Feather name="plus" size={18} color={colors.primary} />
+                  <TextInput
+                    style={[styles.addItemInput, { color: colors.foreground }]}
+                    placeholder="Add item (e.g. Olive oil)"
+                    placeholderTextColor={colors.mutedForeground}
+                    value={addShoppingItem}
+                    onChangeText={setAddShoppingItem}
+                    returnKeyType="done"
+                    onSubmitEditing={() => {
+                      if (!addShoppingItem.trim()) return;
+                      addShoppingMutation.mutate({
+                        name: addShoppingItem.trim(),
+                        quantity: 1,
+                        unit: "item",
+                        category: "Other",
+                        checked: false,
+                      });
+                    }}
+                  />
+                  {addShoppingMutation.isPending ? (
+                    <ActivityIndicator size="small" color={colors.primary} />
+                  ) : (
+                    <TouchableOpacity
+                      onPress={() => {
+                        if (!addShoppingItem.trim()) return;
+                        addShoppingMutation.mutate({
+                          name: addShoppingItem.trim(),
+                          quantity: 1,
+                          unit: "item",
+                          category: "Other",
+                          checked: false,
+                        });
+                      }}
+                    >
+                      <Text style={[styles.addItemBtn, { color: colors.primary }]}>Add</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </>
+            )}
+          </>
+        )}
+      </ScrollView>
+
+      <RecipeDetailModal
+        meal={selectedMeal}
+        visible={showRecipeDetail}
+        onClose={() => setShowRecipeDetail(false)}
+        colors={colors}
+        initialLiked={selectedMeal ? (likedIds.has(selectedMeal.meal_id) ? true : null) : null}
+        onPreferenceChange={handlePreferenceChange}
+      />
+
+      <SwapModal
+        visible={showSwap}
+        onClose={() => setShowSwap(false)}
+        meal={swapMeal}
+        colors={colors}
+        favorites={favorites}
+        onSwap={(replacement) => {
+          setShowSwap(false);
+          queryClient.invalidateQueries({ queryKey: ["meals", selectedDate] });
+        }}
+        onGenerateNew={() => {
+          if (swapMeal) swapGenerateMutation.mutate({ meal_type: swapMeal.meal_type });
+        }}
+        isGenerating={swapGenerateMutation.isPending}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 24, alignItems: "center", justifyContent: "center" },
-  title: { fontSize: 26, fontFamily: "Rubik_700Bold", marginBottom: 24 },
-  placeholder: {
-    alignItems: "center",
-    gap: 16,
-    padding: 32,
-    borderRadius: 20,
-    borderWidth: 1,
-    width: "100%",
-  },
-  iconWrap: { width: 72, height: 72, borderRadius: 24, alignItems: "center", justifyContent: "center" },
-  placeholderTitle: { fontSize: 18, fontFamily: "Rubik_600SemiBold" },
-  placeholderText: { fontSize: 14, fontFamily: "Rubik_400Regular", textAlign: "center", lineHeight: 22 },
+  container: { flex: 1 },
+  topBar: { paddingHorizontal: 20, paddingBottom: 12, borderBottomWidth: 1 },
+  screenTitle: { fontSize: 26, fontFamily: "Rubik_700Bold", marginBottom: 14 },
+  segmentRow: { flexDirection: "row", borderRadius: 12, borderWidth: 1, padding: 3, gap: 3 },
+  segmentBtn: { flex: 1, paddingVertical: 8, borderRadius: 9, alignItems: "center" },
+  segmentText: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
+  weekStrip: { borderBottomWidth: 1, maxHeight: 72 },
+  weekStripContent: { paddingHorizontal: 16, paddingVertical: 10, gap: 8, flexDirection: "row" },
+  dayPill: { width: 48, height: 52, borderRadius: 14, alignItems: "center", justifyContent: "center", gap: 2 },
+  dayLabel: { fontSize: 11, fontFamily: "Rubik_500Medium" },
+  dayDate: { fontSize: 16, fontFamily: "Rubik_700Bold" },
+  todayDot: { width: 4, height: 4, borderRadius: 2 },
+  scroll: { flex: 1 },
+  scrollContent: { paddingHorizontal: 16, paddingTop: 16 },
+  mealCardWrap: { marginBottom: 4 },
+  swapBtn: { flexDirection: "row", alignItems: "center", gap: 6, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6, alignSelf: "flex-start", marginBottom: 14 },
+  swapBtnText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
+  loadingState: { alignItems: "center", paddingTop: 60, gap: 16 },
+  loadingText: { fontSize: 15, fontFamily: "Rubik_400Regular" },
+  emptyState: { alignItems: "center", paddingTop: 60, gap: 12 },
+  emptyTitle: { fontSize: 18, fontFamily: "Rubik_600SemiBold" },
+  emptySubtext: { fontSize: 14, fontFamily: "Rubik_400Regular", textAlign: "center", lineHeight: 22, maxWidth: 280 },
+  retryBtn: { paddingHorizontal: 24, paddingVertical: 10, borderRadius: 12 },
+  retryBtnText: { fontSize: 14, fontFamily: "Rubik_600SemiBold", color: "#fff" },
+  shoppingHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
+  shoppingDate: { fontSize: 13, fontFamily: "Rubik_400Regular" },
+  refreshBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, borderWidth: 1 },
+  refreshBtnText: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
+  shoppingGroup: { borderRadius: 14, borderWidth: 1, marginBottom: 12, overflow: "hidden" },
+  shoppingGroupTitle: { fontSize: 14, fontFamily: "Rubik_700Bold", padding: 12, paddingBottom: 8 },
+  shoppingItem: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  itemName: { flex: 1, fontSize: 14, fontFamily: "Rubik_400Regular" },
+  itemQty: { fontSize: 12, fontFamily: "Rubik_500Medium" },
+  addItemRow: { flexDirection: "row", alignItems: "center", gap: 10, borderRadius: 14, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 12, marginTop: 8 },
+  addItemInput: { flex: 1, fontSize: 14, fontFamily: "Rubik_400Regular" },
+  addItemBtn: { fontSize: 14, fontFamily: "Rubik_600SemiBold" },
 });
