@@ -22,7 +22,9 @@ const upload = multer({
 const ManualLabEntrySchema = z.object({
   lab_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   lab_type: z.string().min(1).max(50),
-  value: z.union([z.number(), z.string().transform(Number)]),
+  value: z
+    .union([z.number(), z.string().transform(Number)])
+    .refine((v) => Number.isFinite(v) && v > 0, { message: "value must be a positive finite number" }),
   unit: z.string().max(20).optional(),
   reference_range: z.string().max(50).optional(),
 });
@@ -71,8 +73,7 @@ async function storeLabEntry(
   unit: string | undefined,
   reference_range: string | undefined,
   lab_date: string,
-  ocr_text?: string,
-  ocr_status?: string
+  ocr_text?: string
 ) {
   const key = lab_type.toLowerCase();
   const ref = LabReferenceRanges[key];
@@ -109,6 +110,12 @@ async function storeLabEntry(
   return { report, trend, alert_level, previous_values: previousValues };
 }
 
+const DAILY_INTAKE_DEFAULTS: Record<string, { default_mg: number; min_mg: number; max_mg: number }> = {
+  potassium:  { default_mg: 2500, min_mg: 1500, max_mg: 3500 },
+  sodium:     { default_mg: 2300, min_mg: 1000, max_mg: 3000 },
+  phosphorus: { default_mg: 900,  min_mg: 600,  max_mg: 1200 },
+};
+
 async function suggestThresholdAdjustment(
   user_id: string,
   lab_type: string,
@@ -118,6 +125,9 @@ async function suggestThresholdAdjustment(
   const nutrientKey = LAB_NUTRIENT_MAP[lab_type.toLowerCase()];
   if (!nutrientKey) return null;
 
+  const intake = DAILY_INTAKE_DEFAULTS[lab_type.toLowerCase()];
+  if (!intake) return null;
+
   const [thresholds] = await db
     .select()
     .from(nutrientThresholdsTable)
@@ -125,20 +135,21 @@ async function suggestThresholdAdjustment(
     .limit(1);
 
   const currentVal = thresholds?.[nutrientKey as keyof typeof thresholds] as number | null | undefined;
+  const baseline = currentVal ?? intake.default_mg;
 
-  const refRange = LabReferenceRanges[lab_type.toLowerCase()];
-  if (!refRange) return null;
+  const reductionFactor = alert_level === "critical" ? 0.80 : 0.90;
+  const rawSuggested = Math.round(baseline * reductionFactor / 50) * 50;
+  const suggestedMgMax = Math.min(Math.max(rawSuggested, intake.min_mg), intake.max_mg);
 
-  const multiplier = alert_level === "critical" ? 0.67 : 0.83;
-  const suggestedMgMax = Math.round((refRange.max * 1000) * multiplier / 100) * 100;
+  if (currentVal != null && suggestedMgMax >= currentVal) return null;
 
   return {
     nutrient: nutrientKey,
     current_max: currentVal ?? null,
     suggested_max: suggestedMgMax,
     reason: alert_level === "critical"
-      ? `Your ${lab_type} is critically elevated. Reducing your daily ${lab_type.replace(/_/g, " ")} target may help.`
-      : `Your ${lab_type} is slightly high. A modest reduction in your daily limit may be beneficial.`,
+      ? `Your ${lab_type} is critically elevated. Reducing your daily ${lab_type.replace(/_/g, " ")} intake limit may help protect your kidneys.`
+      : `Your ${lab_type} is slightly above normal range. A modest reduction in your daily ${lab_type.replace(/_/g, " ")} limit may be beneficial.`,
   };
 }
 
@@ -177,8 +188,7 @@ router.post("/labs/upload", requireAuth, upload.single("image"), async (req, res
         entry.unit,
         entry.reference_range,
         lab_date,
-        ocr.raw_text,
-        ocr.ocr_status
+        ocr.raw_text
       );
 
       storedEntries.push(report);
@@ -224,9 +234,7 @@ router.post("/labs/upload", requireAuth, upload.single("image"), async (req, res
     Number(data.value),
     data.unit,
     data.reference_range,
-    data.lab_date,
-    undefined,
-    "manual"
+    data.lab_date
   );
 
   const suggestion = await suggestThresholdAdjustment(user_id, data.lab_type, alert_level);
