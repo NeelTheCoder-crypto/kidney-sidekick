@@ -125,7 +125,8 @@ async function generateForDate(
       try {
         const aiMeals = await generateMealsWithAI(context, [mealType]);
         for (const m of aiMeals) {
-          const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, m, context.thresholds);
+          const mealInput = m as unknown as { meal_name: string; [key: string]: unknown };
+          const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, mealInput, context.thresholds);
           const [row] = await db
             .insert(mealsTable)
             .values({
@@ -186,7 +187,7 @@ router.get("/meals/favorites", requireAuth, async (req, res) => {
 });
 
 router.get("/meals/:meal_id", requireAuth, async (req, res) => {
-  const { meal_id } = req.params;
+  const meal_id = String(req.params["meal_id"]);
   const user_id = req.user!.user_id;
 
   const [meal] = await db
@@ -231,7 +232,11 @@ router.post("/meals/preference", requireAuth, async (req, res) => {
   const user_id = req.user!.user_id;
   const { meal_id, liked } = parse.data;
 
-  const [meal] = await db.select({ meal_id: mealsTable.meal_id }).from(mealsTable).where(eq(mealsTable.meal_id, meal_id)).limit(1);
+  const [meal] = await db
+    .select({ meal_id: mealsTable.meal_id })
+    .from(mealsTable)
+    .where(and(eq(mealsTable.meal_id, meal_id), eq(mealsTable.user_id, user_id)))
+    .limit(1);
   if (!meal) {
     res.status(404).json({ error: "Meal not found" });
     return;
@@ -245,8 +250,116 @@ router.post("/meals/preference", requireAuth, async (req, res) => {
   res.status(201).json({ message: liked ? "Meal liked" : "Meal disliked", preference: pref });
 });
 
+const SwapMealSchema = z.object({
+  replacement_meal_id: z.string().uuid().optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+router.post("/meals/:meal_id/swap", requireAuth, async (req, res) => {
+  const meal_id = String(req.params["meal_id"]);
+  const user_id = req.user!.user_id;
+
+  const parse = SwapMealSchema.safeParse(req.body);
+  if (!parse.success) {
+    res.status(400).json({ error: "Invalid request", details: parse.error.issues });
+    return;
+  }
+
+  const [existingMeal] = await db
+    .select()
+    .from(mealsTable)
+    .where(and(eq(mealsTable.meal_id, meal_id), eq(mealsTable.user_id, user_id)))
+    .limit(1);
+
+  if (!existingMeal) {
+    res.status(404).json({ error: "Meal not found" });
+    return;
+  }
+
+  const targetDate = parse.data.date ?? existingMeal.plan_date ?? new Date().toISOString().slice(0, 10);
+
+  if (parse.data.replacement_meal_id) {
+    const repId = parse.data.replacement_meal_id;
+    const [repMeal] = await db
+      .select()
+      .from(mealsTable)
+      .where(and(eq(mealsTable.meal_id, repId), eq(mealsTable.user_id, user_id)))
+      .limit(1);
+    if (!repMeal) {
+      res.status(404).json({ error: "Replacement meal not found" });
+      return;
+    }
+
+    const [newMeal] = await db
+      .insert(mealsTable)
+      .values({
+        user_id,
+        plan_date: targetDate,
+        meal_name: repMeal.meal_name,
+        meal_type: existingMeal.meal_type,
+        cuisine_type: repMeal.cuisine_type,
+        calories: repMeal.calories,
+        protein_g: repMeal.protein_g,
+        potassium_mg: repMeal.potassium_mg,
+        sodium_mg: repMeal.sodium_mg,
+        phosphorus_mg: repMeal.phosphorus_mg,
+        fluid_ml: repMeal.fluid_ml,
+        ingredients: repMeal.ingredients,
+        recipe_steps: repMeal.recipe_steps,
+      })
+      .returning();
+
+    res.status(201).json({ message: "Meal swapped with favorite", meal: newMeal, replaced_meal_id: meal_id });
+    return;
+  }
+
+  const context = await getUserAIContext(user_id, false, true);
+  if (!context) {
+    res.status(400).json({ error: "User profile not found" });
+    return;
+  }
+
+  try {
+    const aiMeals = await generateMealsWithAI(context, [existingMeal.meal_type]);
+    const aiMeal = aiMeals[0];
+    if (!aiMeal) {
+      res.status(500).json({ error: "AI meal generation produced no result" });
+      return;
+    }
+
+    const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, aiMeal as unknown as { meal_name: string; [key: string]: unknown }, context.thresholds);
+
+    const [newMeal] = await db
+      .insert(mealsTable)
+      .values({
+        user_id,
+        plan_date: targetDate,
+        meal_name: aiMeal.meal_name,
+        meal_type: aiMeal.meal_type,
+        cuisine_type: aiMeal.cuisine_type,
+        calories: aiMeal.calories,
+        protein_g: aiMeal.protein_g,
+        potassium_mg: aiMeal.potassium_mg,
+        sodium_mg: aiMeal.sodium_mg,
+        phosphorus_mg: aiMeal.phosphorus_mg,
+        fluid_ml: aiMeal.fluid_ml,
+        ingredients: aiMeal.ingredients,
+        recipe_steps: aiMeal.recipe_steps,
+      })
+      .returning();
+
+    res.status(201).json({
+      message: "Meal swapped with AI-generated replacement",
+      meal: { ...newMeal, checker_warnings: warnings, review_needed: checkedMeal.review_needed },
+      replaced_meal_id: meal_id,
+    });
+  } catch {
+    res.status(500).json({ error: "AI meal generation failed. Please try again." });
+  }
+});
+
 router.post("/meals/:meal_id/regenerate", requireAuth, async (req, res) => {
-  const { meal_id } = req.params;
+  const meal_id = String(req.params["meal_id"]);
   const user_id = req.user!.user_id;
 
   const [existingMeal] = await db
@@ -274,7 +387,7 @@ router.post("/meals/:meal_id/regenerate", requireAuth, async (req, res) => {
       return;
     }
 
-    const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, aiMeal, context.thresholds);
+    const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, aiMeal as unknown as { meal_name: string; [key: string]: unknown }, context.thresholds);
 
     const [newMeal] = await db
       .insert(mealsTable)

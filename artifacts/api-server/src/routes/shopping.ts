@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { db } from "@workspace/db";
 import { shoppingListsTable, mealsTable, mealPreferenceLogsTable } from "@workspace/db";
-import { eq, and, desc, gte } from "drizzle-orm";
+import { eq, and, desc, gte, between } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -186,32 +186,57 @@ router.post("/shopping/list", requireAuth, async (req, res) => {
   res.status(200).json({ message: "Shopping list saved", shopping_list: result });
 });
 
+function getWeekRange(anchorDate?: string): { weekStart: string; weekEnd: string } {
+  const anchor = anchorDate ? new Date(anchorDate) : new Date();
+  const dow = anchor.getUTCDay();
+  const diffToMonday = (dow + 6) % 7;
+  const monday = new Date(anchor);
+  monday.setUTCDate(anchor.getUTCDate() - diffToMonday);
+  const sunday = new Date(monday);
+  sunday.setUTCDate(monday.getUTCDate() + 6);
+  return {
+    weekStart: monday.toISOString().slice(0, 10),
+    weekEnd: sunday.toISOString().slice(0, 10),
+  };
+}
+
 router.post("/shopping/list/refresh", requireAuth, async (req, res) => {
   const user_id = req.user!.user_id;
   const { date } = req.query;
-  const targetDate = (typeof date === "string" && date) || new Date().toISOString().slice(0, 10);
+  const anchorDate = (typeof date === "string" && date) || new Date().toISOString().slice(0, 10);
 
+  const { weekStart, weekEnd } = getWeekRange(anchorDate);
+
+  const listDate = weekStart;
   const [existing] = await db
     .select()
     .from(shoppingListsTable)
-    .where(and(eq(shoppingListsTable.user_id, user_id), eq(shoppingListsTable.list_date, targetDate)))
+    .where(and(eq(shoppingListsTable.user_id, user_id), eq(shoppingListsTable.list_date, listDate)))
     .limit(1);
 
   const existingItems: ShoppingItem[] = (existing?.items as ShoppingItem[]) ?? [];
-  const manualItems = existingItems.filter((item) => item.category === "Manual" || (item as { manual?: boolean }).manual);
+  const manualItems = existingItems.filter(
+    (item) => item.category === "Manual" || (item as { manual?: boolean }).manual
+  );
 
-  const userMeals = await db
+  const weekMeals = await db
     .select()
     .from(mealsTable)
-    .where(and(eq(mealsTable.user_id, user_id), eq(mealsTable.plan_date, targetDate)));
+    .where(and(
+      eq(mealsTable.user_id, user_id),
+      between(mealsTable.plan_date, weekStart, weekEnd)
+    ));
 
-  let sourceMeals = userMeals;
+  let sourceMeals = weekMeals;
   if (sourceMeals.length === 0) {
     const likedRows = await db
       .select({ meal: mealsTable })
       .from(mealPreferenceLogsTable)
       .innerJoin(mealsTable, eq(mealPreferenceLogsTable.meal_id, mealsTable.meal_id))
-      .where(and(eq(mealPreferenceLogsTable.user_id, user_id), eq(mealPreferenceLogsTable.liked, true)))
+      .where(and(
+        eq(mealPreferenceLogsTable.user_id, user_id),
+        eq(mealPreferenceLogsTable.liked, true)
+      ))
       .orderBy(desc(mealPreferenceLogsTable.timestamp))
       .limit(28);
     sourceMeals = likedRows.map((r) => r.meal);
@@ -239,11 +264,17 @@ router.post("/shopping/list/refresh", requireAuth, async (req, res) => {
   } else {
     [result] = await db
       .insert(shoppingListsTable)
-      .values({ user_id, list_date: targetDate, items })
+      .values({ user_id, list_date: listDate, items })
       .returning();
   }
 
-  res.json({ message: "Shopping list refreshed from plan", shopping_list: result, source_meal_count: sourceMeals.length });
+  res.json({
+    message: "Shopping list refreshed from current week plan",
+    shopping_list: result,
+    week_start: weekStart,
+    week_end: weekEnd,
+    source_meal_count: sourceMeals.length,
+  });
 });
 
 router.patch("/shopping/list/item", requireAuth, async (req, res) => {

@@ -526,6 +526,14 @@ export default function MealsScreen() {
 
   const weekDays = getWeekDays();
   const todayStr = new Date().toISOString().slice(0, 10);
+  const weekStartStr = React.useMemo(() => {
+    const d = new Date();
+    const dow = d.getUTCDay();
+    const diff = (dow + 6) % 7;
+    const monday = new Date(d);
+    monday.setUTCDate(d.getUTCDate() - diff);
+    return monday.toISOString().slice(0, 10);
+  }, []);
 
   const [activeTab, setActiveTab] = useState<TabId>("plan");
   const [selectedDate, setSelectedDate] = useState(todayStr);
@@ -550,8 +558,8 @@ export default function MealsScreen() {
   });
 
   const shoppingQuery = useQuery({
-    queryKey: ["shopping-list", todayStr],
-    queryFn: () => apiFetch<{ shopping_list: ShoppingList | null; message?: string }>(`/api/shopping/list?date=${todayStr}`),
+    queryKey: ["shopping-list", weekStartStr],
+    queryFn: () => apiFetch<{ shopping_list: ShoppingList | null; message?: string }>(`/api/shopping/list?date=${weekStartStr}`),
     enabled: activeTab === "shopping",
     staleTime: 2 * 60 * 1000,
   });
@@ -560,9 +568,9 @@ export default function MealsScreen() {
     mutationFn: ({ item_name, checked }: { item_name: string; checked: boolean }) =>
       apiFetch("/api/shopping/list/item", { method: "PATCH", body: JSON.stringify({ item_name, checked }) }),
     onMutate: async ({ item_name, checked }) => {
-      await queryClient.cancelQueries({ queryKey: ["shopping-list", todayStr] });
-      const prev = queryClient.getQueryData<{ shopping_list: ShoppingList | null }>(["shopping-list", todayStr]);
-      queryClient.setQueryData<{ shopping_list: ShoppingList | null }>(["shopping-list", todayStr], (old) => {
+      await queryClient.cancelQueries({ queryKey: ["shopping-list", weekStartStr] });
+      const prev = queryClient.getQueryData<{ shopping_list: ShoppingList | null }>(["shopping-list", weekStartStr]);
+      queryClient.setQueryData<{ shopping_list: ShoppingList | null }>(["shopping-list", weekStartStr], (old) => {
         if (!old?.shopping_list) return old;
         return {
           ...old,
@@ -577,29 +585,29 @@ export default function MealsScreen() {
       return { prev };
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.prev) queryClient.setQueryData(["shopping-list", todayStr], ctx.prev);
+      if (ctx?.prev) queryClient.setQueryData(["shopping-list", weekStartStr], ctx.prev);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["shopping-list", todayStr] }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["shopping-list", weekStartStr] }),
   });
 
   const addShoppingMutation = useMutation({
     mutationFn: (item: ShoppingItem) =>
-      apiFetch("/api/shopping/list", { method: "POST", body: JSON.stringify({ items: [item] }) }),
+      apiFetch("/api/shopping/list", { method: "POST", body: JSON.stringify({ items: [item], list_date: weekStartStr }) }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["shopping-list", todayStr] });
+      queryClient.invalidateQueries({ queryKey: ["shopping-list", weekStartStr] });
       setAddShoppingItem("");
     },
   });
 
   const refreshShoppingMutation = useMutation({
-    mutationFn: () => apiFetch<{ shopping_list: ShoppingList }>(`/api/shopping/list/refresh?date=${todayStr}`, {
+    mutationFn: () => apiFetch<{ shopping_list: ShoppingList }>(`/api/shopping/list/refresh?date=${weekStartStr}`, {
       method: "POST",
     }),
     onSuccess: (data) => {
       if (data.shopping_list) {
-        queryClient.setQueryData(["shopping-list", todayStr], { shopping_list: data.shopping_list });
+        queryClient.setQueryData(["shopping-list", weekStartStr], { shopping_list: data.shopping_list });
       } else {
-        queryClient.invalidateQueries({ queryKey: ["shopping-list", todayStr] });
+        queryClient.invalidateQueries({ queryKey: ["shopping-list", weekStartStr] });
       }
     },
   });
@@ -630,16 +638,20 @@ export default function MealsScreen() {
   });
 
   const swapGenerateMutation = useMutation({
-    mutationFn: ({ meal_type, old_meal_id }: { meal_type: string; old_meal_id: string }) =>
-      apiFetch<{ meals: Meal[] }>(`/api/meals?meal_type=${meal_type}&generate=true`),
-    onSuccess: (data, { old_meal_id }) => {
-      const newMeal = data.meals[0];
-      if (newMeal) {
+    mutationFn: ({ meal_id, date }: { meal_id: string; date: string }) =>
+      apiFetch<{ meal: Meal; replaced_meal_id: string }>(`/api/meals/${meal_id}/swap`, {
+        method: "POST",
+        body: JSON.stringify({ date }),
+      }),
+    onSuccess: (data) => {
+      const newMeal = data.meal;
+      const replaced = data.replaced_meal_id;
+      if (newMeal && replaced) {
         queryClient.setQueryData<{ meals: Meal[]; ai_generated: boolean }>(["meals", selectedDate], (old) => {
           if (!old) return old;
           return {
             ...old,
-            meals: old.meals.map((m) => (m.meal_id === old_meal_id ? newMeal : m)),
+            meals: old.meals.map((m) => (m.meal_id === replaced ? newMeal : m)),
           };
         });
       }
@@ -683,21 +695,38 @@ export default function MealsScreen() {
     [queryClient]
   );
 
+  const swapWithFavoriteMutation = useMutation({
+    mutationFn: ({ old_meal_id, replacement_meal_id, date }: { old_meal_id: string; replacement_meal_id: string; date: string }) =>
+      apiFetch<{ meal: Meal; replaced_meal_id: string }>(`/api/meals/${old_meal_id}/swap`, {
+        method: "POST",
+        body: JSON.stringify({ replacement_meal_id, date }),
+      }),
+    onSuccess: (data) => {
+      const newMeal = data.meal;
+      const replaced = data.replaced_meal_id;
+      if (newMeal && replaced) {
+        queryClient.setQueryData<{ meals: Meal[]; ai_generated: boolean }>(["meals", selectedDate], (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            meals: old.meals.map((m) => (m.meal_id === replaced ? newMeal : m)),
+          };
+        });
+      }
+      setShowSwap(false);
+    },
+  });
+
   const handleSwapWithFavorite = useCallback(
     (replacement: Meal) => {
       if (!swapMeal) return;
-      queryClient.setQueryData<{ meals: Meal[]; ai_generated: boolean }>(["meals", selectedDate], (old) => {
-        if (!old) return old;
-        return {
-          ...old,
-          meals: old.meals.map((m) =>
-            m.meal_id === swapMeal.meal_id ? replacement : m
-          ),
-        };
+      swapWithFavoriteMutation.mutate({
+        old_meal_id: swapMeal.meal_id,
+        replacement_meal_id: replacement.meal_id,
+        date: selectedDate,
       });
-      setShowSwap(false);
     },
-    [swapMeal, selectedDate, queryClient]
+    [swapMeal, selectedDate, swapWithFavoriteMutation]
   );
 
   const openRecipe = (meal: Meal) => {
@@ -957,7 +986,7 @@ export default function MealsScreen() {
         favorites={favorites}
         onSwapWithFavorite={handleSwapWithFavorite}
         onGenerateNew={() => {
-          if (swapMeal) swapGenerateMutation.mutate({ meal_type: swapMeal.meal_type, old_meal_id: swapMeal.meal_id });
+          if (swapMeal) swapGenerateMutation.mutate({ meal_id: swapMeal.meal_id, date: selectedDate });
         }}
         isGenerating={swapGenerateMutation.isPending}
       />
