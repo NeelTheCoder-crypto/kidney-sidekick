@@ -1,6 +1,8 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { Platform } from "react-native";
 import { Audio } from "expo-av";
+import * as FileSystem from "expo-file-system";
+import { apiFetch } from "@/lib/apiClient";
 
 type VoiceState = "idle" | "listening" | "processing" | "error";
 
@@ -17,7 +19,9 @@ interface WebSpeechRecognition extends EventTarget {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
-  onresult: ((event: { results: { [index: number]: { [index: number]: { transcript: string } } } }) => void) | null;
+  onresult: ((event: {
+    results: { [index: number]: { [index: number]: { transcript: string } } };
+  }) => void) | null;
   onerror: (() => void) | null;
   onend: (() => void) | null;
   start: () => void;
@@ -29,10 +33,7 @@ function getWebSpeechCtor(): (new () => WebSpeechRecognition) | null {
   if (typeof window === "undefined") return null;
   const win = window as unknown as Record<string, unknown>;
   const Ctor = win["SpeechRecognition"] ?? win["webkitSpeechRecognition"];
-  if (typeof Ctor === "function") {
-    return Ctor as new () => WebSpeechRecognition;
-  }
-  return null;
+  return typeof Ctor === "function" ? (Ctor as new () => WebSpeechRecognition) : null;
 }
 
 export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputResult {
@@ -71,9 +72,7 @@ export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputR
       onResult?.(text);
     };
 
-    recognition.onerror = () => {
-      setState("error");
-    };
+    recognition.onerror = () => setState("error");
 
     recognition.onend = () => {
       setState((prev) => (prev === "listening" ? "idle" : prev));
@@ -101,32 +100,36 @@ export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputR
       );
       nativeRecordingRef.current = recording;
       setState("listening");
-
-      recording.setOnRecordingStatusUpdate((status) => {
-        if (status.isDoneRecording) {
-          setState("idle");
-        }
-      });
     } catch {
       setState("error");
     }
   }, []);
 
-  const stopNative = useCallback(async () => {
+  const transcribeNative = useCallback(async (): Promise<string | null> => {
     const recording = nativeRecordingRef.current;
-    if (!recording) {
-      setState("idle");
-      return;
-    }
+    if (!recording) return null;
 
-    setState("processing");
     try {
       await recording.stopAndUnloadAsync();
-      nativeRecordingRef.current = null;
       await Audio.setAudioModeAsync({ allowsRecordingIOS: false });
-      setState("idle");
+
+      const uri = recording.getURI();
+      nativeRecordingRef.current = null;
+
+      if (!uri) return null;
+
+      const base64 = await FileSystem.readAsStringAsync(uri, {
+        encoding: "base64",
+      });
+
+      const result = await apiFetch<{ transcript: string }>("/api/voice/transcribe", {
+        method: "POST",
+        body: JSON.stringify({ audio_base64: base64, mime_type: "audio/m4a" }),
+      });
+
+      return result.transcript ?? null;
     } catch {
-      setState("error");
+      return null;
     }
   }, []);
 
@@ -143,16 +146,24 @@ export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputR
       webRecognitionRef.current?.stop();
       setState("idle");
     } else {
-      await stopNative();
+      setState("processing");
+      const text = await transcribeNative();
+      if (text) {
+        setTranscript(text);
+        onResult?.(text);
+      }
+      setState("idle");
     }
-  }, [stopNative]);
+  }, [transcribeNative, onResult]);
 
   const reset = useCallback(() => {
     if (Platform.OS === "web") {
       webRecognitionRef.current?.abort();
     } else {
-      nativeRecordingRef.current?.stopAndUnloadAsync().catch(() => {});
-      nativeRecordingRef.current = null;
+      if (nativeRecordingRef.current) {
+        nativeRecordingRef.current.stopAndUnloadAsync().catch(() => {});
+        nativeRecordingRef.current = null;
+      }
     }
     setTranscript("");
     setState("idle");

@@ -22,6 +22,7 @@ import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/apiClient";
 import { NutrientBar } from "@/components/NutrientBar";
+import { NutrientRing } from "@/components/NutrientRing";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 
 type MealType = "breakfast" | "lunch" | "dinner" | "snack";
@@ -673,13 +674,18 @@ export default function LogScreen() {
             <NutrientBar key={n.label} {...n} />
           ))}
           {thresholds?.fluid_ml_max != null && (
-            <NutrientBar
-              label="Fluid"
-              value={todayLog?.total_fluid_ml ?? 0}
-              max={thresholds.fluid_ml_max}
-              unit="ml"
-              color={colors.primary}
-            />
+            <View style={styles.fluidRingRow}>
+              <Text style={[styles.fluidRingLabel, { color: colors.mutedForeground }]}>Fluid Intake</Text>
+              <NutrientRing
+                label="Fluid"
+                value={todayLog?.total_fluid_ml ?? 0}
+                max={thresholds.fluid_ml_max}
+                unit="ml"
+                color={colors.primary}
+                size={80}
+                strokeWidth={8}
+              />
+            </View>
           )}
           {todayLog?.total_calories != null && thresholds?.calories_max != null && (
             <NutrientBar
@@ -870,6 +876,8 @@ const styles = StyleSheet.create({
   emptyState: { alignItems: "center", paddingVertical: 32, gap: 8 },
   emptyText: { fontSize: 16, fontFamily: "Rubik_500Medium" },
   emptySubtext: { fontSize: 13, fontFamily: "Rubik_400Regular" },
+  fluidRingRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 8 },
+  fluidRingLabel: { fontSize: 14, fontFamily: "Rubik_500Medium" },
   fab: {
     position: "absolute",
     width: 60,

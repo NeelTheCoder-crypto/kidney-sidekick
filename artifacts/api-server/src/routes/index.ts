@@ -9,6 +9,7 @@ import preferencesRouter from "./preferences";
 import recipeRouter from "./recipe";
 import aiRouter from "./ai";
 import shoppingRouter from "./shopping";
+import transcribeRouter from "./transcribe";
 
 const router: IRouter = Router();
 
@@ -22,5 +23,6 @@ router.use(preferencesRouter);
 router.use(recipeRouter);
 router.use(aiRouter);
 router.use(shoppingRouter);
+router.use(transcribeRouter);
 
 export default router;
