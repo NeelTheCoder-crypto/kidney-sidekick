@@ -1,0 +1,177 @@
+import React from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  ScrollView,
+} from "react-native";
+import { Feather } from "@expo/vector-icons";
+import { useColors } from "@/hooks/useColors";
+
+type SafetyRating = "Green" | "Yellow" | "Red";
+
+export interface FoodCheckResult {
+  food_name: string;
+  safety_rating: SafetyRating;
+  quantity_g?: number;
+  meal_type?: string | null;
+  nutrient_breakdown?: {
+    calories?: number;
+    protein_g?: number;
+    potassium_mg?: number;
+    sodium_mg?: number;
+    phosphorus_mg?: number;
+    fluid_ml?: number;
+  } | null;
+  portion_guidance: string;
+  explanation: string;
+  warnings: string[];
+  ai_generated?: boolean;
+  personalized?: boolean;
+}
+
+interface FoodResultCardProps {
+  result: FoodCheckResult;
+  onDismiss: () => void;
+  onLogFood?: () => void;
+}
+
+const RATING_CONFIG: Record<SafetyRating, { bg: string; fg: string; icon: keyof typeof Feather.glyphMap; label: string; desc: string }> = {
+  Green: { bg: "#10b981", fg: "#ffffff", icon: "check-circle", label: "Safe to Eat", desc: "This food is kidney-friendly" },
+  Yellow: { bg: "#f59e0b", fg: "#ffffff", icon: "alert-circle", label: "Eat in Moderation", desc: "Some caution required" },
+  Red: { bg: "#ef4444", fg: "#ffffff", icon: "x-circle", label: "Avoid or Limit", desc: "High in restricted nutrients" },
+};
+
+interface NutrientRowProps {
+  label: string;
+  value: number;
+  unit: string;
+  color: string;
+}
+
+function NutrientRow({ label, value, unit, color }: NutrientRowProps) {
+  return (
+    <View style={nStyles.row}>
+      <View style={[nStyles.dot, { backgroundColor: color }]} />
+      <Text style={nStyles.label}>{label}</Text>
+      <Text style={[nStyles.val, { color }]}>{value}{unit}</Text>
+    </View>
+  );
+}
+
+const nStyles = StyleSheet.create({
+  row: { flexDirection: "row", alignItems: "center", paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: "#f1f5f9" },
+  dot: { width: 8, height: 8, borderRadius: 4, marginRight: 10 },
+  label: { flex: 1, fontSize: 14, fontFamily: "Rubik_400Regular", color: "#334155" },
+  val: { fontSize: 14, fontFamily: "Rubik_600SemiBold" },
+});
+
+export function FoodResultCard({ result, onDismiss, onLogFood }: FoodResultCardProps) {
+  const colors = useColors();
+  const cfg = RATING_CONFIG[result.safety_rating];
+  const nb = result.nutrient_breakdown;
+
+  return (
+    <View style={[styles.wrapper, { backgroundColor: colors.background }]}>
+      <View style={[styles.hero, { backgroundColor: cfg.bg }]}>
+        <TouchableOpacity style={styles.closeBtn} onPress={onDismiss}>
+          <Feather name="x" size={22} color="rgba(255,255,255,0.8)" />
+        </TouchableOpacity>
+        <Feather name={cfg.icon} size={48} color={cfg.fg} />
+        <Text style={[styles.heroLabel, { color: cfg.fg }]}>{cfg.label}</Text>
+        <Text style={[styles.heroDesc, { color: cfg.fg }]}>{cfg.desc}</Text>
+        <Text style={[styles.heroFood, { color: cfg.fg }]}>{result.food_name}</Text>
+        {result.quantity_g && (
+          <Text style={[styles.heroQty, { color: `${cfg.fg}bb` }]}>{result.quantity_g}g portion</Text>
+        )}
+      </View>
+
+      <ScrollView style={styles.body} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 24 }}>
+        {result.warnings.length > 0 && (
+          <View style={[styles.warningBanner, { backgroundColor: "#fef3c7", borderColor: "#fde68a" }]}>
+            <Feather name="alert-triangle" size={14} color="#b45309" />
+            <View style={{ flex: 1 }}>
+              {result.warnings.map((w, i) => (
+                <Text key={i} style={styles.warningText}>{w}</Text>
+              ))}
+            </View>
+          </View>
+        )}
+
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Explanation</Text>
+          <Text style={[styles.explanation, { color: colors.mutedForeground }]}>{result.explanation}</Text>
+          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+          <View style={[styles.portionRow, { backgroundColor: colors.secondary }]}>
+            <Feather name="info" size={14} color={colors.primary} />
+            <Text style={[styles.portionText, { color: colors.primary }]}>{result.portion_guidance}</Text>
+          </View>
+        </View>
+
+        {nb && (
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Nutrient Breakdown</Text>
+            {nb.calories != null && <NutrientRow label="Calories" value={nb.calories} unit=" kcal" color="#6366f1" />}
+            {nb.potassium_mg != null && <NutrientRow label="Potassium" value={nb.potassium_mg} unit="mg" color="#8b5cf6" />}
+            {nb.sodium_mg != null && <NutrientRow label="Sodium" value={nb.sodium_mg} unit="mg" color="#f59e0b" />}
+            {nb.phosphorus_mg != null && <NutrientRow label="Phosphorus" value={nb.phosphorus_mg} unit="mg" color="#ef4444" />}
+            {nb.protein_g != null && <NutrientRow label="Protein" value={nb.protein_g} unit="g" color="#10b981" />}
+            {nb.fluid_ml != null && nb.fluid_ml > 0 && <NutrientRow label="Fluid" value={nb.fluid_ml} unit="ml" color="#0891b2" />}
+            {result.ai_generated && (
+              <Text style={styles.aiNote}>* AI-estimated values for this food</Text>
+            )}
+          </View>
+        )}
+
+        <View style={styles.actionRow}>
+          <TouchableOpacity
+            style={[styles.dismissBtn, { borderColor: colors.border }]}
+            onPress={onDismiss}
+          >
+            <Text style={[styles.dismissBtnText, { color: colors.mutedForeground }]}>Check Another</Text>
+          </TouchableOpacity>
+          {onLogFood && (
+            <TouchableOpacity
+              style={[styles.logBtn, { backgroundColor: colors.primary }]}
+              onPress={onLogFood}
+            >
+              <Feather name="plus-circle" size={16} color="#ffffff" />
+              <Text style={styles.logBtnText}>Log This Food</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrapper: { flex: 1 },
+  hero: { paddingTop: 48, paddingBottom: 28, paddingHorizontal: 24, alignItems: "center", gap: 6 },
+  closeBtn: { position: "absolute", top: 16, right: 16, width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+  heroLabel: { fontSize: 22, fontFamily: "Rubik_700Bold", marginTop: 8 },
+  heroDesc: { fontSize: 14, fontFamily: "Rubik_400Regular", opacity: 0.85 },
+  heroFood: { fontSize: 18, fontFamily: "Rubik_600SemiBold", marginTop: 12, textAlign: "center" },
+  heroQty: { fontSize: 13, fontFamily: "Rubik_400Regular" },
+  body: { flex: 1, paddingHorizontal: 20, paddingTop: 16 },
+  card: {
+    borderRadius: 16, borderWidth: 1, padding: 16, marginBottom: 12,
+    shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 1,
+  },
+  sectionTitle: { fontSize: 15, fontFamily: "Rubik_600SemiBold", marginBottom: 10 },
+  explanation: { fontSize: 14, fontFamily: "Rubik_400Regular", lineHeight: 22 },
+  divider: { height: 1, marginVertical: 12 },
+  portionRow: { flexDirection: "row", gap: 8, alignItems: "flex-start", padding: 10, borderRadius: 8 },
+  portionText: { fontSize: 13, fontFamily: "Rubik_400Regular", flex: 1, lineHeight: 19 },
+  warningBanner: {
+    flexDirection: "row", gap: 8, alignItems: "flex-start", padding: 12, borderRadius: 12, borderWidth: 1, marginBottom: 12,
+  },
+  warningText: { fontSize: 13, fontFamily: "Rubik_400Regular", color: "#92400e", lineHeight: 18 },
+  aiNote: { fontSize: 11, fontFamily: "Rubik_400Regular", color: "#94a3b8", marginTop: 8, fontStyle: "italic" },
+  actionRow: { flexDirection: "row", gap: 12, marginTop: 4 },
+  dismissBtn: { flex: 1, height: 48, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  dismissBtnText: { fontSize: 14, fontFamily: "Rubik_500Medium" },
+  logBtn: { flex: 1, height: 48, borderRadius: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
+  logBtnText: { fontSize: 14, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
+});

@@ -1,8 +1,258 @@
-import React from "react";
-import { View, Text, StyleSheet, Platform } from "react-native";
+import React, { useState, useCallback } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
+  ActivityIndicator,
+  Modal,
+  RefreshControl,
+  Platform,
+  Alert,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import * as Haptics from "expo-haptics";
 import { useColors } from "@/hooks/useColors";
+import { useAuth } from "@/contexts/AuthContext";
+import { apiFetch } from "@/lib/apiClient";
+import { NutrientBar } from "@/components/NutrientBar";
+import { useVoiceInput } from "@/hooks/useVoiceInput";
+
+type MealType = "breakfast" | "lunch" | "dinner" | "snack";
+
+const MEAL_TYPES: { value: MealType; label: string; icon: "sunrise" | "sun" | "sunset" | "coffee"; color: string }[] = [
+  { value: "breakfast", label: "Breakfast", icon: "sunrise", color: "#f59e0b" },
+  { value: "lunch", label: "Lunch", icon: "sun", color: "#10b981" },
+  { value: "dinner", label: "Dinner", icon: "sunset", color: "#8b5cf6" },
+  { value: "snack", label: "Snack", icon: "coffee", color: "#0891b2" },
+];
+
+interface LoggedFood {
+  logged_food_id: string;
+  log_id: string;
+  food_name: string;
+  meal_type: MealType;
+  quantity?: number | null;
+  calories?: number | null;
+  protein_g?: number | null;
+  potassium_mg?: number | null;
+  sodium_mg?: number | null;
+  phosphorus_mg?: number | null;
+  fluid_ml?: number | null;
+}
+
+interface DailyLog {
+  log_id: string;
+  log_date: string;
+  total_calories?: number | null;
+  total_protein_g?: number | null;
+  total_potassium_mg?: number | null;
+  total_sodium_mg?: number | null;
+  total_phosphorus_mg?: number | null;
+  total_fluid_ml?: number | null;
+  foods: LoggedFood[];
+}
+
+interface Thresholds {
+  protein_g_max?: number | null;
+  potassium_mg_max?: number | null;
+  sodium_mg_max?: number | null;
+  phosphorus_mg_max?: number | null;
+  fluid_ml_max?: number | null;
+  calories_max?: number | null;
+}
+
+function parseVoicePhrase(text: string): Partial<{ food_name: string; quantity: string; meal_type: MealType }> {
+  const lower = text.toLowerCase();
+  let meal_type: MealType | undefined;
+  if (lower.includes("breakfast")) meal_type = "breakfast";
+  else if (lower.includes("lunch")) meal_type = "lunch";
+  else if (lower.includes("dinner")) meal_type = "dinner";
+  else if (lower.includes("snack")) meal_type = "snack";
+
+  const qtyMatch = lower.match(/(\d+)\s*(?:gram|grams|g)\b/);
+  const quantity = qtyMatch ? qtyMatch[1] : undefined;
+
+  const forMatch = text.match(/(?:of|had|ate|eating|eaten)\s+(?:some\s+)?(\d+\s*g\s+of\s+)?(.+?)(?:\s+for\s+|\s+at\s+|$)/i);
+  let food_name = forMatch ? forMatch[2].trim() : undefined;
+  if (food_name) {
+    food_name = food_name.replace(/\s*for\s+(breakfast|lunch|dinner|snack).*$/i, "").trim();
+    food_name = food_name.replace(/\s*at\s+(breakfast|lunch|dinner|snack).*$/i, "").trim();
+    if (!food_name) food_name = undefined;
+  }
+
+  return { food_name, quantity, meal_type };
+}
+
+interface AddFoodFormProps {
+  onClose: () => void;
+  onSubmit: (data: { food_name: string; quantity: number; meal_type: MealType; calories?: number; protein_g?: number; potassium_mg?: number; sodium_mg?: number; phosphorus_mg?: number; fluid_ml?: number }) => void;
+  isLoading: boolean;
+  prefill?: Partial<{ food_name: string; quantity: string; meal_type: MealType }>;
+  colors: ReturnType<typeof useColors>;
+}
+
+function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodFormProps) {
+  const [foodName, setFoodName] = useState(prefill?.food_name ?? "");
+  const [quantity, setQuantity] = useState(prefill?.quantity ?? "100");
+  const [mealType, setMealType] = useState<MealType>(prefill?.meal_type ?? "lunch");
+
+  const [checking, setChecking] = useState(false);
+  const [checkedNutrients, setCheckedNutrients] = useState<{
+    calories?: number; protein_g?: number; potassium_mg?: number;
+    sodium_mg?: number; phosphorus_mg?: number; fluid_ml?: number;
+  } | null>(null);
+  const [checkError, setCheckError] = useState<string | null>(null);
+
+  async function lookupNutrients() {
+    if (!foodName.trim()) return;
+    setChecking(true);
+    setCheckError(null);
+    try {
+      const result = await apiFetch<{
+        nutrient_breakdown?: { calories?: number; protein_g?: number; potassium_mg?: number; sodium_mg?: number; phosphorus_mg?: number; fluid_ml?: number } | null
+      }>("/api/food/check", {
+        method: "POST",
+        body: JSON.stringify({ food_name: foodName.trim(), quantity_g: Number(quantity) || 100 }),
+      });
+      if (result.nutrient_breakdown) {
+        setCheckedNutrients(result.nutrient_breakdown);
+      } else {
+        setCheckError("Nutrient data not available for this food. You can still log it.");
+      }
+    } catch {
+      setCheckError("Couldn't fetch nutrition data. You can still log the food.");
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  function handleSubmit() {
+    if (!foodName.trim()) return;
+    onSubmit({
+      food_name: foodName.trim(),
+      quantity: Number(quantity) || 100,
+      meal_type: mealType,
+      ...(checkedNutrients ?? {}),
+    });
+  }
+
+  return (
+    <View style={[addStyles.container, { backgroundColor: colors.background }]}>
+      <View style={[addStyles.handle, { backgroundColor: colors.border }]} />
+      <View style={addStyles.header}>
+        <Text style={[addStyles.title, { color: colors.foreground }]}>Log Food</Text>
+        <TouchableOpacity onPress={onClose} style={addStyles.closeBtn}>
+          <Feather name="x" size={22} color={colors.mutedForeground} />
+        </TouchableOpacity>
+      </View>
+
+      <View style={addStyles.mealRow}>
+        {MEAL_TYPES.map((m) => (
+          <TouchableOpacity
+            key={m.value}
+            style={[addStyles.mealBtn, { borderColor: mealType === m.value ? m.color : colors.border, backgroundColor: mealType === m.value ? `${m.color}20` : colors.background }]}
+            onPress={() => setMealType(m.value)}
+          >
+            <Feather name={m.icon} size={16} color={mealType === m.value ? m.color : colors.mutedForeground} />
+            <Text style={[addStyles.mealBtnText, { color: mealType === m.value ? m.color : colors.mutedForeground }]}>{m.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      <View style={[addStyles.inputWrap, { borderColor: colors.border }]}>
+        <Feather name="package" size={15} color={colors.mutedForeground} style={{ marginRight: 8 }} />
+        <TextInput
+          style={[addStyles.input, { color: colors.foreground }]}
+          value={foodName}
+          onChangeText={(v) => { setFoodName(v); setCheckedNutrients(null); setCheckError(null); }}
+          placeholder="Food name (e.g. chicken)"
+          placeholderTextColor={colors.mutedForeground}
+          returnKeyType="next"
+        />
+      </View>
+
+      <View style={addStyles.qtyRow}>
+        <View style={[addStyles.inputWrap, { borderColor: colors.border, flex: 1 }]}>
+          <Feather name="layers" size={15} color={colors.mutedForeground} style={{ marginRight: 8 }} />
+          <TextInput
+            style={[addStyles.input, { color: colors.foreground }]}
+            value={quantity}
+            onChangeText={(v) => { setQuantity(v); setCheckedNutrients(null); setCheckError(null); }}
+            keyboardType="numeric"
+            placeholder="Grams"
+            placeholderTextColor={colors.mutedForeground}
+          />
+          <Text style={[addStyles.unitLabel, { color: colors.mutedForeground }]}>g</Text>
+        </View>
+        <TouchableOpacity
+          style={[addStyles.lookupBtn, { borderColor: colors.primary, backgroundColor: colors.secondary }]}
+          onPress={lookupNutrients}
+          disabled={checking || !foodName.trim()}
+        >
+          {checking ? <ActivityIndicator size="small" color={colors.primary} /> : <Text style={[addStyles.lookupBtnText, { color: colors.primary }]}>Look up nutrients</Text>}
+        </TouchableOpacity>
+      </View>
+
+      {checkError && <Text style={[addStyles.lookupError, { color: colors.mutedForeground }]}>{checkError}</Text>}
+
+      {checkedNutrients && (
+        <View style={[addStyles.nutrientPreview, { backgroundColor: colors.secondary, borderColor: colors.border }]}>
+          <Text style={[addStyles.nutrientPreviewTitle, { color: colors.foreground }]}>Nutrient data found</Text>
+          <View style={addStyles.nutrientGrid}>
+            {checkedNutrients.potassium_mg != null && <Text style={addStyles.nutrientChip}>K: {checkedNutrients.potassium_mg}mg</Text>}
+            {checkedNutrients.sodium_mg != null && <Text style={addStyles.nutrientChip}>Na: {checkedNutrients.sodium_mg}mg</Text>}
+            {checkedNutrients.phosphorus_mg != null && <Text style={addStyles.nutrientChip}>P: {checkedNutrients.phosphorus_mg}mg</Text>}
+            {checkedNutrients.protein_g != null && <Text style={addStyles.nutrientChip}>Protein: {checkedNutrients.protein_g}g</Text>}
+            {checkedNutrients.calories != null && <Text style={addStyles.nutrientChip}>{checkedNutrients.calories} kcal</Text>}
+          </View>
+        </View>
+      )}
+
+      <TouchableOpacity
+        style={[addStyles.submitBtn, { backgroundColor: colors.primary, opacity: isLoading ? 0.7 : 1 }]}
+        onPress={handleSubmit}
+        disabled={isLoading || !foodName.trim()}
+        testID="add-food-submit"
+      >
+        {isLoading ? <ActivityIndicator color="#ffffff" /> : (
+          <>
+            <Feather name="plus-circle" size={18} color="#ffffff" />
+            <Text style={addStyles.submitBtnText}>Add to Log</Text>
+          </>
+        )}
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+const addStyles = StyleSheet.create({
+  container: { flex: 1, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 },
+  handle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginBottom: 16 },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 20 },
+  title: { fontSize: 20, fontFamily: "Rubik_700Bold" },
+  closeBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+  mealRow: { flexDirection: "row", gap: 8, marginBottom: 16 },
+  mealBtn: { flex: 1, paddingVertical: 10, borderRadius: 12, borderWidth: 1.5, alignItems: "center", gap: 4 },
+  mealBtnText: { fontSize: 11, fontFamily: "Rubik_600SemiBold" },
+  inputWrap: { flexDirection: "row", alignItems: "center", borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 12, height: 50, marginBottom: 12 },
+  input: { flex: 1, fontSize: 15, fontFamily: "Rubik_400Regular" },
+  unitLabel: { fontSize: 14, fontFamily: "Rubik_500Medium" },
+  qtyRow: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
+  lookupBtn: { borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 12, height: 50, alignItems: "center", justifyContent: "center", minWidth: 120 },
+  lookupBtnText: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
+  lookupError: { fontSize: 12, fontFamily: "Rubik_400Regular", marginBottom: 10, fontStyle: "italic" },
+  nutrientPreview: { borderRadius: 12, borderWidth: 1, padding: 12, marginBottom: 16 },
+  nutrientPreviewTitle: { fontSize: 13, fontFamily: "Rubik_600SemiBold", marginBottom: 8 },
+  nutrientGrid: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  nutrientChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: "#ffffff55", fontSize: 12, fontFamily: "Rubik_500Medium", color: "#334155" },
+  submitBtn: { height: 52, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 8 },
+  submitBtnText: { fontSize: 16, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
+});
 
 export default function LogScreen() {
   const colors = useColors();
@@ -10,35 +260,291 @@ export default function LogScreen() {
   const isWeb = Platform.OS === "web";
   const topPad = isWeb ? 67 : insets.top;
   const bottomPad = isWeb ? 34 + 84 : insets.bottom + 84;
+  const { token } = useAuth();
+  const queryClient = useQueryClient();
+
+  const today = new Date().toISOString().split("T")[0];
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [addPrefill, setAddPrefill] = useState<Partial<{ food_name: string; quantity: string; meal_type: MealType }> | undefined>();
+  const [dismissedWarnings, setDismissedWarnings] = useState<Set<string>>(new Set());
+
+  const logsQuery = useQuery<{ logs: DailyLog[]; thresholds: Thresholds | null }>({
+    queryKey: ["daily-log", today],
+    queryFn: () => apiFetch(`/api/logs/daily?date=${today}`),
+    enabled: !!token,
+    staleTime: 30_000,
+  });
+
+  const prefsQuery = useQuery<{ thresholds: Thresholds | null }>({
+    queryKey: ["preferences"],
+    queryFn: () => apiFetch("/api/preferences"),
+    enabled: !!token,
+    staleTime: 60_000,
+  });
+
+  const todayLog = logsQuery.data?.logs[0] ?? null;
+  const thresholds = prefsQuery.data?.thresholds ?? logsQuery.data?.thresholds ?? null;
+
+  const addFoodMutation = useMutation({
+    mutationFn: (data: {
+      food_name: string;
+      quantity: number;
+      meal_type: MealType;
+      calories?: number;
+      protein_g?: number;
+      potassium_mg?: number;
+      sodium_mg?: number;
+      phosphorus_mg?: number;
+      fluid_ml?: number;
+    }) =>
+      apiFetch<{ log: DailyLog; foods: LoggedFood[]; warnings: string[] }>("/api/logs/daily", {
+        method: "POST",
+        body: JSON.stringify({
+          log_date: today,
+          foods: [{
+            meal_type: data.meal_type,
+            food_name: data.food_name,
+            quantity: data.quantity,
+            calories: data.calories,
+            protein_g: data.protein_g,
+            potassium_mg: data.potassium_mg,
+            sodium_mg: data.sodium_mg,
+            phosphorus_mg: data.phosphorus_mg,
+            fluid_ml: data.fluid_ml,
+          }],
+        }),
+      }),
+    onSuccess: (response) => {
+      setShowAddForm(false);
+      setAddPrefill(undefined);
+      queryClient.invalidateQueries({ queryKey: ["daily-log", today] });
+      queryClient.invalidateQueries({ queryKey: ["daily-log"] });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      if (response.warnings.length > 0) {
+        Alert.alert("Nutrient Warning", response.warnings.join("\n"));
+      }
+    },
+    onError: (err) => {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert("Error", err instanceof Error ? err.message : "Could not log food");
+    },
+  });
+
+  const voiceLog = useVoiceInput((text) => {
+    const parsed = parseVoicePhrase(text);
+    setAddPrefill(parsed);
+    setShowAddForm(true);
+  });
+
+  const nutrientBars = [
+    { label: "Potassium", value: todayLog?.total_potassium_mg ?? 0, max: thresholds?.potassium_mg_max ?? 2500, unit: "mg", color: colors.potassium },
+    { label: "Sodium", value: todayLog?.total_sodium_mg ?? 0, max: thresholds?.sodium_mg_max ?? 2300, unit: "mg", color: colors.sodium },
+    { label: "Phosphorus", value: todayLog?.total_phosphorus_mg ?? 0, max: thresholds?.phosphorus_mg_max ?? 900, unit: "mg", color: colors.phosphorus },
+    { label: "Protein", value: todayLog?.total_protein_g ?? 0, max: thresholds?.protein_g_max ?? 50, unit: "g", color: colors.protein },
+  ];
+
+  const warnings = nutrientBars
+    .filter((n) => n.max > 0 && n.value / n.max >= 0.8)
+    .map((n) => ({
+      key: n.label,
+      label: n.label,
+      pct: Math.round((n.value / n.max) * 100),
+      isOver: n.value > n.max,
+      color: n.color,
+    }))
+    .filter((w) => !dismissedWarnings.has(w.key));
+
+  const foodsByMeal = MEAL_TYPES.reduce((acc, m) => {
+    acc[m.value] = todayLog?.foods.filter((f) => f.meal_type === m.value) ?? [];
+    return acc;
+  }, {} as Record<MealType, LoggedFood[]>);
+
+  const dateStr = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  const isRefreshing = logsQuery.isRefetching;
+
+  const onRefresh = useCallback(() => {
+    logsQuery.refetch();
+    prefsQuery.refetch();
+  }, [logsQuery, prefsQuery]);
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: topPad + 24, paddingBottom: bottomPad }]}>
-      <Text style={[styles.title, { color: colors.foreground }]}>Food Log</Text>
-      <View style={[styles.placeholder, { borderColor: colors.border }]}>
-        <View style={[styles.iconWrap, { backgroundColor: "#d1fae5" }]}>
-          <Feather name="plus-circle" size={32} color={colors.success} />
+    <View style={[styles.outer, { backgroundColor: colors.background }]}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingTop: topPad + 16, paddingBottom: bottomPad + 80, paddingHorizontal: 20 }}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+      >
+        <View style={styles.headerRow}>
+          <View>
+            <Text style={[styles.title, { color: colors.foreground }]}>Food Log</Text>
+            <Text style={[styles.dateStr, { color: colors.mutedForeground }]}>{dateStr}</Text>
+          </View>
+          <View style={styles.headerActions}>
+            {voiceLog.isSupported && (
+              <TouchableOpacity
+                style={[styles.voiceBtn, { backgroundColor: voiceLog.state === "listening" ? "#ef4444" : colors.secondary, borderColor: voiceLog.state === "listening" ? "#ef4444" : colors.border }]}
+                onPress={async () => {
+                  if (voiceLog.state === "listening") {
+                    await voiceLog.stop();
+                  } else {
+                    await voiceLog.start();
+                  }
+                }}
+              >
+                <Feather name="mic" size={18} color={voiceLog.state === "listening" ? "#ffffff" : colors.primary} />
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={[styles.addBtn, { backgroundColor: colors.primary }]}
+              onPress={() => { setAddPrefill(undefined); setShowAddForm(true); }}
+              testID="open-add-food"
+            >
+              <Feather name="plus" size={20} color="#ffffff" />
+              <Text style={styles.addBtnText}>Add Food</Text>
+            </TouchableOpacity>
+          </View>
         </View>
-        <Text style={[styles.placeholderTitle, { color: colors.foreground }]}>Coming in Task #3</Text>
-        <Text style={[styles.placeholderText, { color: colors.mutedForeground }]}>
-          Log your daily meals and track nutrient intake against your personalized daily limits.
-        </Text>
-      </View>
+
+        {voiceLog.state === "listening" && (
+          <View style={[styles.listeningBanner, { backgroundColor: "#fef2f2" }]}>
+            <Feather name="mic" size={14} color="#ef4444" />
+            <Text style={[styles.listeningText, { color: "#dc2626" }]}>
+              Listening... say "I had 150g of chicken for lunch"
+            </Text>
+          </View>
+        )}
+
+        {warnings.map((w) => (
+          <View
+            key={w.key}
+            style={[styles.warningBanner, { backgroundColor: w.isOver ? "#fef2f2" : "#fef3c7", borderColor: w.isOver ? "#fecaca" : "#fde68a" }]}
+          >
+            <Feather name="alert-triangle" size={14} color={w.isOver ? "#dc2626" : "#92400e"} />
+            <Text style={[styles.warningText, { color: w.isOver ? "#dc2626" : "#92400e", flex: 1 }]}>
+              {w.label} is at <Text style={{ fontFamily: "Rubik_700Bold" }}>{w.pct}%</Text> of your daily limit{w.isOver ? " — exceeded!" : " — approaching limit"}
+            </Text>
+            <TouchableOpacity onPress={() => setDismissedWarnings((s) => new Set([...s, w.key]))} style={{ padding: 4 }}>
+              <Feather name="x" size={16} color={w.isOver ? "#dc2626" : "#92400e"} />
+            </TouchableOpacity>
+          </View>
+        ))}
+
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.cardHeader}>
+            <Text style={[styles.cardTitle, { color: colors.foreground }]}>Today's Intake</Text>
+            {(logsQuery.isLoading || prefsQuery.isLoading) && <ActivityIndicator size="small" color={colors.primary} />}
+          </View>
+          {nutrientBars.map((n) => (
+            <NutrientBar key={n.label} {...n} />
+          ))}
+          {thresholds?.fluid_ml_max && (
+            <NutrientBar
+              label="Fluid"
+              value={todayLog?.total_fluid_ml ?? 0}
+              max={thresholds.fluid_ml_max}
+              unit="ml"
+              color={colors.primary}
+            />
+          )}
+          {todayLog?.total_calories != null && thresholds?.calories_max && (
+            <NutrientBar
+              label="Calories"
+              value={todayLog.total_calories}
+              max={thresholds.calories_max}
+              unit="kcal"
+              color="#6366f1"
+            />
+          )}
+        </View>
+
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.cardTitle, { color: colors.foreground }]}>Foods Today</Text>
+          {MEAL_TYPES.every((m) => foodsByMeal[m.value].length === 0) ? (
+            <View style={styles.emptyState}>
+              <Feather name="clipboard" size={28} color={colors.mutedForeground} />
+              <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>No foods logged today.</Text>
+              <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>Tap "Add Food" to start logging.</Text>
+            </View>
+          ) : (
+            MEAL_TYPES.map((m) => {
+              const foods = foodsByMeal[m.value];
+              if (foods.length === 0) return null;
+              return (
+                <View key={m.value} style={styles.mealGroup}>
+                  <View style={[styles.mealGroupHeader, { backgroundColor: `${m.color}18` }]}>
+                    <Feather name={m.icon} size={14} color={m.color} />
+                    <Text style={[styles.mealGroupLabel, { color: m.color }]}>{m.label}</Text>
+                  </View>
+                  {foods.map((food, i) => (
+                    <View key={food.logged_food_id ?? i} style={[styles.foodRow, { borderBottomColor: colors.border }]}>
+                      <Text style={[styles.foodName, { color: colors.foreground }]}>{food.food_name}</Text>
+                      <View style={styles.foodMeta}>
+                        {food.quantity && <Text style={[styles.foodQty, { color: colors.mutedForeground }]}>{food.quantity}g</Text>}
+                        {food.potassium_mg != null && food.potassium_mg > 0 && (
+                          <Text style={[styles.foodNutrient, { color: colors.potassium }]}>K:{food.potassium_mg}mg</Text>
+                        )}
+                        {food.sodium_mg != null && food.sodium_mg > 0 && (
+                          <Text style={[styles.foodNutrient, { color: colors.sodium }]}>Na:{food.sodium_mg}mg</Text>
+                        )}
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              );
+            })
+          )}
+        </View>
+      </ScrollView>
+
+      <Modal
+        visible={showAddForm}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setShowAddForm(false)}
+      >
+        <AddFoodForm
+          onClose={() => { setShowAddForm(false); setAddPrefill(undefined); }}
+          onSubmit={(data) => addFoodMutation.mutate(data)}
+          isLoading={addFoodMutation.isPending}
+          prefill={addPrefill}
+          colors={colors}
+        />
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 24, alignItems: "center", justifyContent: "center" },
-  title: { fontSize: 26, fontFamily: "Rubik_700Bold", marginBottom: 24 },
-  placeholder: {
-    alignItems: "center",
-    gap: 16,
-    padding: 32,
-    borderRadius: 20,
-    borderWidth: 1,
-    width: "100%",
+  outer: { flex: 1 },
+  headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 },
+  title: { fontSize: 26, fontFamily: "Rubik_700Bold" },
+  dateStr: { fontSize: 13, fontFamily: "Rubik_400Regular", marginTop: 2 },
+  headerActions: { flexDirection: "row", gap: 8, alignItems: "center" },
+  voiceBtn: { width: 42, height: 42, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  addBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, height: 42, borderRadius: 12 },
+  addBtnText: { color: "#ffffff", fontSize: 14, fontFamily: "Rubik_600SemiBold" },
+  listeningBanner: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderRadius: 12, marginBottom: 12 },
+  listeningText: { fontSize: 13, fontFamily: "Rubik_400Regular", flex: 1 },
+  warningBanner: {
+    flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, marginBottom: 8,
   },
-  iconWrap: { width: 72, height: 72, borderRadius: 24, alignItems: "center", justifyContent: "center" },
-  placeholderTitle: { fontSize: 18, fontFamily: "Rubik_600SemiBold" },
-  placeholderText: { fontSize: 14, fontFamily: "Rubik_400Regular", textAlign: "center", lineHeight: 22 },
+  warningText: { fontSize: 13, fontFamily: "Rubik_400Regular", lineHeight: 18 },
+  card: {
+    borderRadius: 20, borderWidth: 1, padding: 20, marginBottom: 16,
+    shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 6, elevation: 1,
+  },
+  cardHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
+  cardTitle: { fontSize: 17, fontFamily: "Rubik_600SemiBold" },
+  mealGroup: { marginBottom: 8 },
+  mealGroupHeader: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, marginBottom: 4 },
+  mealGroupLabel: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
+  foodRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 8, borderBottomWidth: 1 },
+  foodName: { fontSize: 14, fontFamily: "Rubik_400Regular", flex: 1 },
+  foodMeta: { flexDirection: "row", gap: 6, alignItems: "center" },
+  foodQty: { fontSize: 12, fontFamily: "Rubik_400Regular" },
+  foodNutrient: { fontSize: 11, fontFamily: "Rubik_500Medium" },
+  emptyState: { alignItems: "center", paddingVertical: 32, gap: 8 },
+  emptyText: { fontSize: 16, fontFamily: "Rubik_500Medium" },
+  emptySubtext: { fontSize: 13, fontFamily: "Rubik_400Regular" },
 });

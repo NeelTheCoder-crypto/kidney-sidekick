@@ -57,6 +57,7 @@
   },
   "dependencies": {
     "@expo-google-fonts/rubik": "^0.4.2",
+    "expo-av": "^16.0.8",
     "expo-secure-store": "^15.0.8"
   }
 }
