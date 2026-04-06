@@ -11,7 +11,6 @@ import {
   TextInput,
   FlatList,
   Platform,
-  Animated as RNAnimated,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
@@ -66,22 +65,18 @@ const MEAL_TYPE_CONFIG: Record<MealType, { label: string; icon: string; color: s
   snack: { label: "Snack", icon: "coffee", color: "#ec4899", bg: "#fce7f3" },
 };
 
+const MEAL_TYPES: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
 const SHOPPING_CATEGORIES = ["Produce", "Proteins", "Grains", "Dairy", "Pantry", "Beverages", "Other"];
 
 function getWeekDays() {
   const today = new Date();
-  const days: { label: string; short: string; date: string; isToday: boolean }[] = [];
+  const days: { label: string; date: string; isToday: boolean }[] = [];
   for (let i = -1; i <= 5; i++) {
     const d = new Date(today);
     d.setDate(today.getDate() + i);
     const dateStr = d.toISOString().slice(0, 10);
     const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    days.push({
-      label: dayNames[d.getDay()],
-      short: dayNames[d.getDay()],
-      date: dateStr,
-      isToday: i === 0,
-    });
+    days.push({ label: dayNames[d.getDay()], date: dateStr, isToday: i === 0 });
   }
   return days;
 }
@@ -94,7 +89,6 @@ function NutrientChip({ label, value, unit, color }: { label: string; value?: nu
     </View>
   );
 }
-
 const chipStyles = StyleSheet.create({
   chip: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, marginRight: 4, marginBottom: 4 },
   text: { fontSize: 11, fontFamily: "Rubik_500Medium" },
@@ -105,19 +99,19 @@ function MealCard({
   colors,
   onPress,
   onRegenerate,
+  onSwap,
   isRegenerating,
-  likedIds,
+  isLiked,
 }: {
   meal: Meal;
   colors: ReturnType<typeof useColors>;
   onPress: () => void;
   onRegenerate: () => void;
+  onSwap: () => void;
   isRegenerating: boolean;
-  likedIds: Set<string>;
+  isLiked: boolean;
 }) {
   const cfg = MEAL_TYPE_CONFIG[meal.meal_type];
-  const isLiked = likedIds.has(meal.meal_id);
-
   return (
     <TouchableOpacity
       style={[mcStyles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
@@ -154,14 +148,19 @@ function MealCard({
         {meal.calories != null && (
           <Text style={[mcStyles.cal, { color: colors.mutedForeground }]}>{Math.round(meal.calories)} kcal</Text>
         )}
-        <Text style={[mcStyles.viewDetail, { color: colors.primary }]}>View Recipe →</Text>
+        <View style={mcStyles.footerActions}>
+          <TouchableOpacity onPress={onSwap} style={[mcStyles.swapBtn, { borderColor: colors.border }]}>
+            <Feather name="shuffle" size={13} color={colors.mutedForeground} />
+            <Text style={[mcStyles.swapBtnText, { color: colors.mutedForeground }]}>Swap</Text>
+          </TouchableOpacity>
+          <Text style={[mcStyles.viewDetail, { color: colors.primary }]}>View Recipe →</Text>
+        </View>
       </View>
     </TouchableOpacity>
   );
 }
-
 const mcStyles = StyleSheet.create({
-  card: { borderRadius: 16, borderWidth: 1, padding: 16, marginBottom: 12 },
+  card: { borderRadius: 16, borderWidth: 1, padding: 16, marginBottom: 14 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 },
   typeBadge: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
   typeLabel: { fontSize: 12, fontFamily: "Rubik_600SemiBold" },
@@ -170,6 +169,9 @@ const mcStyles = StyleSheet.create({
   cuisine: { fontSize: 13, fontFamily: "Rubik_400Regular", marginBottom: 8, fontStyle: "italic" },
   nutrients: { flexDirection: "row", flexWrap: "wrap", marginBottom: 8 },
   footer: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  footerActions: { flexDirection: "row", alignItems: "center", gap: 12 },
+  swapBtn: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
+  swapBtnText: { fontSize: 12, fontFamily: "Rubik_500Medium" },
   cal: { fontSize: 13, fontFamily: "Rubik_400Regular" },
   viewDetail: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
 });
@@ -195,14 +197,12 @@ function RecipeDetailModal({
   const [qaLoading, setQaLoading] = useState(false);
   const [showQA, setShowQA] = useState(false);
   const qaScrollRef = useRef<ScrollView>(null);
-
   const voice = useVoiceInput((text) => setQaInput(text));
 
   const prefMutation = useMutation({
     mutationFn: ({ meal_id, liked }: { meal_id: string; liked: boolean }) =>
       apiFetch("/api/meals/preference", { method: "POST", body: JSON.stringify({ meal_id, liked }) }),
     onSuccess: (_, vars) => {
-      setLiked(vars.liked);
       onPreferenceChange(vars.meal_id, vars.liked);
     },
   });
@@ -210,6 +210,7 @@ function RecipeDetailModal({
   const handlePref = (l: boolean) => {
     if (!meal) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setLiked(l);
     prefMutation.mutate({ meal_id: meal.meal_id, liked: l });
   };
 
@@ -253,14 +254,14 @@ function RecipeDetailModal({
           <Text style={[rdStyles.title, { color: colors.foreground }]} numberOfLines={2}>{meal.meal_name}</Text>
           <View style={rdStyles.prefButtons}>
             <TouchableOpacity
-              style={[rdStyles.prefBtn, liked === true && rdStyles.prefBtnActive, { borderColor: "#ef4444" }]}
+              style={[rdStyles.prefBtn, liked === true && { backgroundColor: "#fee2e2", borderColor: "#ef4444" }, { borderColor: colors.border }]}
               onPress={() => handlePref(true)}
               disabled={prefMutation.isPending}
             >
               <Feather name="heart" size={18} color={liked === true ? "#ef4444" : colors.mutedForeground} />
             </TouchableOpacity>
             <TouchableOpacity
-              style={[rdStyles.prefBtn, liked === false && rdStyles.prefBtnActiveGray, { borderColor: colors.border }]}
+              style={[rdStyles.prefBtn, liked === false && { backgroundColor: "#f1f5f9" }, { borderColor: colors.border }]}
               onPress={() => handlePref(false)}
               disabled={prefMutation.isPending}
             >
@@ -270,7 +271,6 @@ function RecipeDetailModal({
         </View>
 
         <ScrollView style={rdStyles.scroll} contentContainerStyle={rdStyles.scrollContent} showsVerticalScrollIndicator={false}>
-          {/* Nutrient summary */}
           <View style={[rdStyles.nutrientCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>Nutrients</Text>
             <View style={rdStyles.nutrientGrid}>
@@ -292,7 +292,6 @@ function RecipeDetailModal({
             </View>
           </View>
 
-          {/* Ingredients */}
           {meal.ingredients && meal.ingredients.length > 0 && (
             <View style={[rdStyles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>Ingredients</Text>
@@ -305,7 +304,6 @@ function RecipeDetailModal({
             </View>
           )}
 
-          {/* Steps */}
           {meal.recipe_steps && meal.recipe_steps.length > 0 && (
             <View style={[rdStyles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>Instructions</Text>
@@ -320,7 +318,6 @@ function RecipeDetailModal({
             </View>
           )}
 
-          {/* Recipe Q&A */}
           <TouchableOpacity
             style={[rdStyles.qaToggle, { backgroundColor: colors.card, borderColor: colors.border }]}
             onPress={() => setShowQA((v) => !v)}
@@ -340,7 +337,7 @@ function RecipeDetailModal({
               >
                 {qaMessages.length === 0 && (
                   <Text style={[rdStyles.qaEmpty, { color: colors.mutedForeground }]}>
-                    Ask anything about this recipe — substitutions, portion tips, CKD guidance...
+                    Ask anything — substitutions, portion tips, CKD guidance...
                   </Text>
                 )}
                 {qaMessages.map((msg, i) => (
@@ -349,7 +346,7 @@ function RecipeDetailModal({
                   </View>
                 ))}
                 {qaLoading && (
-                  <View style={[rdStyles.aiBubble, { backgroundColor: colors.background, borderColor: colors.border, borderWidth: 1, borderRadius: 12, padding: 12, alignSelf: "flex-start", marginBottom: 8 }]}>
+                  <View style={[{ backgroundColor: colors.background, borderColor: colors.border, borderWidth: 1, borderRadius: 12, padding: 12, alignSelf: "flex-start" as const, marginBottom: 8 }]}>
                     <ActivityIndicator size="small" color={colors.primary} />
                   </View>
                 )}
@@ -388,7 +385,6 @@ function RecipeDetailModal({
     </Modal>
   );
 }
-
 const rdStyles = StyleSheet.create({
   container: { flex: 1 },
   dragHandle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginTop: 8, marginBottom: 4 },
@@ -397,8 +393,6 @@ const rdStyles = StyleSheet.create({
   title: { flex: 1, fontSize: 17, fontFamily: "Rubik_600SemiBold", lineHeight: 22 },
   prefButtons: { flexDirection: "row", gap: 8 },
   prefBtn: { width: 36, height: 36, borderRadius: 10, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
-  prefBtnActive: { backgroundColor: "#fee2e2" },
-  prefBtnActiveGray: { backgroundColor: "#f1f5f9" },
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: 16, paddingTop: 16 },
   nutrientCard: { borderRadius: 14, borderWidth: 1, padding: 14, marginBottom: 14 },
@@ -436,7 +430,7 @@ function SwapModal({
   meal,
   colors,
   favorites,
-  onSwap,
+  onSwapWithFavorite,
   onGenerateNew,
   isGenerating,
 }: {
@@ -445,26 +439,29 @@ function SwapModal({
   meal: Meal | null;
   colors: ReturnType<typeof useColors>;
   favorites: Meal[];
-  onSwap: (replacement: Meal) => void;
+  onSwapWithFavorite: (replacement: Meal) => void;
   onGenerateNew: () => void;
   isGenerating: boolean;
 }) {
+  const compatibleFavorites = favorites.filter((f) => f.meal_type === meal?.meal_type);
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={[swapStyles.container, { backgroundColor: colors.background }]}>
         <View style={[swapStyles.dragHandle, { backgroundColor: colors.border }]} />
         <View style={[swapStyles.header, { borderBottomColor: colors.border }]}>
-          <Text style={[swapStyles.title, { color: colors.foreground }]}>Swap "{meal?.meal_type}" meal</Text>
+          <Text style={[swapStyles.title, { color: colors.foreground }]}>
+            Swap {meal ? MEAL_TYPE_CONFIG[meal.meal_type].label : "meal"}
+          </Text>
           <TouchableOpacity onPress={onClose}>
             <Feather name="x" size={22} color={colors.foreground} />
           </TouchableOpacity>
         </View>
         <FlatList
-          data={favorites.filter((f) => f.meal_type === meal?.meal_type)}
+          data={compatibleFavorites}
           keyExtractor={(item) => item.meal_id}
           ListHeaderComponent={
             <TouchableOpacity
-              style={[swapStyles.generateBtn, { backgroundColor: colors.primary }]}
+              style={[swapStyles.generateBtn, { backgroundColor: colors.primary, opacity: isGenerating ? 0.8 : 1 }]}
               onPress={onGenerateNew}
               disabled={isGenerating}
             >
@@ -488,7 +485,7 @@ function SwapModal({
           renderItem={({ item }) => (
             <TouchableOpacity
               style={[swapStyles.favItem, { backgroundColor: colors.card, borderColor: colors.border }]}
-              onPress={() => onSwap(item)}
+              onPress={() => onSwapWithFavorite(item)}
             >
               <View style={{ flex: 1 }}>
                 <Text style={[swapStyles.favName, { color: colors.foreground }]}>{item.meal_name}</Text>
@@ -505,7 +502,6 @@ function SwapModal({
     </Modal>
   );
 }
-
 const swapStyles = StyleSheet.create({
   container: { flex: 1 },
   dragHandle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginTop: 8, marginBottom: 4 },
@@ -535,7 +531,6 @@ export default function MealsScreen() {
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [selectedMeal, setSelectedMeal] = useState<Meal | null>(null);
   const [showRecipeDetail, setShowRecipeDetail] = useState(false);
-  const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [swapMeal, setSwapMeal] = useState<Meal | null>(null);
   const [showSwap, setShowSwap] = useState(false);
   const [regeneratingIds, setRegeneratingIds] = useState<Set<string>>(new Set());
@@ -544,7 +539,7 @@ export default function MealsScreen() {
 
   const mealsQuery = useQuery({
     queryKey: ["meals", selectedDate],
-    queryFn: () => apiFetch<{ meals: Meal[]; ai_generated: boolean }>(`/api/meals`),
+    queryFn: () => apiFetch<{ meals: Meal[]; ai_generated: boolean }>(`/api/meals?date=${selectedDate}`),
     staleTime: 5 * 60 * 1000,
   });
 
@@ -589,10 +584,7 @@ export default function MealsScreen() {
 
   const addShoppingMutation = useMutation({
     mutationFn: (item: ShoppingItem) =>
-      apiFetch("/api/shopping/list", {
-        method: "POST",
-        body: JSON.stringify({ items: [item] }),
-      }),
+      apiFetch("/api/shopping/list", { method: "POST", body: JSON.stringify({ items: [item] }) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["shopping-list", todayStr] });
       setAddShoppingItem("");
@@ -600,8 +592,17 @@ export default function MealsScreen() {
   });
 
   const refreshShoppingMutation = useMutation({
-    mutationFn: () => apiFetch("/api/shopping/list", { method: "POST", body: JSON.stringify({ items: [] }) }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["shopping-list", todayStr] }),
+    mutationFn: () => apiFetch<{ shopping_list: ShoppingList }>("/api/shopping/list", {
+      method: "POST",
+      body: JSON.stringify({ list_date: todayStr, items: [] }),
+    }),
+    onSuccess: (data) => {
+      if (data.shopping_list) {
+        queryClient.setQueryData(["shopping-list", todayStr], { shopping_list: data.shopping_list });
+      } else {
+        queryClient.invalidateQueries({ queryKey: ["shopping-list", todayStr] });
+      }
+    },
   });
 
   const regenerateMutation = useMutation({
@@ -610,8 +611,15 @@ export default function MealsScreen() {
     onMutate: (meal_id) => {
       setRegeneratingIds((prev) => new Set([...prev, meal_id]));
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["meals", selectedDate] });
+    onSuccess: (data, meal_id) => {
+      const newMeal = data.meal;
+      queryClient.setQueryData<{ meals: Meal[]; ai_generated: boolean }>(["meals", selectedDate], (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          meals: old.meals.map((m) => (m.meal_id === meal_id ? newMeal : m)),
+        };
+      });
     },
     onSettled: (_, __, meal_id) => {
       setRegeneratingIds((prev) => {
@@ -623,20 +631,31 @@ export default function MealsScreen() {
   });
 
   const swapGenerateMutation = useMutation({
-    mutationFn: ({ meal_type }: { meal_type: string }) =>
+    mutationFn: ({ meal_type, old_meal_id }: { meal_type: string; old_meal_id: string }) =>
       apiFetch<{ meals: Meal[] }>(`/api/meals?meal_type=${meal_type}&generate=true`),
-    onSuccess: (data) => {
+    onSuccess: (data, { old_meal_id }) => {
       const newMeal = data.meals[0];
-      if (newMeal && swapMeal) {
-        setShowSwap(false);
-        queryClient.invalidateQueries({ queryKey: ["meals", selectedDate] });
+      if (newMeal) {
+        queryClient.setQueryData<{ meals: Meal[]; ai_generated: boolean }>(["meals", selectedDate], (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            meals: old.meals.map((m) => (m.meal_id === old_meal_id ? newMeal : m)),
+          };
+        });
       }
+      setShowSwap(false);
     },
   });
 
   const meals = mealsQuery.data?.meals ?? [];
   const favorites = favoritesQuery.data?.favorites ?? [];
   const shoppingList = shoppingQuery.data?.shopping_list;
+
+  const likedIds = React.useMemo(
+    () => new Set(favorites.map((f) => f.meal_id)),
+    [favorites]
+  );
 
   const mealsByType = React.useMemo(() => {
     const map: Partial<Record<MealType, Meal[]>> = {};
@@ -658,30 +677,41 @@ export default function MealsScreen() {
     return map;
   }, [shoppingList]);
 
-  const handlePreferenceChange = useCallback((mealId: string, liked: boolean) => {
-    if (liked) {
-      setLikedIds((prev) => new Set([...prev, mealId]));
-    } else {
-      setLikedIds((prev) => {
-        const next = new Set(prev);
-        next.delete(mealId);
-        return next;
+  const handlePreferenceChange = useCallback(
+    (_mealId: string, _liked: boolean) => {
+      queryClient.invalidateQueries({ queryKey: ["meals-favorites"] });
+    },
+    [queryClient]
+  );
+
+  const handleSwapWithFavorite = useCallback(
+    (replacement: Meal) => {
+      if (!swapMeal) return;
+      queryClient.setQueryData<{ meals: Meal[]; ai_generated: boolean }>(["meals", selectedDate], (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          meals: old.meals.map((m) =>
+            m.meal_id === swapMeal.meal_id ? replacement : m
+          ),
+        };
       });
-    }
-    queryClient.invalidateQueries({ queryKey: ["meals-favorites"] });
-  }, [queryClient]);
+      setShowSwap(false);
+    },
+    [swapMeal, selectedDate, queryClient]
+  );
 
   const openRecipe = (meal: Meal) => {
     setSelectedMeal(meal);
     setShowRecipeDetail(true);
   };
 
+  const selectedMealLiked = selectedMeal ? (likedIds.has(selectedMeal.meal_id) ? true : null) : null;
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={[styles.topBar, { paddingTop: topPad + 12, backgroundColor: colors.background, borderBottomColor: colors.border }]}>
         <Text style={[styles.screenTitle, { color: colors.foreground }]}>Meal Planner</Text>
-
-        {/* Segment control */}
         <View style={[styles.segmentRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {(["plan", "favorites", "shopping"] as TabId[]).map((tab) => (
             <TouchableOpacity
@@ -697,7 +727,6 @@ export default function MealsScreen() {
         </View>
       </View>
 
-      {/* Week strip (only for Plan tab) */}
       {activeTab === "plan" && (
         <ScrollView
           horizontal
@@ -712,12 +741,11 @@ export default function MealsScreen() {
                 styles.dayPill,
                 selectedDate === day.date && { backgroundColor: colors.primary },
                 day.isToday && selectedDate !== day.date && { borderColor: colors.primary, borderWidth: 1.5 },
-                { borderColor: selectedDate === day.date ? colors.primary : "transparent" },
               ]}
               onPress={() => setSelectedDate(day.date)}
             >
               <Text style={[styles.dayLabel, { color: selectedDate === day.date ? "#fff" : colors.mutedForeground }]}>
-                {day.short}
+                {day.label}
               </Text>
               <Text style={[styles.dayDate, { color: selectedDate === day.date ? "#fff" : colors.foreground }]}>
                 {day.date.slice(8)}
@@ -734,7 +762,7 @@ export default function MealsScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            refreshing={mealsQuery.isLoading && activeTab === "plan"}
+            refreshing={activeTab === "plan" ? mealsQuery.isFetching : activeTab === "favorites" ? favoritesQuery.isFetching : shoppingQuery.isFetching}
             onRefresh={() => {
               if (activeTab === "plan") mealsQuery.refetch();
               else if (activeTab === "favorites") favoritesQuery.refetch();
@@ -771,35 +799,21 @@ export default function MealsScreen() {
                 </Text>
               </View>
             ) : (
-              (["breakfast", "lunch", "dinner", "snack"] as MealType[]).map((mealType) => {
+              MEAL_TYPES.map((mealType) => {
                 const typeMeals = mealsByType[mealType] ?? [];
                 if (typeMeals.length === 0) return null;
-                return (
-                  <View key={mealType}>
-                    {typeMeals.map((meal) => (
-                      <View key={meal.meal_id} style={styles.mealCardWrap}>
-                        <MealCard
-                          meal={meal}
-                          colors={colors}
-                          onPress={() => openRecipe(meal)}
-                          onRegenerate={() => regenerateMutation.mutate(meal.meal_id)}
-                          isRegenerating={regeneratingIds.has(meal.meal_id)}
-                          likedIds={likedIds}
-                        />
-                        <TouchableOpacity
-                          style={[styles.swapBtn, { borderColor: colors.border }]}
-                          onPress={() => {
-                            setSwapMeal(meal);
-                            setShowSwap(true);
-                          }}
-                        >
-                          <Feather name="shuffle" size={14} color={colors.mutedForeground} />
-                          <Text style={[styles.swapBtnText, { color: colors.mutedForeground }]}>Swap</Text>
-                        </TouchableOpacity>
-                      </View>
-                    ))}
-                  </View>
-                );
+                return typeMeals.map((meal) => (
+                  <MealCard
+                    key={meal.meal_id}
+                    meal={meal}
+                    colors={colors}
+                    onPress={() => openRecipe(meal)}
+                    onRegenerate={() => regenerateMutation.mutate(meal.meal_id)}
+                    onSwap={() => { setSwapMeal(meal); setShowSwap(true); }}
+                    isRegenerating={regeneratingIds.has(meal.meal_id)}
+                    isLiked={likedIds.has(meal.meal_id)}
+                  />
+                ));
               })
             )}
           </>
@@ -826,8 +840,9 @@ export default function MealsScreen() {
                   colors={colors}
                   onPress={() => openRecipe(meal)}
                   onRegenerate={() => regenerateMutation.mutate(meal.meal_id)}
+                  onSwap={() => { setSwapMeal(meal); setShowSwap(true); }}
                   isRegenerating={regeneratingIds.has(meal.meal_id)}
-                  likedIds={new Set(favorites.map((f) => f.meal_id))}
+                  isLiked={true}
                 />
               ))
             )}
@@ -839,14 +854,14 @@ export default function MealsScreen() {
           <>
             <View style={styles.shoppingHeader}>
               <Text style={[styles.shoppingDate, { color: colors.mutedForeground }]}>
-                Week of {todayStr}
+                Shopping list for {todayStr}
               </Text>
               <TouchableOpacity
                 style={[styles.refreshBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
-                onPress={() => shoppingQuery.refetch()}
-                disabled={shoppingQuery.isLoading}
+                onPress={() => refreshShoppingMutation.mutate()}
+                disabled={refreshShoppingMutation.isPending}
               >
-                {shoppingQuery.isLoading ? (
+                {refreshShoppingMutation.isPending ? (
                   <ActivityIndicator size="small" color={colors.primary} />
                 ) : (
                   <>
@@ -864,7 +879,7 @@ export default function MealsScreen() {
                 <Feather name="shopping-cart" size={36} color={colors.mutedForeground} />
                 <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No shopping list yet</Text>
                 <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
-                  Like some meals in the Plan tab to auto-generate your grocery list.
+                  Like some meals in the Plan tab, then tap "Refresh from Plan".
                 </Text>
               </View>
             ) : (
@@ -893,7 +908,6 @@ export default function MealsScreen() {
                   </View>
                 ))}
 
-                {/* Manual add item */}
                 <View style={[styles.addItemRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
                   <Feather name="plus" size={18} color={colors.primary} />
                   <TextInput
@@ -905,13 +919,7 @@ export default function MealsScreen() {
                     returnKeyType="done"
                     onSubmitEditing={() => {
                       if (!addShoppingItem.trim()) return;
-                      addShoppingMutation.mutate({
-                        name: addShoppingItem.trim(),
-                        quantity: 1,
-                        unit: "item",
-                        category: "Other",
-                        checked: false,
-                      });
+                      addShoppingMutation.mutate({ name: addShoppingItem.trim(), quantity: 1, unit: "item", category: "Other", checked: false });
                     }}
                   />
                   {addShoppingMutation.isPending ? (
@@ -920,13 +928,7 @@ export default function MealsScreen() {
                     <TouchableOpacity
                       onPress={() => {
                         if (!addShoppingItem.trim()) return;
-                        addShoppingMutation.mutate({
-                          name: addShoppingItem.trim(),
-                          quantity: 1,
-                          unit: "item",
-                          category: "Other",
-                          checked: false,
-                        });
+                        addShoppingMutation.mutate({ name: addShoppingItem.trim(), quantity: 1, unit: "item", category: "Other", checked: false });
                       }}
                     >
                       <Text style={[styles.addItemBtn, { color: colors.primary }]}>Add</Text>
@@ -944,7 +946,7 @@ export default function MealsScreen() {
         visible={showRecipeDetail}
         onClose={() => setShowRecipeDetail(false)}
         colors={colors}
-        initialLiked={selectedMeal ? (likedIds.has(selectedMeal.meal_id) ? true : null) : null}
+        initialLiked={selectedMealLiked}
         onPreferenceChange={handlePreferenceChange}
       />
 
@@ -954,12 +956,9 @@ export default function MealsScreen() {
         meal={swapMeal}
         colors={colors}
         favorites={favorites}
-        onSwap={(replacement) => {
-          setShowSwap(false);
-          queryClient.invalidateQueries({ queryKey: ["meals", selectedDate] });
-        }}
+        onSwapWithFavorite={handleSwapWithFavorite}
         onGenerateNew={() => {
-          if (swapMeal) swapGenerateMutation.mutate({ meal_type: swapMeal.meal_type });
+          if (swapMeal) swapGenerateMutation.mutate({ meal_type: swapMeal.meal_type, old_meal_id: swapMeal.meal_id });
         }}
         isGenerating={swapGenerateMutation.isPending}
       />
@@ -982,9 +981,6 @@ const styles = StyleSheet.create({
   todayDot: { width: 4, height: 4, borderRadius: 2 },
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: 16, paddingTop: 16 },
-  mealCardWrap: { marginBottom: 4 },
-  swapBtn: { flexDirection: "row", alignItems: "center", gap: 6, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6, alignSelf: "flex-start", marginBottom: 14 },
-  swapBtnText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
   loadingState: { alignItems: "center", paddingTop: 60, gap: 16 },
   loadingText: { fontSize: 15, fontFamily: "Rubik_400Regular" },
   emptyState: { alignItems: "center", paddingTop: 60, gap: 12 },
@@ -993,7 +989,7 @@ const styles = StyleSheet.create({
   retryBtn: { paddingHorizontal: 24, paddingVertical: 10, borderRadius: 12 },
   retryBtnText: { fontSize: 14, fontFamily: "Rubik_600SemiBold", color: "#fff" },
   shoppingHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
-  shoppingDate: { fontSize: 13, fontFamily: "Rubik_400Regular" },
+  shoppingDate: { fontSize: 13, fontFamily: "Rubik_400Regular", flex: 1 },
   refreshBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, borderWidth: 1 },
   refreshBtnText: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
   shoppingGroup: { borderRadius: 14, borderWidth: 1, marginBottom: 12, overflow: "hidden" },
