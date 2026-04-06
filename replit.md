@@ -22,7 +22,8 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 ```text
 artifacts-monorepo/
 ├── artifacts/              # Deployable applications
-│   └── api-server/         # Express API server
+│   ├── api-server/         # Express API server
+│   └── mobile/             # Expo React Native app (Kidney Sidekick)
 ├── lib/                    # Shared libraries
 │   ├── api-spec/           # OpenAPI spec + Orval codegen config
 │   ├── api-client-react/   # Generated React Query hooks
@@ -109,6 +110,19 @@ Generated Zod schemas from OpenAPI spec.
 ### `lib/api-client-react` (`@workspace/api-client-react`)
 
 Generated React Query hooks from OpenAPI spec.
+
+### `artifacts/mobile` (`@workspace/mobile`)
+
+Expo React Native mobile app for **Kidney Sidekick**.
+
+- Entry: `app/_layout.tsx` — fonts (Rubik), providers, auth guard with `useSegments` + `router.replace`
+- Auth: JWT stored in `expo-secure-store` (polyfilled localStorage on web); `AuthContext` provides `login`, `register`, `logout`
+- API: `setBaseUrl` + `setAuthTokenGetter` from `@workspace/api-client-react` for Bearer token on all API calls
+- Navigation: Stack-based auth flow (`(auth)/login`, `(auth)/register`) → 5-tab `(tabs)` layout
+- Tab bar: NativeTabs (iOS 26+ liquid glass) with BlurView fallback for older iOS/Android/web
+- Home screen: 4 animated `NutrientRing` progress rings (Potassium, Sodium, Phosphorus, Protein) from `GET /api/logs/daily`
+- Placeholder tabs: Food Checker, Meals, Log, Labs (to be built in Task #3)
+- Theme: health-focused teal palette, dark mode support
 
 ### `scripts` (`@workspace/scripts`)
 
