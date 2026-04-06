@@ -194,7 +194,6 @@ router.post("/labs/upload", requireAuth, upload.single("image"), async (req, res
       storedEntries.push(report);
 
       const ref = LabReferenceRanges[entry.lab_type.toLowerCase()];
-      const refStr = entry.reference_range || (ref ? `${ref.min}–${ref.max} ${ref.unit}` : "");
       analyses.push({
         lab_type: entry.lab_type,
         value: entry.value,
@@ -206,6 +205,15 @@ router.post("/labs/upload", requireAuth, upload.single("image"), async (req, res
 
       const suggestion = await suggestThresholdAdjustment(user_id, entry.lab_type, alert_level);
       if (suggestion) threshold_suggestions.push(suggestion);
+    }
+
+    if (storedEntries.length === 0) {
+      res.status(422).json({
+        ocr_status: "failed",
+        message: "No valid lab values could be extracted from this image. Please use manual entry.",
+        lab_entries: [],
+      });
+      return;
     }
 
     res.status(201).json({

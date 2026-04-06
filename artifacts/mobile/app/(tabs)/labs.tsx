@@ -561,6 +561,7 @@ export default function LabsScreen() {
 
       if (data.ocr_status === "low_confidence") {
         setOcrStatus({ message: data.message ?? "Some values may be unclear. Please verify below.", type: "warning" });
+        setShowManual(true);
       } else {
         const count = data.analyses?.length ?? 0;
         setOcrStatus({ message: `${count} lab value${count !== 1 ? "s" : ""} extracted successfully!`, type: "success" });
