@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
+import { configureApiClient, apiFetch } from "@/lib/apiClient";
 
 const TOKEN_KEY = "ks_jwt_token";
 const USER_KEY = "ks_user_data";
@@ -38,28 +39,22 @@ export interface RegisterData {
   weight_kg: number;
   ckd_stage: number;
   dialysis_type?: "hemodialysis" | "peritoneal" | "home" | "none";
+  comorbidities?: Array<{ comorbidity_name: string; severity?: "mild" | "moderate" | "severe" }>;
+  top_cuisines?: Array<{ cuisine_name: string; priority_rank: number }>;
 }
 
 async function secureGet(key: string): Promise<string | null> {
-  if (Platform.OS === "web") {
-    return localStorage.getItem(key);
-  }
+  if (Platform.OS === "web") return localStorage.getItem(key);
   return SecureStore.getItemAsync(key);
 }
 
 async function secureSet(key: string, value: string): Promise<void> {
-  if (Platform.OS === "web") {
-    localStorage.setItem(key, value);
-    return;
-  }
+  if (Platform.OS === "web") { localStorage.setItem(key, value); return; }
   return SecureStore.setItemAsync(key, value);
 }
 
 async function secureDelete(key: string): Promise<void> {
-  if (Platform.OS === "web") {
-    localStorage.removeItem(key);
-    return;
-  }
+  if (Platform.OS === "web") { localStorage.removeItem(key); return; }
   return SecureStore.deleteItemAsync(key);
 }
 
@@ -70,11 +65,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const getToken = useCallback(() => token, [token]);
+  const getToken = useCallback((): string | null => token, [token]);
+
+  const doLogout = useCallback(async () => {
+    await Promise.all([secureDelete(TOKEN_KEY), secureDelete(USER_KEY)]);
+    setToken(null);
+    setUser(null);
+  }, []);
 
   useEffect(() => {
     setAuthTokenGetter(getToken);
-  }, [getToken]);
+    configureApiClient({ tokenGetter: getToken, onUnauthorized: doLogout });
+  }, [getToken, doLogout]);
 
   useEffect(() => {
     async function loadAuth() {
@@ -96,53 +98,55 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     loadAuth();
   }, []);
 
-  const baseUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
-
   const login = useCallback(async (email: string, password: string) => {
-    const res = await fetch(`${baseUrl}/api/auth/login`, {
+    const data = await apiFetch<{ token: string; user: User }>("/api/auth/login", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),
     });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error ?? "Login failed");
-    }
-    const { token: newToken, user: newUser } = data;
     await Promise.all([
-      secureSet(TOKEN_KEY, newToken),
-      secureSet(USER_KEY, JSON.stringify(newUser)),
+      secureSet(TOKEN_KEY, data.token),
+      secureSet(USER_KEY, JSON.stringify(data.user)),
     ]);
-    setToken(newToken);
-    setUser(newUser);
-  }, [baseUrl]);
+    setToken(data.token);
+    setUser(data.user);
+  }, []);
 
   const register = useCallback(async (registerData: RegisterData) => {
-    const res = await fetch(`${baseUrl}/api/auth/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(registerData),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error ?? "Registration failed");
-    }
-    const { token: newToken, user: newUser } = data;
-    await Promise.all([
-      secureSet(TOKEN_KEY, newToken),
-      secureSet(USER_KEY, JSON.stringify(newUser)),
-    ]);
-    setToken(newToken);
-    setUser(newUser);
-  }, [baseUrl]);
+    const { comorbidities, top_cuisines, ...coreData } = registerData;
 
-  const logout = useCallback(async () => {
+    const data = await apiFetch<{ token: string; user: User }>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify(coreData),
+    });
+
     await Promise.all([
-      secureDelete(TOKEN_KEY),
-      secureDelete(USER_KEY),
+      secureSet(TOKEN_KEY, data.token),
+      secureSet(USER_KEY, JSON.stringify(data.user)),
     ]);
-    setToken(null);
-    setUser(null);
+    setToken(data.token);
+    setUser(data.user);
+
+    const authHeader = { Authorization: `Bearer ${data.token}` };
+
+    if (comorbidities && comorbidities.length > 0) {
+      await Promise.all(
+        comorbidities.map((c) =>
+          apiFetch("/api/preferences/comorbidities", {
+            method: "POST",
+            headers: authHeader,
+            body: JSON.stringify(c),
+          }).catch(() => {})
+        )
+      );
+    }
+
+    if (top_cuisines && top_cuisines.length > 0) {
+      await apiFetch("/api/preferences", {
+        method: "POST",
+        headers: authHeader,
+        body: JSON.stringify({ top_cuisines }),
+      }).catch(() => {});
+    }
   }, []);
 
   return (
@@ -154,7 +158,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: !!token,
         login,
         register,
-        logout,
+        logout: doLogout,
       }}
     >
       {children}

@@ -29,8 +29,27 @@ const GENDERS = [
   { value: "female" as const, label: "Female" },
   { value: "other" as const, label: "Other" },
 ];
+const COMORBIDITY_OPTIONS = [
+  "Diabetes", "Hypertension", "Heart Disease", "Anemia",
+  "Obesity", "Gout", "Liver Disease", "Osteoporosis",
+];
+const CUISINE_OPTIONS = [
+  "American", "Mediterranean", "Asian", "Mexican",
+  "Indian", "Italian", "Middle Eastern", "Caribbean",
+  "Japanese", "Chinese", "Thai", "Greek",
+];
+const SEVERITY_OPTIONS = [
+  { value: "mild" as const, label: "Mild" },
+  { value: "moderate" as const, label: "Moderate" },
+  { value: "severe" as const, label: "Severe" },
+];
 
-type Step = 1 | 2 | 3;
+type Step = 1 | 2 | 3 | 4;
+
+interface Comorbidity {
+  comorbidity_name: string;
+  severity: "mild" | "moderate" | "severe";
+}
 
 interface FormData {
   username: string;
@@ -43,6 +62,8 @@ interface FormData {
   weight_kg: string;
   ckd_stage: number;
   dialysis_type: "hemodialysis" | "peritoneal" | "home" | "none";
+  comorbidities: Comorbidity[];
+  top_cuisines: string[];
 }
 
 export default function RegisterScreen() {
@@ -65,9 +86,11 @@ export default function RegisterScreen() {
     weight_kg: "",
     ckd_stage: 3,
     dialysis_type: "none",
+    comorbidities: [],
+    top_cuisines: [],
   });
 
-  function update(key: keyof FormData, value: string | number) {
+  function update<K extends keyof FormData>(key: K, value: FormData[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
@@ -86,6 +109,12 @@ export default function RegisterScreen() {
     return null;
   }
 
+  function validateStep4(): string | null {
+    if (form.top_cuisines.length < 1) return "Please select at least 1 cuisine preference";
+    if (form.top_cuisines.length > 3) return "Please select up to 3 cuisines";
+    return null;
+  }
+
   function handleNext() {
     if (step === 1) {
       const err = validateStep1();
@@ -95,10 +124,14 @@ export default function RegisterScreen() {
       const err = validateStep2();
       if (err) { Alert.alert("Invalid Input", err); return; }
       setStep(3);
+    } else if (step === 3) {
+      setStep(4);
     }
   }
 
   async function handleSubmit() {
+    const err = validateStep4();
+    if (err) { Alert.alert("Invalid Input", err); return; }
     setIsLoading(true);
     try {
       const data: RegisterData = {
@@ -111,6 +144,8 @@ export default function RegisterScreen() {
         weight_kg: Number(form.weight_kg),
         ckd_stage: form.ckd_stage,
         dialysis_type: form.dialysis_type,
+        comorbidities: form.comorbidities.length > 0 ? form.comorbidities : undefined,
+        top_cuisines: form.top_cuisines.map((c, i) => ({ cuisine_name: c, priority_rank: i + 1 })),
       };
       await register(data);
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -124,7 +159,7 @@ export default function RegisterScreen() {
     }
   }
 
-  const TOTAL_STEPS = 3;
+  const TOTAL_STEPS = 4;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -157,29 +192,37 @@ export default function RegisterScreen() {
           <View style={{ width: 40 }} />
         </View>
 
-        {step === 1 && (
-          <Step1
+        {step === 1 && <Step1 colors={colors} form={form} update={(k, v) => update(k, v as never)} />}
+        {step === 2 && <Step2 colors={colors} form={form} update={(k, v) => update(k, v as never)} />}
+        {step === 3 && <Step3 colors={colors} form={form} update={(k, v) => update(k, v as never)} />}
+        {step === 4 && (
+          <Step4
             colors={colors}
             form={form}
-            update={update}
-          />
-        )}
-        {step === 2 && (
-          <Step2
-            colors={colors}
-            form={form}
-            update={update}
-          />
-        )}
-        {step === 3 && (
-          <Step3
-            colors={colors}
-            form={form}
-            update={update}
+            onComorbidityToggle={(name) => {
+              const existing = form.comorbidities.find((c) => c.comorbidity_name === name);
+              if (existing) {
+                update("comorbidities", form.comorbidities.filter((c) => c.comorbidity_name !== name));
+              } else {
+                update("comorbidities", [...form.comorbidities, { comorbidity_name: name, severity: "mild" }]);
+              }
+            }}
+            onSeverityChange={(name, severity) => {
+              update("comorbidities", form.comorbidities.map((c) =>
+                c.comorbidity_name === name ? { ...c, severity } : c
+              ));
+            }}
+            onCuisineToggle={(cuisine) => {
+              if (form.top_cuisines.includes(cuisine)) {
+                update("top_cuisines", form.top_cuisines.filter((c) => c !== cuisine));
+              } else if (form.top_cuisines.length < 3) {
+                update("top_cuisines", [...form.top_cuisines, cuisine]);
+              }
+            }}
           />
         )}
 
-        {step < 3 ? (
+        {step < 4 ? (
           <TouchableOpacity
             style={[styles.nextBtn, { backgroundColor: colors.primary }]}
             onPress={handleNext}
@@ -218,17 +261,12 @@ export default function RegisterScreen() {
   );
 }
 
-function Field({
-  label, error, children,
-}: {
-  label: string; error?: string; children: React.ReactNode;
-}) {
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
   const colors = useColors();
   return (
     <View style={{ marginBottom: 14 }}>
       <Text style={[fStyles.label, { color: colors.mutedForeground }]}>{label}</Text>
       {children}
-      {error ? <Text style={[fStyles.error, { color: colors.destructive }]}>{error}</Text> : null}
     </View>
   );
 }
@@ -271,7 +309,7 @@ function Step1({ colors, form, update }: { colors: ReturnType<typeof useColors>;
   return (
     <View>
       <Text style={[styles.stepTitle, { color: colors.foreground }]}>Create your account</Text>
-      <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>Start your CKD food journey</Text>
+      <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>Start your CKD food safety journey</Text>
       <Field label="Your Name">
         <InputBox value={form.username} onChangeText={(v) => update("username", v)} placeholder="John Doe" icon="user" colors={colors} />
       </Field>
@@ -301,10 +339,7 @@ function Step2({ colors, form, update }: { colors: ReturnType<typeof useColors>;
           {GENDERS.map((g) => (
             <TouchableOpacity
               key={g.value}
-              style={[
-                styles.choiceBtn,
-                { borderColor: form.gender === g.value ? colors.primary : colors.border, backgroundColor: form.gender === g.value ? colors.secondary : colors.background },
-              ]}
+              style={[styles.choiceBtn, { borderColor: form.gender === g.value ? colors.primary : colors.border, backgroundColor: form.gender === g.value ? colors.secondary : colors.background }]}
               onPress={() => update("gender", g.value)}
             >
               <Text style={[styles.choiceBtnText, { color: form.gender === g.value ? colors.primary : colors.mutedForeground }]}>{g.label}</Text>
@@ -329,7 +364,7 @@ function Step2({ colors, form, update }: { colors: ReturnType<typeof useColors>;
   );
 }
 
-function Step3({ colors, form, update }: { colors: ReturnType<typeof useColors>; form: FormData; update: (k: keyof FormData, v: string | number) => void }) {
+function Step3({ colors, form, update }: { colors: ReturnType<typeof useColors>; form: FormData; update: (k: keyof FormData, v: number | string) => void }) {
   return (
     <View>
       <Text style={[styles.stepTitle, { color: colors.foreground }]}>Your CKD profile</Text>
@@ -339,10 +374,7 @@ function Step3({ colors, form, update }: { colors: ReturnType<typeof useColors>;
           {CKD_STAGES.map((s) => (
             <TouchableOpacity
               key={s}
-              style={[
-                styles.stageBtn,
-                { borderColor: form.ckd_stage === s ? colors.primary : colors.border, backgroundColor: form.ckd_stage === s ? colors.primary : colors.background },
-              ]}
+              style={[styles.stageBtn, { borderColor: form.ckd_stage === s ? colors.primary : colors.border, backgroundColor: form.ckd_stage === s ? colors.primary : colors.background }]}
               onPress={() => update("ckd_stage", s)}
             >
               <Text style={[styles.stageBtnText, { color: form.ckd_stage === s ? "#ffffff" : colors.mutedForeground }]}>{s}</Text>
@@ -358,10 +390,7 @@ function Step3({ colors, form, update }: { colors: ReturnType<typeof useColors>;
           {DIALYSIS_TYPES.map((d) => (
             <TouchableOpacity
               key={d.value}
-              style={[
-                styles.dialysisBtn,
-                { borderColor: form.dialysis_type === d.value ? colors.primary : colors.border, backgroundColor: form.dialysis_type === d.value ? colors.secondary : colors.background },
-              ]}
+              style={[styles.dialysisBtn, { borderColor: form.dialysis_type === d.value ? colors.primary : colors.border, backgroundColor: form.dialysis_type === d.value ? colors.secondary : colors.background }]}
               onPress={() => update("dialysis_type", d.value)}
             >
               <View style={[styles.radio, { borderColor: form.dialysis_type === d.value ? colors.primary : colors.border }]}>
@@ -376,13 +405,93 @@ function Step3({ colors, form, update }: { colors: ReturnType<typeof useColors>;
   );
 }
 
+function Step4({
+  colors, form, onComorbidityToggle, onSeverityChange, onCuisineToggle,
+}: {
+  colors: ReturnType<typeof useColors>;
+  form: FormData;
+  onComorbidityToggle: (name: string) => void;
+  onSeverityChange: (name: string, severity: "mild" | "moderate" | "severe") => void;
+  onCuisineToggle: (cuisine: string) => void;
+}) {
+  return (
+    <View>
+      <Text style={[styles.stepTitle, { color: colors.foreground }]}>Health & Food Preferences</Text>
+      <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>Helps us personalize your food recommendations</Text>
+
+      <Text style={[styles.sectionLabel, { color: colors.foreground }]}>Other health conditions (optional)</Text>
+      <View style={styles.chipGrid}>
+        {COMORBIDITY_OPTIONS.map((name) => {
+          const selected = form.comorbidities.find((c) => c.comorbidity_name === name);
+          return (
+            <TouchableOpacity
+              key={name}
+              style={[styles.chip, { borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? colors.secondary : colors.background }]}
+              onPress={() => onComorbidityToggle(name)}
+            >
+              <Text style={[styles.chipText, { color: selected ? colors.primary : colors.mutedForeground }]}>{name}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      {form.comorbidities.length > 0 && (
+        <View style={[styles.severityContainer, { borderColor: colors.border }]}>
+          <Text style={[styles.sectionLabel, { color: colors.foreground, marginBottom: 10 }]}>Severity</Text>
+          {form.comorbidities.map((c) => (
+            <View key={c.comorbidity_name} style={styles.severityRow}>
+              <Text style={[styles.comorbiditName, { color: colors.foreground }]}>{c.comorbidity_name}</Text>
+              <View style={styles.severityBtns}>
+                {SEVERITY_OPTIONS.map((s) => (
+                  <TouchableOpacity
+                    key={s.value}
+                    style={[styles.severityBtn, { borderColor: c.severity === s.value ? colors.primary : colors.border, backgroundColor: c.severity === s.value ? colors.secondary : "transparent" }]}
+                    onPress={() => onSeverityChange(c.comorbidity_name, s.value)}
+                  >
+                    <Text style={[styles.severityBtnText, { color: c.severity === s.value ? colors.primary : colors.mutedForeground }]}>{s.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
+
+      <Text style={[styles.sectionLabel, { color: colors.foreground, marginTop: 20 }]}>
+        Top 3 cuisine preferences <Text style={{ color: colors.primary }}>({form.top_cuisines.length}/3)</Text>
+      </Text>
+      <Text style={[styles.stepSubtitle, { color: colors.mutedForeground, marginTop: -4 }]}>Select up to 3 favorites</Text>
+      <View style={styles.chipGrid}>
+        {CUISINE_OPTIONS.map((cuisine) => {
+          const selected = form.top_cuisines.includes(cuisine);
+          const rank = form.top_cuisines.indexOf(cuisine) + 1;
+          const isMaxed = form.top_cuisines.length >= 3 && !selected;
+          return (
+            <TouchableOpacity
+              key={cuisine}
+              style={[styles.chip, {
+                borderColor: selected ? colors.primary : colors.border,
+                backgroundColor: selected ? colors.secondary : colors.background,
+                opacity: isMaxed ? 0.5 : 1,
+              }]}
+              onPress={() => onCuisineToggle(cuisine)}
+              disabled={isMaxed}
+            >
+              <Text style={[styles.chipText, { color: selected ? colors.primary : colors.mutedForeground }]}>
+                {selected ? `${rank}. ` : ""}{cuisine}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 const fStyles = StyleSheet.create({
   label: { fontSize: 13, fontFamily: "Rubik_500Medium", marginBottom: 6 },
-  inputWrap: {
-    flexDirection: "row", alignItems: "center", borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 12, height: 48,
-  },
+  inputWrap: { flexDirection: "row", alignItems: "center", borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 12, height: 48 },
   input: { flex: 1, fontSize: 15, fontFamily: "Rubik_400Regular" },
-  error: { fontSize: 12, fontFamily: "Rubik_400Regular", marginTop: 4 },
 });
 
 const styles = StyleSheet.create({
@@ -391,7 +500,7 @@ const styles = StyleSheet.create({
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 28 },
   backBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   progressWrap: { flexDirection: "row", gap: 6 },
-  progressDot: { width: 28, height: 4, borderRadius: 2 },
+  progressDot: { width: 24, height: 4, borderRadius: 2 },
   stepTitle: { fontSize: 24, fontFamily: "Rubik_700Bold", marginBottom: 6 },
   stepSubtitle: { fontSize: 14, fontFamily: "Rubik_400Regular", lineHeight: 20, marginBottom: 24 },
   nextBtn: {
@@ -409,10 +518,20 @@ const styles = StyleSheet.create({
   stageRow: { flexDirection: "row", gap: 8, marginBottom: 10 },
   stageBtn: { flex: 1, height: 48, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   stageBtnText: { fontSize: 16, fontFamily: "Rubik_700Bold" },
-  stageHint: { fontSize: 12, fontFamily: "Rubik_400Regular", lineHeight: 18 },
+  stageHint: { fontSize: 12, fontFamily: "Rubik_400Regular", lineHeight: 18, marginBottom: 16 },
   choiceCol: { gap: 8 },
   dialysisBtn: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 12, borderWidth: 1.5 },
   dialysisBtnText: { fontSize: 14, fontFamily: "Rubik_500Medium" },
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   radioDot: { width: 10, height: 10, borderRadius: 5 },
+  sectionLabel: { fontSize: 15, fontFamily: "Rubik_600SemiBold", marginBottom: 12 },
+  chipGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
+  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1.5 },
+  chipText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
+  severityContainer: { borderWidth: 1, borderRadius: 12, padding: 16, marginBottom: 8 },
+  severityRow: { marginBottom: 12 },
+  comorbiditName: { fontSize: 13, fontFamily: "Rubik_500Medium", marginBottom: 6 },
+  severityBtns: { flexDirection: "row", gap: 6 },
+  severityBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, borderWidth: 1.5 },
+  severityBtnText: { fontSize: 12, fontFamily: "Rubik_500Medium" },
 });

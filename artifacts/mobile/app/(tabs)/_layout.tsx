@@ -92,7 +92,7 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="food"
         options={{
-          title: "Food",
+          title: "Food Checker",
           tabBarIcon: ({ color }) =>
             isIOS ? (
               <SymbolView name="magnifyingglass" tintColor={color} size={24} />
