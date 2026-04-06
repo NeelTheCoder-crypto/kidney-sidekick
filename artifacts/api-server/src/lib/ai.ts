@@ -1,6 +1,113 @@
 import { openai } from "@workspace/integrations-openai-ai-server";
 
 const AI_TIMEOUT_MS = 2_500;
+const OCR_TIMEOUT_MS = 15_000;
+
+export interface LabOCRResult {
+  ocr_status: "success" | "low_confidence" | "failed";
+  lab_entries: Array<{
+    lab_type: string;
+    value: number;
+    unit: string;
+    reference_range: string;
+    confidence: number;
+  }>;
+  lab_date?: string;
+  raw_text?: string;
+}
+
+const LAB_OCR_SYSTEM = `You are a medical document analysis assistant specialized in extracting lab results from images of lab reports.
+Extract structured lab values with high accuracy. If the image is blurry, handwritten, or unclear, set low confidence scores.
+Respond ONLY with valid JSON. No markdown, no explanation outside the JSON.`;
+
+export async function extractLabsFromImage(base64Image: string, mimeType: string): Promise<LabOCRResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OCR_TIMEOUT_MS);
+  try {
+    const raw = await openai.chat.completions.create(
+      {
+        model: "gpt-4o",
+        messages: [
+          { role: "system", content: LAB_OCR_SYSTEM },
+          {
+            role: "user",
+            content: [
+              {
+                type: "image_url",
+                image_url: { url: `data:${mimeType};base64,${base64Image}`, detail: "high" },
+              },
+              {
+                type: "text",
+                text: `Extract all lab test results from this image. Return JSON in this exact format:
+{
+  "ocr_status": "success" | "low_confidence" | "failed",
+  "lab_date": "YYYY-MM-DD or null if not visible",
+  "raw_text": "brief summary of visible text",
+  "lab_entries": [
+    {
+      "lab_type": "potassium | sodium | creatinine | phosphorus | albumin | hemoglobin | bun | calcium | gfr | other_name",
+      "value": <number>,
+      "unit": "<unit string>",
+      "reference_range": "<min>-<max> <unit> or empty string",
+      "confidence": <0.0 to 1.0>
+    }
+  ]
+}
+
+Rules:
+- Use lowercase standardized lab type names: potassium, sodium, creatinine, phosphorus, albumin, hemoglobin, bun, calcium, gfr
+- For unknown lab types, use the original name in lowercase with underscores
+- Set ocr_status to "low_confidence" if overall image quality or handwriting makes extraction uncertain
+- Set ocr_status to "failed" if no lab values can be reliably extracted
+- Set confidence per entry (0.9+ = very clear printed text, 0.5-0.8 = somewhat clear, <0.5 = uncertain)
+- Return lab_date as YYYY-MM-DD if visible, otherwise omit or set to null`,
+              },
+            ],
+          },
+        ],
+        max_tokens: 1000,
+      },
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    const content = raw.choices[0]?.message?.content || "";
+    const match = content.match(/\{[\s\S]*\}/);
+    if (!match) return { ocr_status: "failed", lab_entries: [] };
+    const parsed = JSON.parse(match[0]) as LabOCRResult;
+    const anyLowConfidence = parsed.lab_entries.some((e) => e.confidence < 0.6);
+    if (anyLowConfidence && parsed.ocr_status === "success") {
+      parsed.ocr_status = "low_confidence";
+    }
+    return parsed;
+  } catch (err) {
+    clearTimeout(timer);
+    return { ocr_status: "failed", lab_entries: [], raw_text: String(err) };
+  }
+}
+
+const LAB_INTERPRETATION_SYSTEM = `You are a renal dietitian providing plain-language interpretations of lab trends for CKD patients.
+Keep responses supportive, specific, and under 60 words. Do not alarm patients unnecessarily.
+Do not provide medical diagnoses. Always recommend consulting their nephrologist or dietitian for concerning values.`;
+
+export async function interpretLabTrend(
+  labType: string,
+  currentValue: number,
+  unit: string,
+  refRange: string,
+  trend: "increasing" | "decreasing" | "stable",
+  alertLevel: "normal" | "warning" | "critical",
+  previousValues: number[]
+): Promise<string> {
+  const prevStr = previousValues.length > 0 ? `Previous values: ${previousValues.join(", ")} ${unit}.` : "";
+  const prompt = `Lab type: ${labType}. Current value: ${currentValue} ${unit}. Reference range: ${refRange}. Trend: ${trend}. Alert: ${alertLevel}. ${prevStr}
+Write a 1-2 sentence plain-language interpretation for a CKD patient.`;
+  try {
+    const content = await callAI(prompt, LAB_INTERPRETATION_SYSTEM, "gpt-4o-mini", 1);
+    return content || `Your ${labType} is ${currentValue} ${unit}.`;
+  } catch {
+    return `Your ${labType} is ${currentValue} ${unit}. ${alertLevel !== "normal" ? "Please discuss this with your care team." : ""}`.trim();
+  }
+}
 
 export async function callAI(
   prompt: string,

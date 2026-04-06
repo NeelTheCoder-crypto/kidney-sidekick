@@ -1,19 +1,30 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
+import multer from "multer";
 import { db } from "@workspace/db";
 import { labReportsTable, nutrientThresholdsTable } from "@workspace/db";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
+import { extractLabsFromImage, interpretLabTrend } from "../lib/ai";
 
 const router: IRouter = Router();
 
-const LabEntrySchema = z.object({
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const allowed = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
+    if (allowed.includes(file.mimetype)) cb(null, true);
+    else cb(new Error("Only JPEG, PNG, WebP, and HEIC images are allowed"));
+  },
+});
+
+const ManualLabEntrySchema = z.object({
   lab_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   lab_type: z.string().min(1).max(50),
-  value: z.number(),
+  value: z.union([z.number(), z.string().transform(Number)]),
   unit: z.string().max(20).optional(),
   reference_range: z.string().max(50).optional(),
-  ocr_text: z.string().optional(),
 });
 
 const LabReferenceRanges: Record<string, { min: number; max: number; unit: string }> = {
@@ -26,6 +37,12 @@ const LabReferenceRanges: Record<string, { min: number; max: number; unit: strin
   bun: { min: 7, max: 20, unit: "mg/dL" },
   calcium: { min: 8.5, max: 10.2, unit: "mg/dL" },
   gfr: { min: 60, max: 120, unit: "mL/min/1.73m²" },
+};
+
+const LAB_NUTRIENT_MAP: Record<string, string> = {
+  potassium: "potassium_mg_max",
+  sodium: "sodium_mg_max",
+  phosphorus: "phosphorus_mg_max",
 };
 
 function computeAlertLevel(lab_type: string, value: number): "normal" | "warning" | "critical" {
@@ -47,79 +64,185 @@ function computeTrend(values: number[]): "increasing" | "decreasing" | "stable" 
   return last > prev ? "increasing" : "decreasing";
 }
 
-router.post("/labs/upload", requireAuth, async (req, res) => {
-  const parse = LabEntrySchema.safeParse(req.body);
-  if (!parse.success) {
-    res.status(400).json({ error: "Invalid request", details: parse.error.issues });
-    return;
-  }
-
-  const user_id = req.user!.user_id;
-  const data = parse.data;
-  const ref = LabReferenceRanges[data.lab_type.toLowerCase()];
+async function storeLabEntry(
+  user_id: string,
+  lab_type: string,
+  value: number,
+  unit: string | undefined,
+  reference_range: string | undefined,
+  lab_date: string,
+  ocr_text?: string,
+  ocr_status?: string
+) {
+  const key = lab_type.toLowerCase();
+  const ref = LabReferenceRanges[key];
 
   const previousLabs = await db
     .select({ value: labReportsTable.value })
     .from(labReportsTable)
-    .where(eq(labReportsTable.user_id, user_id))
-    .orderBy(desc(labReportsTable.lab_date));
+    .where(and(eq(labReportsTable.user_id, user_id), eq(labReportsTable.lab_type, key)))
+    .orderBy(desc(labReportsTable.lab_date))
+    .limit(10);
 
   const previousValues = previousLabs.map((l) => l.value);
-  const allValues = [...previousValues, data.value];
+  const allValues = [...previousValues, value];
   const trend = computeTrend(allValues);
-  const alert_level = computeAlertLevel(data.lab_type, data.value);
+  const alert_level = computeAlertLevel(key, value);
+  const resolvedUnit = unit || ref?.unit;
+  const resolvedRange = reference_range || (ref ? `${ref.min}–${ref.max} ${ref.unit}` : undefined);
 
   const [report] = await db
     .insert(labReportsTable)
     .values({
       user_id,
-      lab_date: data.lab_date,
-      lab_type: data.lab_type,
-      value: data.value,
-      unit: data.unit ?? ref?.unit,
-      reference_range: data.reference_range ?? (ref ? `${ref.min}–${ref.max} ${ref.unit}` : undefined),
-      trend_analysis: {
-        previous_values: previousValues.slice(0, 5),
-        trend,
-        alert_level,
-      },
-      ocr_text: data.ocr_text,
+      lab_date,
+      lab_type: key,
+      value,
+      unit: resolvedUnit,
+      reference_range: resolvedRange,
+      trend_analysis: { previous_values: previousValues.slice(0, 5), trend, alert_level },
+      ocr_text,
     })
     .returning();
 
-  if (alert_level !== "normal") {
-    const [thresholds] = await db
-      .select()
-      .from(nutrientThresholdsTable)
-      .where(eq(nutrientThresholdsTable.user_id, user_id))
-      .limit(1);
+  return { report, trend, alert_level, previous_values: previousValues };
+}
 
-    if (thresholds && data.lab_type.toLowerCase() === "potassium") {
-      const newLimit = alert_level === "critical"
-        ? Math.min(thresholds.potassium_mg_max ?? 3000, 2000)
-        : Math.min(thresholds.potassium_mg_max ?? 3000, 2500);
-      await db
-        .update(nutrientThresholdsTable)
-        .set({ potassium_mg_max: newLimit, updated_at: new Date() })
-        .where(eq(nutrientThresholdsTable.threshold_id, thresholds.threshold_id));
+async function suggestThresholdAdjustment(
+  user_id: string,
+  lab_type: string,
+  alert_level: "normal" | "warning" | "critical"
+) {
+  if (alert_level === "normal") return null;
+  const nutrientKey = LAB_NUTRIENT_MAP[lab_type.toLowerCase()];
+  if (!nutrientKey) return null;
+
+  const [thresholds] = await db
+    .select()
+    .from(nutrientThresholdsTable)
+    .where(eq(nutrientThresholdsTable.user_id, user_id))
+    .limit(1);
+
+  const currentVal = thresholds?.[nutrientKey as keyof typeof thresholds] as number | null | undefined;
+
+  const refRange = LabReferenceRanges[lab_type.toLowerCase()];
+  if (!refRange) return null;
+
+  const multiplier = alert_level === "critical" ? 0.67 : 0.83;
+  const suggestedMgMax = Math.round((refRange.max * 1000) * multiplier / 100) * 100;
+
+  return {
+    nutrient: nutrientKey,
+    current_max: currentVal ?? null,
+    suggested_max: suggestedMgMax,
+    reason: alert_level === "critical"
+      ? `Your ${lab_type} is critically elevated. Reducing your daily ${lab_type.replace(/_/g, " ")} target may help.`
+      : `Your ${lab_type} is slightly high. A modest reduction in your daily limit may be beneficial.`,
+  };
+}
+
+router.post("/labs/upload", requireAuth, upload.single("image"), async (req, res) => {
+  const user_id = req.user!.user_id;
+
+  if (req.file) {
+    const base64Image = req.file.buffer.toString("base64");
+    const mimeType = req.file.mimetype;
+
+    const ocr = await extractLabsFromImage(base64Image, mimeType);
+
+    if (ocr.ocr_status === "failed" || ocr.lab_entries.length === 0) {
+      res.status(422).json({
+        ocr_status: "failed",
+        message: "Could not extract lab values from this image. Please use manual entry.",
+        lab_entries: [],
+      });
+      return;
     }
+
+    const today = new Date().toISOString().slice(0, 10);
+    const lab_date = ocr.lab_date && /^\d{4}-\d{2}-\d{2}$/.test(ocr.lab_date) ? ocr.lab_date : today;
+
+    const storedEntries = [];
+    const analyses = [];
+    const threshold_suggestions = [];
+
+    for (const entry of ocr.lab_entries) {
+      if (!entry.lab_type || entry.value == null || isNaN(entry.value)) continue;
+
+      const { report, trend, alert_level, previous_values } = await storeLabEntry(
+        user_id,
+        entry.lab_type,
+        entry.value,
+        entry.unit,
+        entry.reference_range,
+        lab_date,
+        ocr.raw_text,
+        ocr.ocr_status
+      );
+
+      storedEntries.push(report);
+
+      const ref = LabReferenceRanges[entry.lab_type.toLowerCase()];
+      const refStr = entry.reference_range || (ref ? `${ref.min}–${ref.max} ${ref.unit}` : "");
+      analyses.push({
+        lab_type: entry.lab_type,
+        value: entry.value,
+        unit: entry.unit || ref?.unit,
+        trend,
+        alert_level,
+        confidence: entry.confidence,
+      });
+
+      const suggestion = await suggestThresholdAdjustment(user_id, entry.lab_type, alert_level);
+      if (suggestion) threshold_suggestions.push(suggestion);
+    }
+
+    res.status(201).json({
+      ocr_status: ocr.ocr_status,
+      lab_date,
+      reports: storedEntries,
+      analyses,
+      threshold_suggestions,
+      message: ocr.ocr_status === "low_confidence"
+        ? "Lab values extracted but confidence is low. Please verify the values below."
+        : "Lab values extracted and stored successfully.",
+    });
+    return;
   }
 
+  const parse = ManualLabEntrySchema.safeParse(req.body);
+  if (!parse.success) {
+    res.status(400).json({ error: "Invalid request", details: parse.error.issues });
+    return;
+  }
+
+  const data = parse.data;
+  const { report, trend, alert_level, previous_values } = await storeLabEntry(
+    user_id,
+    data.lab_type,
+    Number(data.value),
+    data.unit,
+    data.reference_range,
+    data.lab_date,
+    undefined,
+    "manual"
+  );
+
+  const suggestion = await suggestThresholdAdjustment(user_id, data.lab_type, alert_level);
+
   res.status(201).json({
+    ocr_status: "manual",
     message: "Lab result recorded",
     report,
     analysis: {
       lab_type: data.lab_type,
-      current_value: data.value,
-      unit: data.unit ?? ref?.unit,
+      current_value: Number(data.value),
+      unit: data.unit,
       trend,
       alert_level,
-      recommendation: alert_level === "critical"
-        ? `Your ${data.lab_type} is outside safe range. Please consult your nephrologist immediately.`
-        : alert_level === "warning"
-        ? `Your ${data.lab_type} is slightly outside normal range. Monitor closely and follow your renal diet.`
-        : `Your ${data.lab_type} is within normal range. Keep maintaining your current diet.`,
+      previous_values,
     },
+    threshold_suggestion: suggestion,
   });
 });
 
@@ -132,9 +255,8 @@ router.get("/labs/trends", requireAuth, async (req, res) => {
     labs = await db
       .select()
       .from(labReportsTable)
-      .where(eq(labReportsTable.user_id, user_id))
+      .where(and(eq(labReportsTable.user_id, user_id), eq(labReportsTable.lab_type, lab_type.toLowerCase())))
       .orderBy(desc(labReportsTable.lab_date));
-    labs = labs.filter((l) => l.lab_type.toLowerCase() === lab_type.toLowerCase());
   } else {
     labs = await db
       .select()
@@ -150,9 +272,11 @@ router.get("/labs/trends", requireAuth, async (req, res) => {
   }
 
   const trends = Object.entries(groupedByType).map(([type, entries]) => {
-    const values = entries.map((e) => e.value);
+    const chronological = [...entries].reverse();
+    const values = chronological.map((e) => e.value);
     const trend = computeTrend(values);
     const latest = entries[0];
+    const ref = LabReferenceRanges[type.toLowerCase()];
     return {
       lab_type: type,
       current_value: latest.value,
@@ -160,11 +284,75 @@ router.get("/labs/trends", requireAuth, async (req, res) => {
       reference_range: latest.reference_range,
       trend,
       alert_level: computeAlertLevel(type, latest.value),
-      data_points: entries.map((e) => ({ date: e.lab_date, value: e.value })),
+      data_points: chronological.map((e) => ({ date: e.lab_date, value: e.value, lab_report_id: e.lab_report_id })),
+      ref_min: ref?.min,
+      ref_max: ref?.max,
     };
   });
 
   res.json({ trends, count: trends.length });
+});
+
+router.get("/labs/interpretation", requireAuth, async (req, res) => {
+  const user_id = req.user!.user_id;
+  const { lab_type } = req.query;
+
+  if (!lab_type || typeof lab_type !== "string") {
+    res.status(400).json({ error: "lab_type query param required" });
+    return;
+  }
+
+  const entries = await db
+    .select()
+    .from(labReportsTable)
+    .where(and(eq(labReportsTable.user_id, user_id), eq(labReportsTable.lab_type, lab_type.toLowerCase())))
+    .orderBy(desc(labReportsTable.lab_date))
+    .limit(5);
+
+  if (entries.length === 0) {
+    res.json({ interpretation: `No ${lab_type} results found yet.` });
+    return;
+  }
+
+  const latest = entries[0];
+  const chronological = [...entries].reverse();
+  const values = chronological.map((e) => e.value);
+  const trend = computeTrend(values);
+  const alert_level = computeAlertLevel(lab_type, latest.value);
+  const ref = LabReferenceRanges[lab_type.toLowerCase()];
+  const refStr = latest.reference_range || (ref ? `${ref.min}–${ref.max} ${ref.unit}` : "");
+  const previousValues = values.slice(0, -1);
+
+  const interpretation = await interpretLabTrend(
+    lab_type,
+    latest.value,
+    latest.unit || ref?.unit || "",
+    refStr,
+    trend,
+    alert_level,
+    previousValues
+  );
+
+  res.json({ interpretation, trend, alert_level });
+});
+
+router.delete("/labs/:lab_report_id", requireAuth, async (req, res) => {
+  const user_id = req.user!.user_id;
+  const lab_report_id = String(req.params.lab_report_id);
+
+  const [existing] = await db
+    .select()
+    .from(labReportsTable)
+    .where(eq(labReportsTable.lab_report_id, lab_report_id))
+    .limit(1);
+
+  if (!existing || existing.user_id !== user_id) {
+    res.status(404).json({ error: "Lab report not found" });
+    return;
+  }
+
+  await db.delete(labReportsTable).where(eq(labReportsTable.lab_report_id, lab_report_id));
+  res.json({ message: "Lab report deleted" });
 });
 
 export default router;
