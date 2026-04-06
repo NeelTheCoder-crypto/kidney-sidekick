@@ -1,8 +1,8 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { db } from "@workspace/db";
-import { shoppingListsTable, mealsTable, mealPreferenceLogsTable } from "@workspace/db";
-import { eq, and, desc, between } from "drizzle-orm";
+import { shoppingListsTable, mealsTable } from "@workspace/db";
+import { eq, and, between } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -92,32 +92,18 @@ router.get("/shopping/list", requireAuth, async (req, res) => {
       between(mealsTable.plan_date, weekStart, weekEnd)
     ));
 
-  let sourceMeals = weekMeals;
-
-  if (sourceMeals.length === 0) {
-    const likedRows = await db
-      .select({ meal: mealsTable })
-      .from(mealPreferenceLogsTable)
-      .innerJoin(mealsTable, eq(mealPreferenceLogsTable.meal_id, mealsTable.meal_id))
-      .where(and(
-        eq(mealPreferenceLogsTable.user_id, user_id),
-        eq(mealPreferenceLogsTable.liked, true)
-      ))
-      .orderBy(desc(mealPreferenceLogsTable.timestamp))
-      .limit(28);
-    sourceMeals = likedRows.map((r) => r.meal);
-  }
-
-  if (sourceMeals.length === 0) {
+  if (weekMeals.length === 0) {
     res.json({
       shopping_list: null,
-      message: "No meal plan found for this week. Generate a meal plan first, then refresh the shopping list.",
+      message: "No meal plan found for this week. Generate a meal plan first, then tap 'Refresh from Plan'.",
+      week_start: weekStart,
+      week_end: weekEnd,
     });
     return;
   }
 
   const allIngredients: Array<{ name: string; quantity: number; unit: string }> = [];
-  for (const meal of sourceMeals) {
+  for (const meal of weekMeals) {
     if (meal.ingredients) allIngredients.push(...meal.ingredients);
   }
 
@@ -128,7 +114,7 @@ router.get("/shopping/list", requireAuth, async (req, res) => {
     .values({ user_id, list_date: listDate, items })
     .returning();
 
-  res.status(201).json({ shopping_list: newList, generated: true, source_meal_count: sourceMeals.length, week_start: weekStart, week_end: weekEnd });
+  res.status(201).json({ shopping_list: newList, generated: true, source_meal_count: weekMeals.length, week_start: weekStart, week_end: weekEnd });
 });
 
 router.post("/shopping/list", requireAuth, async (req, res) => {

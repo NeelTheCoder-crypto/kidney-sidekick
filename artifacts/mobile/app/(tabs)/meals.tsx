@@ -68,13 +68,20 @@ const MEAL_TYPE_CONFIG: Record<MealType, { label: string; icon: string; color: s
 const MEAL_TYPES: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
 const SHOPPING_CATEGORIES = ["Produce", "Proteins", "Grains", "Dairy", "Pantry", "Beverages", "Manual", "Other"];
 
+function toLocalDateStr(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 function getWeekDays() {
   const today = new Date();
   const days: { label: string; date: string; isToday: boolean }[] = [];
   for (let i = -1; i <= 5; i++) {
     const d = new Date(today);
     d.setDate(today.getDate() + i);
-    const dateStr = d.toISOString().slice(0, 10);
+    const dateStr = toLocalDateStr(d);
     const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     days.push({ label: dayNames[d.getDay()], date: dateStr, isToday: i === 0 });
   }
@@ -525,14 +532,14 @@ export default function MealsScreen() {
   const queryClient = useQueryClient();
 
   const weekDays = getWeekDays();
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = toLocalDateStr(new Date());
   const weekStartStr = React.useMemo(() => {
     const d = new Date();
-    const dow = d.getUTCDay();
+    const dow = d.getDay();
     const diff = (dow + 6) % 7;
     const monday = new Date(d);
-    monday.setUTCDate(d.getUTCDate() - diff);
-    return monday.toISOString().slice(0, 10);
+    monday.setDate(d.getDate() - diff);
+    return toLocalDateStr(monday);
   }, []);
 
   const [activeTab, setActiveTab] = useState<TabId>("plan");
@@ -635,6 +642,7 @@ export default function MealsScreen() {
           meals: old.meals.map((m) => (m.meal_id === meal_id ? newMeal : m)),
         };
       });
+      queryClient.invalidateQueries({ queryKey: ["meals-favorites"] });
     },
     onSettled: (_, __, meal_id) => {
       setRegeneratingIds((prev) => {
@@ -663,6 +671,7 @@ export default function MealsScreen() {
           };
         });
       }
+      queryClient.invalidateQueries({ queryKey: ["meals-favorites"] });
       setShowSwap(false);
     },
   });
@@ -721,6 +730,7 @@ export default function MealsScreen() {
           };
         });
       }
+      queryClient.invalidateQueries({ queryKey: ["meals-favorites"] });
       setShowSwap(false);
     },
   });
