@@ -38,69 +38,39 @@ const MealPreferenceSchema = z.object({
 router.get("/meals", requireAuth, async (req, res) => {
   const { meal_type, cuisine_type, generate, date } = req.query;
   const user_id = req.user!.user_id;
+  const shouldGenerate = generate === "true";
 
   const planDate = (typeof date === "string" && DATE_RE.test(date))
     ? date
     : new Date().toISOString().slice(0, 10);
 
-  const whereClauses = [
-    eq(mealsTable.user_id, user_id),
-    eq(mealsTable.plan_date, planDate),
-  ];
-  if (meal_type && typeof meal_type === "string") {
-    const meals = await db
-      .select()
-      .from(mealsTable)
-      .where(and(...whereClauses))
-      .orderBy(desc(mealsTable.created_at));
-
-    let filtered = meals.filter((m) => m.meal_type === meal_type);
-    if (cuisine_type && typeof cuisine_type === "string") {
-      filtered = filtered.filter((m) => m.cuisine_type?.toLowerCase() === cuisine_type.toLowerCase());
-    }
-    const explicitGenerate = generate === "true";
-    const shouldGenerate = explicitGenerate || filtered.length === 0;
-
-    if (shouldGenerate) {
-      const result = await generateForDate(user_id, planDate, meal_type as "breakfast" | "lunch" | "dinner" | "snack");
-      if (result.success) {
-        res.json({ meals: result.meals, count: result.meals.length, ai_generated: true, plan_date: planDate });
-      } else if (filtered.length > 0) {
-        res.json({ meals: filtered, count: filtered.length, ai_generated: false, plan_date: planDate });
-      } else {
-        res.status(500).json({ error: result.error ?? "AI meal generation failed. Please try again." });
-      }
-      return;
-    }
-
-    res.json({ meals: filtered, count: filtered.length, ai_generated: false, plan_date: planDate });
-    return;
-  }
-
-  const meals = await db
-    .select()
-    .from(mealsTable)
-    .where(and(...whereClauses))
-    .orderBy(desc(mealsTable.created_at));
-
-  let filtered = meals;
-  if (cuisine_type && typeof cuisine_type === "string") {
-    filtered = filtered.filter((m) => m.cuisine_type?.toLowerCase() === cuisine_type.toLowerCase());
-  }
-
-  const explicitGenerate = generate === "true";
-  const shouldGenerate = explicitGenerate || filtered.length === 0;
-
   if (shouldGenerate) {
-    const result = await generateForDate(user_id, planDate);
+    const mealTypeFilter = (typeof meal_type === "string" && meal_type) || undefined;
+    const result = await generateForDate(
+      user_id,
+      planDate,
+      mealTypeFilter as "breakfast" | "lunch" | "dinner" | "snack" | undefined
+    );
     if (result.success) {
       res.json({ meals: result.meals, count: result.meals.length, ai_generated: true, plan_date: planDate });
-    } else if (filtered.length > 0) {
-      res.json({ meals: filtered, count: filtered.length, ai_generated: false, plan_date: planDate });
     } else {
       res.status(500).json({ error: result.error ?? "AI meal generation failed. Please try again." });
     }
     return;
+  }
+
+  const dbMeals = await db
+    .select()
+    .from(mealsTable)
+    .where(and(eq(mealsTable.user_id, user_id), eq(mealsTable.plan_date, planDate)))
+    .orderBy(desc(mealsTable.created_at));
+
+  let filtered = dbMeals;
+  if (meal_type && typeof meal_type === "string") {
+    filtered = filtered.filter((m) => m.meal_type === meal_type);
+  }
+  if (cuisine_type && typeof cuisine_type === "string") {
+    filtered = filtered.filter((m) => m.cuisine_type?.toLowerCase() === cuisine_type.toLowerCase());
   }
 
   res.json({ meals: filtered, count: filtered.length, ai_generated: false, plan_date: planDate });
@@ -125,8 +95,7 @@ async function generateForDate(
       try {
         const aiMeals = await generateMealsWithAI(context, [mealType]);
         for (const m of aiMeals) {
-          const mealInput = m as unknown as { meal_name: string; [key: string]: unknown };
-          const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, mealInput, context.thresholds);
+          const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, m, context.thresholds);
           const [row] = await db
             .insert(mealsTable)
             .values({
@@ -334,7 +303,7 @@ router.post("/meals/:meal_id/swap", requireAuth, async (req, res) => {
       return;
     }
 
-    const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, aiMeal as unknown as { meal_name: string; [key: string]: unknown }, context.thresholds);
+    const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, aiMeal, context.thresholds);
 
     const [newMeal] = await db
       .insert(mealsTable)
@@ -396,7 +365,7 @@ router.post("/meals/:meal_id/regenerate", requireAuth, async (req, res) => {
       return;
     }
 
-    const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, aiMeal as unknown as { meal_name: string; [key: string]: unknown }, context.thresholds);
+    const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, aiMeal, context.thresholds);
 
     const [newMeal] = await db
       .insert(mealsTable)

@@ -612,6 +612,14 @@ export default function MealsScreen() {
     },
   });
 
+  const generatePlanMutation = useMutation({
+    mutationFn: (date: string) =>
+      apiFetch<{ meals: Meal[]; ai_generated: boolean }>(`/api/meals?date=${date}&generate=true`),
+    onSuccess: (data, date) => {
+      queryClient.setQueryData(["meals", date], { meals: data.meals ?? [], ai_generated: true });
+    },
+  });
+
   const regenerateMutation = useMutation({
     mutationFn: (meal_id: string) =>
       apiFetch<{ meal: Meal }>(`/api/meals/${meal_id}/regenerate`, { method: "POST" }),
@@ -821,10 +829,25 @@ export default function MealsScreen() {
             ) : meals.length === 0 ? (
               <View style={styles.emptyState}>
                 <Feather name="book-open" size={36} color={colors.mutedForeground} />
-                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No meals yet</Text>
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No meals planned</Text>
                 <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
-                  Pull down to generate your first CKD-safe meal plan.
+                  Generate a CKD-safe meal plan for this day.
                 </Text>
+                {generatePlanMutation.isPending ? (
+                  <ActivityIndicator size="small" color={colors.primary} style={{ marginTop: 8 }} />
+                ) : (
+                  <TouchableOpacity
+                    onPress={() => generatePlanMutation.mutate(selectedDate)}
+                    style={[styles.retryBtn, { backgroundColor: colors.primary, marginTop: 8 }]}
+                  >
+                    <Text style={styles.retryBtnText}>Generate Plan</Text>
+                  </TouchableOpacity>
+                )}
+                {generatePlanMutation.isError && (
+                  <Text style={{ color: colors.warning, fontSize: 13, marginTop: 4 }}>
+                    Generation failed. Please try again.
+                  </Text>
+                )}
               </View>
             ) : (
               MEAL_TYPES.map((mealType) => {

@@ -201,9 +201,7 @@ router.post("/shopping/list/refresh", requireAuth, async (req, res) => {
     .limit(1);
 
   const existingItems: ShoppingItem[] = (existing?.items as ShoppingItem[]) ?? [];
-  const manualItems = existingItems.filter(
-    (item) => item.category === "Manual" || (item as { manual?: boolean }).manual
-  );
+  const manualItems = existingItems.filter((item) => item.category === "Manual");
 
   const weekMeals = await db
     .select()
@@ -213,23 +211,8 @@ router.post("/shopping/list/refresh", requireAuth, async (req, res) => {
       between(mealsTable.plan_date, weekStart, weekEnd)
     ));
 
-  let sourceMeals = weekMeals;
-  if (sourceMeals.length === 0) {
-    const likedRows = await db
-      .select({ meal: mealsTable })
-      .from(mealPreferenceLogsTable)
-      .innerJoin(mealsTable, eq(mealPreferenceLogsTable.meal_id, mealsTable.meal_id))
-      .where(and(
-        eq(mealPreferenceLogsTable.user_id, user_id),
-        eq(mealPreferenceLogsTable.liked, true)
-      ))
-      .orderBy(desc(mealPreferenceLogsTable.timestamp))
-      .limit(28);
-    sourceMeals = likedRows.map((r) => r.meal);
-  }
-
   const allIngredients: Array<{ name: string; quantity: number; unit: string }> = [];
-  for (const meal of sourceMeals) {
+  for (const meal of weekMeals) {
     if (meal.ingredients) allIngredients.push(...meal.ingredients);
   }
 
@@ -259,7 +242,7 @@ router.post("/shopping/list/refresh", requireAuth, async (req, res) => {
     shopping_list: result,
     week_start: weekStart,
     week_end: weekEnd,
-    source_meal_count: sourceMeals.length,
+    source_meal_count: weekMeals.length,
   });
 });
 

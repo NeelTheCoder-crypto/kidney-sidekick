@@ -2,6 +2,7 @@ import { db } from "@workspace/db";
 import { auditLogsTable, foodExclusionsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import type { InsertAuditLog } from "@workspace/db";
+import type { MealAIResult } from "./ai";
 
 type SafetyRating = "Green" | "Yellow" | "Red";
 type AuditAction = "displayed" | "adjusted" | "flagged";
@@ -96,16 +97,9 @@ export async function makerCheckerFoodCheck(
 
 export async function makerCheckerMeal(
   userId: string,
-  makerMeal: {
-    meal_name: string;
-    potassium_mg?: number;
-    sodium_mg?: number;
-    protein_g?: number;
-    phosphorus_mg?: number;
-    [key: string]: unknown;
-  },
+  makerMeal: MealAIResult,
   thresholds: Thresholds
-): Promise<{ meal: typeof makerMeal & { checker_warnings: string[]; review_needed?: boolean }; action: AuditAction; warnings: string[] }> {
+): Promise<{ meal: MealAIResult & { checker_warnings: string[]; review_needed?: boolean }; action: AuditAction; warnings: string[] }> {
   const warnings: string[] = [];
   let action: AuditAction = "displayed";
 
