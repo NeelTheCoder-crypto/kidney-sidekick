@@ -1,8 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { Platform } from "react-native";
 import { Audio } from "expo-av";
-import * as FileSystem from "expo-file-system";
-import { apiFetch } from "@/lib/apiClient";
+import { apiFetchMultipart } from "@/lib/apiClient";
 
 type VoiceState = "idle" | "listening" | "processing" | "error";
 
@@ -118,14 +117,17 @@ export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputR
 
       if (!uri) return null;
 
-      const base64 = await FileSystem.readAsStringAsync(uri, {
-        encoding: "base64",
-      });
+      const formData = new FormData();
+      formData.append("audio", {
+        uri,
+        type: "audio/m4a",
+        name: "voice.m4a",
+      } as unknown as Blob);
 
-      const result = await apiFetch<{ transcript: string }>("/api/voice/transcribe", {
-        method: "POST",
-        body: JSON.stringify({ audio_base64: base64, mime_type: "audio/m4a" }),
-      });
+      const result = await apiFetchMultipart<{ transcript: string }>(
+        "/api/voice/transcribe",
+        formData
+      );
 
       return result.transcript ?? null;
     } catch {

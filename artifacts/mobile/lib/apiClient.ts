@@ -10,6 +10,39 @@ export function configureApiClient(opts: {
   _onUnauthorized = opts.onUnauthorized;
 }
 
+export function getApiBaseUrl(): string {
+  return _baseUrl;
+}
+
+export function getApiToken(): string | null {
+  return _tokenGetter?.() ?? null;
+}
+
+export async function apiFetchMultipart<T = unknown>(
+  path: string,
+  body: FormData
+): Promise<T> {
+  const token = _tokenGetter?.() ?? null;
+  const url = path.startsWith("http") ? path : `${_baseUrl}${path}`;
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+  const res = await fetch(url, { method: "POST", headers, body });
+  if (res.status === 401) {
+    _onUnauthorized?.();
+    throw new Error("Unauthorized");
+  }
+  if (!res.ok) {
+    let errBody: { error?: string } = {};
+    try { errBody = await res.json(); } catch {}
+    throw new Error(errBody.error ?? `Request failed (${res.status})`);
+  }
+  const text = await res.text();
+  if (!text) return undefined as unknown as T;
+  return JSON.parse(text) as T;
+}
+
 export async function apiFetch<T = unknown>(
   path: string,
   options: RequestInit = {}
