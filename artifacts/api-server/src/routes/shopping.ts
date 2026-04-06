@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { db } from "@workspace/db";
 import { shoppingListsTable, mealsTable, mealPreferenceLogsTable } from "@workspace/db";
-import { eq, and, desc, gte, between } from "drizzle-orm";
+import { eq, and, desc, between } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -69,12 +69,14 @@ router.get("/shopping/list", requireAuth, async (req, res) => {
   const user_id = req.user!.user_id;
   const { date } = req.query;
 
-  const targetDate = (typeof date === "string" && date) || new Date().toISOString().slice(0, 10);
+  const anchorDate = (typeof date === "string" && date) || new Date().toISOString().slice(0, 10);
+  const { weekStart, weekEnd } = getWeekRange(anchorDate);
+  const listDate = weekStart;
 
   const [existing] = await db
     .select()
     .from(shoppingListsTable)
-    .where(and(eq(shoppingListsTable.user_id, user_id), eq(shoppingListsTable.list_date, targetDate)))
+    .where(and(eq(shoppingListsTable.user_id, user_id), eq(shoppingListsTable.list_date, listDate)))
     .limit(1);
 
   if (existing) {
@@ -82,68 +84,51 @@ router.get("/shopping/list", requireAuth, async (req, res) => {
     return;
   }
 
-  const likedMealRows = await db
-    .select({ meal: mealsTable })
-    .from(mealPreferenceLogsTable)
-    .innerJoin(mealsTable, eq(mealPreferenceLogsTable.meal_id, mealsTable.meal_id))
-    .where(and(eq(mealPreferenceLogsTable.user_id, user_id), eq(mealPreferenceLogsTable.liked, true)))
-    .orderBy(desc(mealPreferenceLogsTable.timestamp))
-    .limit(28);
+  const weekMeals = await db
+    .select()
+    .from(mealsTable)
+    .where(and(
+      eq(mealsTable.user_id, user_id),
+      between(mealsTable.plan_date, weekStart, weekEnd)
+    ));
 
-  let sourceMeals = likedMealRows.map((r) => r.meal);
-  let sourceDescription = "planned meals (liked)";
+  let sourceMeals = weekMeals;
 
   if (sourceMeals.length === 0) {
-    const anyInteractedRows = await db
+    const likedRows = await db
       .select({ meal: mealsTable })
       .from(mealPreferenceLogsTable)
       .innerJoin(mealsTable, eq(mealPreferenceLogsTable.meal_id, mealsTable.meal_id))
-      .where(eq(mealPreferenceLogsTable.user_id, user_id))
+      .where(and(
+        eq(mealPreferenceLogsTable.user_id, user_id),
+        eq(mealPreferenceLogsTable.liked, true)
+      ))
       .orderBy(desc(mealPreferenceLogsTable.timestamp))
-      .limit(14);
-
-    if (anyInteractedRows.length > 0) {
-      sourceMeals = anyInteractedRows.map((r) => r.meal);
-      sourceDescription = "recently viewed meals";
-    } else {
-      const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-      const recentRows = await db
-        .select()
-        .from(mealsTable)
-        .where(gte(mealsTable.created_at, sevenDaysAgo))
-        .orderBy(desc(mealsTable.created_at))
-        .limit(7);
-
-      if (recentRows.length > 0) {
-        sourceMeals = recentRows;
-        sourceDescription = "recently generated meals";
-      }
-    }
+      .limit(28);
+    sourceMeals = likedRows.map((r) => r.meal);
   }
 
   if (sourceMeals.length === 0) {
     res.json({
       shopping_list: null,
-      message:
-        "No planned meals found to generate a shopping list. Browse or like some meals first, or add items manually.",
+      message: "No meal plan found for this week. Generate a meal plan first, then refresh the shopping list.",
     });
     return;
   }
 
   const allIngredients: Array<{ name: string; quantity: number; unit: string }> = [];
   for (const meal of sourceMeals) {
-    const ingredients = meal.ingredients;
-    if (ingredients) allIngredients.push(...ingredients);
+    if (meal.ingredients) allIngredients.push(...meal.ingredients);
   }
 
   const items = buildItemsFromIngredients(allIngredients);
 
   const [newList] = await db
     .insert(shoppingListsTable)
-    .values({ user_id, list_date: targetDate, items })
+    .values({ user_id, list_date: listDate, items })
     .returning();
 
-  res.status(201).json({ shopping_list: newList, generated: true, source_meal_count: sourceMeals.length, source: sourceDescription });
+  res.status(201).json({ shopping_list: newList, generated: true, source_meal_count: sourceMeals.length, week_start: weekStart, week_end: weekEnd });
 });
 
 router.post("/shopping/list", requireAuth, async (req, res) => {
