@@ -6,6 +6,9 @@ import mealsRouter from "./meals";
 import logsRouter from "./logs";
 import labsRouter from "./labs";
 import preferencesRouter from "./preferences";
+import recipeRouter from "./recipe";
+import aiRouter from "./ai";
+import shoppingRouter from "./shopping";
 
 const router: IRouter = Router();
 
@@ -16,5 +19,8 @@ router.use(mealsRouter);
 router.use(logsRouter);
 router.use(labsRouter);
 router.use(preferencesRouter);
+router.use(recipeRouter);
+router.use(aiRouter);
+router.use(shoppingRouter);
 
 export default router;

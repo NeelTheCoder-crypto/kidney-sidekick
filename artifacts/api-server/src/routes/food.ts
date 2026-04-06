@@ -8,6 +8,9 @@ import {
 } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import { verifyToken } from "../middlewares/auth";
+import { checkFoodWithAI } from "../lib/ai";
+import { getUserAIContext } from "../lib/userContext";
+import { makerCheckerFoodCheck } from "../lib/makerChecker";
 
 const router: IRouter = Router();
 
@@ -371,15 +374,74 @@ router.post("/food/check", async (req, res) => {
   const rawEntry = findFood(food_name);
 
   if (!rawEntry) {
-    res.json({
-      food_name,
-      safety_rating: "Yellow",
-      nutrient_breakdown: null,
-      portion_guidance: "Consult your renal dietitian before consuming unfamiliar foods.",
-      explanation: `"${food_name}" is not in our database. Stick to known kidney-friendly options when in doubt.`,
-      personalized: !!userId,
-      warnings: [],
-    });
+    const aiContext = userId
+      ? await getUserAIContext(userId, true).catch(() => null)
+      : null;
+
+    if (!aiContext) {
+      res.json({
+        food_name,
+        safety_rating: "Yellow",
+        nutrient_breakdown: null,
+        portion_guidance: "Consult your renal dietitian before consuming unfamiliar foods.",
+        explanation: `"${food_name}" is not in our database. Stick to known kidney-friendly options when in doubt.`,
+        personalized: false,
+        warnings: [],
+        ai_generated: false,
+      });
+      return;
+    }
+
+    try {
+      const aiResult = await checkFoodWithAI(food_name, quantity_g, aiContext);
+      const scale = quantity_g / 100;
+      const scaledNutrients = {
+        protein_g: Math.round(aiResult.protein_g_per_100g * scale * 10) / 10,
+        potassium_mg: Math.round(aiResult.potassium_mg_per_100g * scale * 10) / 10,
+        sodium_mg: Math.round(aiResult.sodium_mg_per_100g * scale * 10) / 10,
+        phosphorus_mg: Math.round(aiResult.phosphorus_mg_per_100g * scale * 10) / 10,
+      };
+
+      const checked = await makerCheckerFoodCheck(
+        userId!,
+        aiResult.safety_rating,
+        scaledNutrients,
+        thresholds,
+        todayTotals,
+        false
+      );
+
+      res.json({
+        food_name,
+        safety_rating: checked.rating,
+        quantity_g,
+        meal_type: meal_type ?? null,
+        nutrient_breakdown: {
+          calories: Math.round(aiResult.calories_per_100g * scale * 10) / 10,
+          protein_g: scaledNutrients.protein_g,
+          potassium_mg: scaledNutrients.potassium_mg,
+          sodium_mg: scaledNutrients.sodium_mg,
+          phosphorus_mg: scaledNutrients.phosphorus_mg,
+          fluid_ml: Math.round(aiResult.fluid_ml_per_100g * scale * 10) / 10,
+        },
+        portion_guidance: aiResult.portion_guidance,
+        explanation: aiResult.explanation,
+        personalized: true,
+        warnings: checked.warnings,
+        ai_generated: true,
+      });
+    } catch {
+      res.json({
+        food_name,
+        safety_rating: "Yellow",
+        nutrient_breakdown: null,
+        portion_guidance: "Consult your renal dietitian before consuming unfamiliar foods.",
+        explanation: `We couldn't retrieve data for "${food_name}" right now. When in doubt, consult your dietitian.`,
+        personalized: !!userId,
+        warnings: [],
+        ai_generated: false,
+      });
+    }
     return;
   }
 
@@ -387,10 +449,22 @@ router.post("/food/check", async (req, res) => {
   let finalRating: SafetyRating = rawEntry.base_rating;
   let warnings: string[] = [];
 
-  if (userId && thresholds) {
-    const result = computePersonalizedRating(scaledEntry, todayTotals, thresholds);
-    finalRating = result.rating;
-    warnings = result.warnings;
+  if (userId) {
+    const checkerResult = await makerCheckerFoodCheck(
+      userId,
+      rawEntry.base_rating,
+      {
+        protein_g: scaledEntry.protein_g,
+        potassium_mg: scaledEntry.potassium_mg,
+        sodium_mg: scaledEntry.sodium_mg,
+        phosphorus_mg: scaledEntry.phosphorus_mg,
+      },
+      thresholds,
+      todayTotals,
+      false
+    );
+    finalRating = checkerResult.rating;
+    warnings = checkerResult.warnings;
   }
 
   res.json({
@@ -410,6 +484,7 @@ router.post("/food/check", async (req, res) => {
     explanation: rawEntry.explanation,
     personalized: !!userId,
     warnings,
+    ai_generated: false,
   });
 });
 

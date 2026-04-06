@@ -5,9 +5,12 @@ version = "1.0.0"
 id = "3B4_FFSkEVBkAeYMFRJ2e"
 
 [[services]]
-localPort = 3000
+localPort = 4000
 name = "API Server"
 paths = ["/api"]
+
+[services.env]
+PORT = "4000"
 
 [services.development]
 run = "pnpm --filter @workspace/api-server run dev"
@@ -25,7 +28,7 @@ NODE_ENV = "production"
 args = ["node", "--enable-source-maps", "artifacts/api-server/dist/index.mjs"]
 
 [services.production.run.env]
-PORT = "3000"
+PORT = "4000"
 NODE_ENV = "production"
 
 [services.production.health.startup]
