@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { db } from "@workspace/db";
 import { dailyLogsTable, loggedFoodsTable, nutrientThresholdsTable } from "@workspace/db";
-import { eq, and } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -153,6 +153,50 @@ router.post("/logs/daily", requireAuth, async (req, res) => {
     warnings,
     thresholds: thresholds ?? null,
   });
+});
+
+router.delete("/logs/daily/food/:logged_food_id", requireAuth, async (req, res) => {
+  const user_id = req.user!.user_id;
+  const { logged_food_id } = req.params;
+
+  const [food] = await db
+    .select()
+    .from(loggedFoodsTable)
+    .where(eq(loggedFoodsTable.logged_food_id, logged_food_id))
+    .limit(1);
+
+  if (!food) {
+    res.status(404).json({ error: "Logged food not found" });
+    return;
+  }
+
+  const [parentLog] = await db
+    .select()
+    .from(dailyLogsTable)
+    .where(and(eq(dailyLogsTable.log_id, food.log_id), eq(dailyLogsTable.user_id, user_id)))
+    .limit(1);
+
+  if (!parentLog) {
+    res.status(403).json({ error: "Not authorized" });
+    return;
+  }
+
+  await db.delete(loggedFoodsTable).where(eq(loggedFoodsTable.logged_food_id, logged_food_id));
+
+  await db
+    .update(dailyLogsTable)
+    .set({
+      total_calories: sql`GREATEST(0, COALESCE(${dailyLogsTable.total_calories}, 0) - COALESCE(${food.calories}, 0))`,
+      total_protein_g: sql`GREATEST(0, COALESCE(${dailyLogsTable.total_protein_g}, 0) - COALESCE(${food.protein_g}, 0))`,
+      total_potassium_mg: sql`GREATEST(0, COALESCE(${dailyLogsTable.total_potassium_mg}, 0) - COALESCE(${food.potassium_mg}, 0))`,
+      total_sodium_mg: sql`GREATEST(0, COALESCE(${dailyLogsTable.total_sodium_mg}, 0) - COALESCE(${food.sodium_mg}, 0))`,
+      total_phosphorus_mg: sql`GREATEST(0, COALESCE(${dailyLogsTable.total_phosphorus_mg}, 0) - COALESCE(${food.phosphorus_mg}, 0))`,
+      total_fluid_ml: sql`GREATEST(0, COALESCE(${dailyLogsTable.total_fluid_ml}, 0) - COALESCE(${food.fluid_ml}, 0))`,
+      updated_at: new Date(),
+    })
+    .where(eq(dailyLogsTable.log_id, food.log_id));
+
+  res.json({ message: "Food entry removed" });
 });
 
 export default router;

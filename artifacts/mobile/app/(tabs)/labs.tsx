@@ -16,7 +16,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
-import * as ImageManipulator from "expo-image-manipulator";
 import * as Haptics from "expo-haptics";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useColors } from "@/hooks/useColors";
@@ -527,13 +526,19 @@ export default function LabsScreen() {
       let mimeType = "image/jpeg";
 
       if (Platform.OS !== "web") {
-        const manipResult = await ImageManipulator.manipulateAsync(
-          uri,
-          [{ resize: { width: 1600 } }],
-          { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG }
-        );
-        finalUri = manipResult.uri;
-        mimeType = "image/jpeg";
+        try {
+          const ImageManipulator = await import("expo-image-manipulator");
+          const manipResult = await ImageManipulator.manipulateAsync(
+            uri,
+            [{ resize: { width: 1600 } }],
+            { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG }
+          );
+          finalUri = manipResult.uri;
+          mimeType = "image/jpeg";
+        } catch {
+          finalUri = uri;
+          mimeType = "image/jpeg";
+        }
       } else {
         mimeType = originalMime;
       }

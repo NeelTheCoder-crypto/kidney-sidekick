@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef } from "react";
+import React, { useState, useCallback, useRef, useEffect } from "react";
 import {
   View,
   Text,
@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
+import { useLocalSearchParams, router } from "expo-router";
 import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/apiClient";
@@ -105,7 +106,7 @@ interface AddFoodFormProps {
   onClose: () => void;
   onSubmit: (data: AddFoodData) => void;
   isLoading: boolean;
-  prefill?: Partial<{ food_name: string; quantity: string; meal_type: MealType }>;
+  prefill?: Partial<{ food_name: string; quantity: string; meal_type: MealType; checkedNutrients: Partial<AddFoodData> }>;
   colors: ReturnType<typeof useColors>;
 }
 
@@ -126,7 +127,9 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
   const [quantity, setQuantity] = useState(prefill?.quantity ?? "100");
   const [mealType, setMealType] = useState<MealType>(prefill?.meal_type ?? "lunch");
   const [checking, setChecking] = useState(false);
-  const [checkedNutrients, setCheckedNutrients] = useState<Partial<AddFoodData> | null>(null);
+  const [checkedNutrients, setCheckedNutrients] = useState<Partial<AddFoodData> | null>(
+    prefill?.checkedNutrients ?? null
+  );
   const [checkError, setCheckError] = useState<string | null>(null);
 
   async function lookupNutrients() {
@@ -357,16 +360,46 @@ export default function LogScreen() {
   const bottomPad = isWeb ? 34 + 84 : insets.bottom + 84;
   const { token } = useAuth();
   const queryClient = useQueryClient();
+  const params = useLocalSearchParams<{
+    prefill_food?: string;
+    prefill_qty?: string;
+    prefill_cal?: string;
+    prefill_k?: string;
+    prefill_na?: string;
+    prefill_p?: string;
+    prefill_protein?: string;
+    prefill_fluid?: string;
+  }>();
 
   const today = new Date().toISOString().split("T")[0];
   const [showAddForm, setShowAddForm] = useState(false);
   const [formOpenCount, setFormOpenCount] = useState(0);
   const [addPrefill, setAddPrefill] = useState<
-    Partial<{ food_name: string; quantity: string; meal_type: MealType }> | undefined
+    Partial<{ food_name: string; quantity: string; meal_type: MealType; checkedNutrients: Partial<AddFoodData> }> | undefined
   >();
   const [dismissedWarnings, setDismissedWarnings] = useState<Set<string>>(new Set());
 
   const fabScale = useRef(new RNAnimated.Value(1)).current;
+  const handledParamRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    const key = params.prefill_food;
+    if (key && key !== handledParamRef.current) {
+      handledParamRef.current = key;
+      const nutrients: Partial<AddFoodData> = {};
+      if (params.prefill_cal) nutrients.calories = parseFloat(params.prefill_cal);
+      if (params.prefill_k) nutrients.potassium_mg = parseFloat(params.prefill_k);
+      if (params.prefill_na) nutrients.sodium_mg = parseFloat(params.prefill_na);
+      if (params.prefill_p) nutrients.phosphorus_mg = parseFloat(params.prefill_p);
+      if (params.prefill_protein) nutrients.protein_g = parseFloat(params.prefill_protein);
+      if (params.prefill_fluid) nutrients.fluid_ml = parseFloat(params.prefill_fluid);
+      openAddForm({
+        food_name: params.prefill_food,
+        quantity: params.prefill_qty ?? "100",
+        checkedNutrients: Object.keys(nutrients).length > 0 ? nutrients : undefined,
+      });
+    }
+  }, [params.prefill_food]);
 
   const logsQuery = useQuery<QueryData>({
     queryKey: ["daily-log", today],
@@ -503,6 +536,62 @@ export default function LogScreen() {
       queryClient.invalidateQueries({ queryKey: ["daily-log"] });
     },
   });
+
+  const deleteFoodMutation = useMutation({
+    mutationFn: (logged_food_id: string) =>
+      apiFetch(`/api/logs/daily/food/${logged_food_id}`, { method: "DELETE" }),
+    onMutate: async (logged_food_id) => {
+      await queryClient.cancelQueries({ queryKey: ["daily-log", today] });
+      const previous = queryClient.getQueryData<QueryData>(["daily-log", today]);
+      queryClient.setQueryData<QueryData>(["daily-log", today], (old) => {
+        if (!old) return old;
+        const removed = old.logs[0]?.foods.find((f) => f.logged_food_id === logged_food_id);
+        return {
+          ...old,
+          logs: old.logs.map((log, i) =>
+            i === 0
+              ? {
+                  ...log,
+                  total_calories: Math.max(0, (log.total_calories ?? 0) - (removed?.calories ?? 0)),
+                  total_protein_g: Math.max(0, (log.total_protein_g ?? 0) - (removed?.protein_g ?? 0)),
+                  total_potassium_mg: Math.max(0, (log.total_potassium_mg ?? 0) - (removed?.potassium_mg ?? 0)),
+                  total_sodium_mg: Math.max(0, (log.total_sodium_mg ?? 0) - (removed?.sodium_mg ?? 0)),
+                  total_phosphorus_mg: Math.max(0, (log.total_phosphorus_mg ?? 0) - (removed?.phosphorus_mg ?? 0)),
+                  total_fluid_ml: Math.max(0, (log.total_fluid_ml ?? 0) - (removed?.fluid_ml ?? 0)),
+                  foods: log.foods.filter((f) => f.logged_food_id !== logged_food_id),
+                }
+              : log
+          ),
+        };
+      });
+      return { previous };
+    },
+    onError: (_err, _id, context) => {
+      if (context?.previous) queryClient.setQueryData(["daily-log", today], context.previous);
+      Alert.alert("Error", "Could not remove food entry.");
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["daily-log", today] });
+    },
+  });
+
+  function confirmDelete(food: LoggedFood) {
+    Alert.alert(
+      "Remove Food",
+      `Remove "${food.food_name}" from today's log?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Remove",
+          style: "destructive",
+          onPress: () => {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+            deleteFoodMutation.mutate(food.logged_food_id);
+          },
+        },
+      ]
+    );
+  }
 
   const voiceLog = useVoiceInput((text) => {
     const parsed = parseVoicePhrase(text);
@@ -747,6 +836,13 @@ export default function LogScreen() {
                             Na:{food.sodium_mg}mg
                           </Text>
                         )}
+                        <TouchableOpacity
+                          onPress={() => confirmDelete(food)}
+                          style={styles.deleteFoodBtn}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Feather name="trash-2" size={14} color="#ef4444" />
+                        </TouchableOpacity>
                       </View>
                     </View>
                   ))}
@@ -877,6 +973,7 @@ const styles = StyleSheet.create({
   foodMeta: { flexDirection: "row", gap: 6, alignItems: "center" },
   foodQty: { fontSize: 12, fontFamily: "Rubik_400Regular" },
   foodNutrient: { fontSize: 11, fontFamily: "Rubik_500Medium" },
+  deleteFoodBtn: { padding: 4, borderRadius: 6 },
   emptyState: { alignItems: "center", paddingVertical: 32, gap: 8 },
   emptyText: { fontSize: 16, fontFamily: "Rubik_500Medium" },
   emptySubtext: { fontSize: 13, fontFamily: "Rubik_400Regular" },

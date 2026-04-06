@@ -253,7 +253,24 @@ export default function FoodCheckerScreen() {
             }}
             onLogFood={() => {
               setShowResult(false);
-              router.push("/(tabs)/log");
+              if (result) {
+                const nb = result.nutrient_breakdown;
+                router.push({
+                  pathname: "/(tabs)/log",
+                  params: {
+                    prefill_food: result.food_name,
+                    prefill_qty: String(result.quantity_g ?? 100),
+                    prefill_cal: nb?.calories != null ? String(nb.calories) : "",
+                    prefill_k: nb?.potassium_mg != null ? String(nb.potassium_mg) : "",
+                    prefill_na: nb?.sodium_mg != null ? String(nb.sodium_mg) : "",
+                    prefill_p: nb?.phosphorus_mg != null ? String(nb.phosphorus_mg) : "",
+                    prefill_protein: nb?.protein_g != null ? String(nb.protein_g) : "",
+                    prefill_fluid: nb?.fluid_ml != null ? String(nb.fluid_ml) : "",
+                  },
+                });
+              } else {
+                router.push("/(tabs)/log");
+              }
             }}
           />
         )}
