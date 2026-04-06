@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import { answerRecipeQuestion } from "../lib/ai";
 import { getUserAIContext } from "../lib/userContext";
-import { auditAIOutput } from "../lib/makerChecker";
+import { makerCheckerRecipeQA } from "../lib/makerChecker";
 
 const router: IRouter = Router();
 
@@ -43,29 +43,27 @@ router.post("/recipe/qa", requireAuth, async (req, res) => {
       ? { meal_name: meal.meal_name, ingredients: meal.ingredients, recipe_steps: meal.recipe_steps }
       : undefined;
 
-    const answerText = await answerRecipeQuestion(question_text, context, mealContext);
+    const rawAnswer = await answerRecipeQuestion(question_text, context, mealContext);
 
-    auditAIOutput(
-      user_id,
-      "recipe_qa",
-      { question: question_text, meal_id: meal_id ?? null },
-      { answer_length: answerText.length, meal_name: meal?.meal_name ?? null }
-    ).catch(() => {});
+    const checked = await makerCheckerRecipeQA(user_id, rawAnswer, question_text);
 
     await db.insert(recipeQaLogsTable).values({
       user_id,
       meal_id: meal_id ?? null,
       question_text,
-      answer_text: answerText,
+      answer_text: checked.final_answer,
     });
 
     res.json({
       question: question_text,
-      answer: answerText,
+      answer: checked.final_answer,
       meal_id: meal_id ?? null,
       meal_name: meal?.meal_name ?? null,
+      review_needed: checked.review_needed,
+      checker_warnings: checked.warnings,
     });
-  } catch {
+  } catch (err) {
+    console.error("[recipe/qa] error:", err);
     res.status(500).json({ error: "Could not process your question. Please try again." });
   }
 });

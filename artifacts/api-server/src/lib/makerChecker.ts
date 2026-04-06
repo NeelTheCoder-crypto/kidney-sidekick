@@ -1,5 +1,6 @@
 import { db } from "@workspace/db";
-import { auditLogsTable } from "@workspace/db";
+import { auditLogsTable, foodExclusionsTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
 import type { InsertAuditLog } from "@workspace/db";
 
 type SafetyRating = "Green" | "Yellow" | "Red";
@@ -37,6 +38,14 @@ function writeAuditLog(row: InsertAuditLog): void {
   db.insert(auditLogsTable).values(row).catch(() => {});
 }
 
+async function getUserExclusions(userId: string): Promise<string[]> {
+  const rows = await db
+    .select({ food_item: foodExclusionsTable.food_item })
+    .from(foodExclusionsTable)
+    .where(eq(foodExclusionsTable.user_id, userId));
+  return rows.map((r) => r.food_item.toLowerCase());
+}
+
 export async function makerCheckerFoodCheck(
   userId: string,
   makerRating: SafetyRating,
@@ -58,14 +67,10 @@ export async function makerCheckerFoodCheck(
     const projected = (todayAmount ?? 0) + itemAmount;
     const pct = projected / max;
     if (pct > 1.0) {
-      warnings.push(
-        `Adding this food will exceed your daily ${nutrientLabel} limit (${Math.round(pct * 100)}% of limit)`
-      );
+      warnings.push(`Adding this food will exceed your daily ${nutrientLabel} limit (${Math.round(pct * 100)}% of limit)`);
       finalRating = "Red";
     } else if (pct > 0.8) {
-      warnings.push(
-        `This will bring your daily ${nutrientLabel} to ${Math.round(pct * 100)}% of your limit`
-      );
+      warnings.push(`This will bring your daily ${nutrientLabel} to ${Math.round(pct * 100)}% of your limit`);
       if (finalRating === "Green") finalRating = "Yellow";
     }
   };
@@ -139,16 +144,79 @@ export async function makerCheckerMeal(
   return { meal: checkedMeal, action, warnings };
 }
 
-export async function auditAIOutput(
+export interface RecipeQACheckerResult {
+  final_answer: string;
+  action: AuditAction;
+  warnings: string[];
+  review_needed: boolean;
+}
+
+export async function makerCheckerRecipeQA(
   userId: string,
-  outputType: string,
-  makerOutput: Record<string, unknown>,
-  checkerOutput: Record<string, unknown>
-): Promise<void> {
+  rawAnswer: string,
+  question: string
+): Promise<RecipeQACheckerResult> {
+  const exclusions = await getUserExclusions(userId);
+  const warnings: string[] = [];
+  let action: AuditAction = "displayed";
+
+  for (const exclusion of exclusions) {
+    if (rawAnswer.toLowerCase().includes(exclusion)) {
+      warnings.push(`This answer mentions "${exclusion}", which is on your exclusion list. Please consult your dietitian before consuming it.`);
+      action = "flagged";
+    }
+  }
+
+  const reviewNeeded = action === "flagged";
+  const finalAnswer = reviewNeeded
+    ? `${rawAnswer}\n\n⚠️ Dietary Review Note: ${warnings.join(" ")}`
+    : rawAnswer;
+
   writeAuditLog({
     user_id: userId,
-    maker_output: { type: outputType, ...makerOutput },
-    checker_output: { type: outputType, reviewed: true, ...checkerOutput },
-    action_taken: "displayed",
+    maker_output: { type: "recipe_qa", question, raw_answer: rawAnswer },
+    checker_output: { type: "recipe_qa", final_answer: finalAnswer, warnings, action },
+    action_taken: action,
   });
+
+  return { final_answer: finalAnswer, action, warnings, review_needed: reviewNeeded };
+}
+
+export interface InsightsCheckerResult {
+  observations: string[];
+  action: AuditAction;
+  warnings: string[];
+}
+
+export async function makerCheckerInsights(
+  userId: string,
+  rawObservations: string[]
+): Promise<InsightsCheckerResult> {
+  const exclusions = await getUserExclusions(userId);
+  const warnings: string[] = [];
+  let action: AuditAction = "displayed";
+
+  const checkedObservations = rawObservations.map((obs) => {
+    const flagged = exclusions.filter((excl) => obs.toLowerCase().includes(excl));
+    if (flagged.length > 0) {
+      warnings.push(`An insight mentions "${flagged[0]}" which is on your exclusion list.`);
+      action = action === "displayed" ? "adjusted" : action;
+      return `${obs} (Note: this references a restricted food — consult your dietitian.)`;
+    }
+    return obs;
+  });
+
+  if (rawObservations.length === 0) {
+    action = "flagged";
+    warnings.push("No observations were generated.");
+  }
+
+  writeAuditLog({
+    user_id: userId,
+    maker_output: { type: "insights", observations: rawObservations },
+    checker_output: { type: "insights", observations: checkedObservations, warnings, action },
+    action_taken: action,
+  });
+
+  return { observations: checkedObservations, action, warnings };
 }

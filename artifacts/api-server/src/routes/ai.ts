@@ -5,13 +5,24 @@ import { eq, and, desc } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import { generateInsights } from "../lib/ai";
 import { getUserAIContext, getRecentDailyLogs } from "../lib/userContext";
-import { auditAIOutput } from "../lib/makerChecker";
+import { makerCheckerInsights } from "../lib/makerChecker";
 
 const router: IRouter = Router();
 
-function hashLogs(logs: Array<{ log_date: string; total_potassium_mg?: number | null; total_sodium_mg?: number | null; total_protein_g?: number | null; total_phosphorus_mg?: number | null }>): string {
+function hashLogs(
+  logs: Array<{
+    log_date: string;
+    total_potassium_mg?: number | null;
+    total_sodium_mg?: number | null;
+    total_protein_g?: number | null;
+    total_phosphorus_mg?: number | null;
+  }>
+): string {
   const key = logs
-    .map((l) => `${l.log_date}:${l.total_potassium_mg ?? 0}:${l.total_sodium_mg ?? 0}:${l.total_protein_g ?? 0}:${l.total_phosphorus_mg ?? 0}`)
+    .map(
+      (l) =>
+        `${l.log_date}:${l.total_potassium_mg ?? 0}:${l.total_sodium_mg ?? 0}:${l.total_protein_g ?? 0}:${l.total_phosphorus_mg ?? 0}`
+    )
     .join("|");
   let h = 0;
   for (let i = 0; i < key.length; i++) {
@@ -39,12 +50,7 @@ router.get("/ai/insights", requireAuth, async (req, res) => {
   const [cached] = await db
     .select()
     .from(aiInsightsTable)
-    .where(
-      and(
-        eq(aiInsightsTable.user_id, user_id),
-        eq(aiInsightsTable.insight_type, "meal_plan")
-      )
-    )
+    .where(and(eq(aiInsightsTable.user_id, user_id), eq(aiInsightsTable.insight_type, "meal_plan")))
     .orderBy(desc(aiInsightsTable.created_at))
     .limit(1);
 
@@ -59,26 +65,21 @@ router.get("/ai/insights", requireAuth, async (req, res) => {
   }
 
   try {
-    const observations = await generateInsights(context, logs);
-
-    auditAIOutput(
-      user_id,
-      "insights",
-      { log_count: logs.length, data_hash: dataHash },
-      { observation_count: observations.length }
-    ).catch(() => {});
+    const rawObservations = await generateInsights(context, logs);
+    const checked = await makerCheckerInsights(user_id, rawObservations);
 
     const [insight] = await db
       .insert(aiInsightsTable)
       .values({
         user_id,
         insight_type: "meal_plan",
-        content: { observations, data_hash: dataHash },
+        content: { observations: checked.observations, data_hash: dataHash },
       })
       .returning();
 
     res.json({
-      observations,
+      observations: checked.observations,
+      checker_warnings: checked.warnings,
       cached: false,
       generated_at: insight.created_at,
     });

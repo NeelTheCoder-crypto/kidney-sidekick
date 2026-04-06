@@ -1,30 +1,56 @@
 import { openai } from "@workspace/integrations-openai-ai-server";
 
-const AI_TIMEOUT_MS = 30_000;
+const AI_TIMEOUT_MS = 120_000;
 
-async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+export async function callAI(
+  prompt: string,
+  systemPrompt: string,
+  model = "gpt-5-mini",
+  maxRetries = 2
+): Promise<string> {
   let lastErr: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
     try {
-      const result = await fn();
+      const raw = await openai.chat.completions.create(
+        {
+          model,
+          max_completion_tokens: 8192,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: prompt },
+          ],
+        },
+        { signal: controller.signal }
+      );
       clearTimeout(timer);
-      return result;
+      return raw.choices[0]?.message?.content || "";
     } catch (err: unknown) {
       clearTimeout(timer);
       lastErr = err;
-      const isRetryable =
+      const isRateLimit =
         err instanceof Error &&
-        (err.message.includes("rate") ||
-          err.message.includes("timeout") ||
-          err.message.includes("ECONNRESET") ||
-          err.name === "AbortError");
-      if (!isRetryable || attempt === maxRetries) break;
-      await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+        (err.message.toLowerCase().includes("rate limit") ||
+          err.message.includes("429"));
+      const isNetwork =
+        err instanceof Error &&
+        (err.message.includes("ECONNRESET") ||
+          err.message.includes("ETIMEDOUT") ||
+          err.message.toLowerCase().includes("network"));
+      if ((!isRateLimit && !isNetwork) || attempt === maxRetries) break;
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
     }
   }
   throw lastErr;
+}
+
+function extractJSON(text: string): string {
+  const match = text.match(/\{[\s\S]*\}/);
+  if (match) return match[0];
+  const arrMatch = text.match(/\[[\s\S]*\]/);
+  if (arrMatch) return arrMatch[0];
+  return text.trim();
 }
 
 const FOOD_CHECK_SYSTEM = `You are a clinical nutrition assistant specialized in Chronic Kidney Disease (CKD) dietary guidelines.
@@ -112,14 +138,6 @@ export interface UserAIContext {
   liked_meal_names?: string[];
 }
 
-function extractJSON(text: string): string {
-  const match = text.match(/\{[\s\S]*\}/);
-  if (match) return match[0];
-  const arrMatch = text.match(/\[[\s\S]*\]/);
-  if (arrMatch) return arrMatch[0];
-  return text.trim();
-}
-
 export async function checkFoodWithAI(
   foodName: string,
   quantityG: number,
@@ -130,7 +148,6 @@ export async function checkFoodWithAI(
     .filter(([, v]) => v != null)
     .map(([k, v]) => `${k}: ${v}`)
     .join(", ");
-
   const todayStr = context.today_totals
     ? Object.entries(context.today_totals)
         .filter(([, v]) => v != null && (v as number) > 0)
@@ -161,18 +178,8 @@ Return JSON with this exact structure:
   "portion_guidance": "<specific serving size recommendation for CKD>"
 }`;
 
-  return withRetry(async () => {
-    const raw = await openai.chat.completions.create({
-      model: "gpt-5-mini",
-      max_completion_tokens: 8192,
-      messages: [
-        { role: "system", content: FOOD_CHECK_SYSTEM },
-        { role: "user", content: prompt },
-      ],
-    });
-    const content = raw.choices[0]?.message?.content ?? "{}";
-    return JSON.parse(extractJSON(content)) as FoodCheckAIResult;
-  });
+  const content = await callAI(prompt, FOOD_CHECK_SYSTEM);
+  return JSON.parse(extractJSON(content)) as FoodCheckAIResult;
 }
 
 export async function generateMealsWithAI(
@@ -182,11 +189,9 @@ export async function generateMealsWithAI(
   const cuisineStr = context.top_cuisines?.length
     ? `Preferred cuisines (in order): ${context.top_cuisines.join(", ")}`
     : "No cuisine preference specified";
-
   const likedStr = context.liked_meal_names?.length
     ? `Meals the user has liked before: ${context.liked_meal_names.slice(0, 5).join(", ")}`
     : "";
-
   const threshStr = Object.entries(context.thresholds)
     .filter(([, v]) => v != null)
     .map(([k, v]) => `${k}: ${v}`)
@@ -219,19 +224,9 @@ Return a JSON array with one object per meal:
   }
 ]`;
 
-  return withRetry(async () => {
-    const raw = await openai.chat.completions.create({
-      model: "gpt-5-mini",
-      max_completion_tokens: 8192,
-      messages: [
-        { role: "system", content: MEAL_GEN_SYSTEM },
-        { role: "user", content: prompt },
-      ],
-    });
-    const content = raw.choices[0]?.message?.content ?? "[]";
-    const parsed = JSON.parse(extractJSON(content)) as MealAIResult[];
-    return Array.isArray(parsed) ? parsed : [parsed];
-  });
+  const content = await callAI(prompt, MEAL_GEN_SYSTEM);
+  const parsed = JSON.parse(extractJSON(content)) as MealAIResult[];
+  return Array.isArray(parsed) ? parsed : [parsed];
 }
 
 export async function answerRecipeQuestion(
@@ -256,24 +251,9 @@ Patient profile:
 - Comorbidities: ${comorbStr}
 - Daily nutrient limits: ${threshStr || "standard NKF/KDOQI"}`;
 
-  const prompt = `${mealStr}
-
-Patient question: ${question}`;
-
-  return withRetry(async () => {
-    const raw = await openai.chat.completions.create({
-      model: "gpt-5-mini",
-      max_completion_tokens: 8192,
-      messages: [
-        { role: "system", content: systemWithContext },
-        { role: "user", content: prompt },
-      ],
-    });
-    return (
-      raw.choices[0]?.message?.content ||
-      "I was unable to answer that question. Please consult your renal dietitian."
-    );
-  });
+  const prompt = `${mealStr}\n\nPatient question: ${question}`;
+  const answer = await callAI(prompt, systemWithContext);
+  return answer || "I was unable to answer that question. Please consult your renal dietitian.";
 }
 
 export async function generateInsights(
@@ -289,9 +269,7 @@ export async function generateInsights(
   }>
 ): Promise<string[]> {
   if (logs.length === 0)
-    return [
-      "No diet logs found yet. Start logging your meals to get personalized insights.",
-    ];
+    return ["No diet logs found yet. Start logging your meals to get personalized insights."];
 
   const threshStr = Object.entries(context.thresholds)
     .filter(([, v]) => v != null)
@@ -317,17 +295,8 @@ Return a JSON object:
   "observations": ["<observation 1>", "<observation 2>", ...]
 }`;
 
-  return withRetry(async () => {
-    const raw = await openai.chat.completions.create({
-      model: "gpt-5-mini",
-      max_completion_tokens: 8192,
-      messages: [
-        { role: "system", content: INSIGHTS_SYSTEM },
-        { role: "user", content: prompt },
-      ],
-    });
-    const content = raw.choices[0]?.message?.content ?? '{"observations":[]}';
-    const parsed = JSON.parse(extractJSON(content)) as { observations: string[] };
-    return parsed.observations ?? [];
-  });
+  const content = await callAI(prompt, INSIGHTS_SYSTEM);
+  const fallback = '{"observations":[]}';
+  const parsed = JSON.parse(extractJSON(content || fallback)) as { observations: string[] };
+  return parsed.observations ?? [];
 }

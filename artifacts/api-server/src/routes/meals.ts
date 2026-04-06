@@ -37,16 +37,47 @@ router.get("/meals", requireAuth, async (req, res) => {
   const { meal_type, cuisine_type, generate } = req.query;
   const user_id = req.user!.user_id;
 
-  if (generate === "true") {
+  const meals = await db
+    .select()
+    .from(mealsTable)
+    .orderBy(desc(mealsTable.created_at));
+
+  let filtered = meals;
+  if (meal_type && typeof meal_type === "string") {
+    filtered = filtered.filter((m) => m.meal_type === meal_type);
+  }
+  if (cuisine_type && typeof cuisine_type === "string") {
+    filtered = filtered.filter((m) => m.cuisine_type?.toLowerCase() === cuisine_type.toLowerCase());
+  }
+
+  const explicitGenerate = generate === "true";
+  const shouldGenerate = explicitGenerate || filtered.length === 0;
+
+  if (shouldGenerate) {
     try {
       const context = await getUserAIContext(user_id, false, true);
       if (!context) {
+        if (filtered.length > 0) {
+          res.json({ meals: filtered, count: filtered.length, ai_generated: false });
+          return;
+        }
         res.status(400).json({ error: "User profile not found" });
         return;
       }
-      const typesToGenerate: Array<"breakfast" | "lunch" | "dinner" | "snack"> = meal_type
-        ? [meal_type as "breakfast" | "lunch" | "dinner" | "snack"]
-        : ["breakfast", "lunch", "dinner", "snack"];
+
+      const MEAL_TYPES = ["breakfast", "lunch", "dinner", "snack"] as const;
+
+      let typesToGenerate: Array<"breakfast" | "lunch" | "dinner" | "snack">;
+      if (meal_type && typeof meal_type === "string") {
+        typesToGenerate = [meal_type as "breakfast" | "lunch" | "dinner" | "snack"];
+      } else if (explicitGenerate) {
+        typesToGenerate = [...MEAL_TYPES];
+      } else {
+        const hour = new Date().getHours();
+        const inferredType: "breakfast" | "lunch" | "dinner" | "snack" =
+          hour < 10 ? "breakfast" : hour < 14 ? "lunch" : hour < 18 ? "snack" : "dinner";
+        typesToGenerate = [inferredType];
+      }
 
       const aiMeals = await generateMealsWithAI(context, typesToGenerate);
 
@@ -74,23 +105,15 @@ router.get("/meals", requireAuth, async (req, res) => {
       );
 
       res.json({ meals: inserted, count: inserted.length, ai_generated: true });
-    } catch {
-      res.status(500).json({ error: "AI meal generation failed. Please try again." });
+    } catch (err) {
+      console.error("[meals] generation error:", err instanceof Error ? err.message : String(err));
+      if (filtered.length > 0) {
+        res.json({ meals: filtered, count: filtered.length, ai_generated: false });
+      } else {
+        res.status(500).json({ error: "AI meal generation failed and no stored meals match. Please try again." });
+      }
     }
     return;
-  }
-
-  const meals = await db
-    .select()
-    .from(mealsTable)
-    .orderBy(desc(mealsTable.created_at));
-
-  let filtered = meals;
-  if (meal_type && typeof meal_type === "string") {
-    filtered = filtered.filter((m) => m.meal_type === meal_type);
-  }
-  if (cuisine_type && typeof cuisine_type === "string") {
-    filtered = filtered.filter((m) => m.cuisine_type?.toLowerCase() === cuisine_type.toLowerCase());
   }
 
   res.json({ meals: filtered, count: filtered.length, ai_generated: false });
