@@ -360,6 +360,7 @@ export default function LogScreen() {
 
   const today = new Date().toISOString().split("T")[0];
   const [showAddForm, setShowAddForm] = useState(false);
+  const [formOpenCount, setFormOpenCount] = useState(0);
   const [addPrefill, setAddPrefill] = useState<
     Partial<{ food_name: string; quantity: string; meal_type: MealType }> | undefined
   >();
@@ -506,6 +507,7 @@ export default function LogScreen() {
   const voiceLog = useVoiceInput((text) => {
     const parsed = parseVoicePhrase(text);
     setAddPrefill(parsed);
+    setFormOpenCount((c) => c + 1);
     setShowAddForm(true);
   });
 
@@ -572,6 +574,7 @@ export default function LogScreen() {
 
   function openAddForm(prefill?: typeof addPrefill) {
     setAddPrefill(prefill);
+    setFormOpenCount((c) => c + 1);
     setShowAddForm(true);
     RNAnimated.sequence([
       RNAnimated.timing(fabScale, { toValue: 0.9, duration: 80, useNativeDriver: true }),
@@ -782,6 +785,7 @@ export default function LogScreen() {
         onRequestClose={() => setShowAddForm(false)}
       >
         <AddFoodForm
+          key={formOpenCount}
           onClose={() => {
             setShowAddForm(false);
             setAddPrefill(undefined);

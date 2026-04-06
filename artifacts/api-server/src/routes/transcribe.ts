@@ -13,8 +13,20 @@ const upload = multer({
   limits: { fileSize: 25 * 1024 * 1024 },
 });
 
+const ALLOWED_AUDIO_MIME = new Set([
+  "audio/m4a",
+  "audio/mp4",
+  "audio/mpeg",
+  "audio/webm",
+  "audio/ogg",
+  "audio/flac",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/aac",
+]);
+
 function mimeToExt(mimeType: string): string {
-  if (mimeType.includes("m4a") || mimeType.includes("mp4") || mimeType.includes("mpeg")) return "m4a";
+  if (mimeType.includes("m4a") || mimeType.includes("mp4") || mimeType.includes("mpeg") || mimeType.includes("aac")) return "m4a";
   if (mimeType.includes("webm")) return "webm";
   if (mimeType.includes("ogg")) return "ogg";
   if (mimeType.includes("flac")) return "flac";
@@ -33,6 +45,11 @@ router.post(
     }
 
     const mimeType = file.mimetype || "audio/m4a";
+
+    if (!ALLOWED_AUDIO_MIME.has(mimeType.split(";")[0].trim())) {
+      res.status(415).json({ error: `Unsupported media type: ${mimeType}. Accepted: ${[...ALLOWED_AUDIO_MIME].join(", ")}` });
+      return;
+    }
     const ext = mimeToExt(mimeType);
     const tmpPath = path.join(os.tmpdir(), `ks_voice_${Date.now()}.${ext}`);
 
