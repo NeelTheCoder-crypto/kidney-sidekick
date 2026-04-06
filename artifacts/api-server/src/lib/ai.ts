@@ -139,6 +139,7 @@ export interface UserAIContext {
   };
   top_cuisines?: string[];
   liked_meal_names?: string[];
+  disliked_meal_names?: string[];
 }
 
 export async function checkFoodWithAI(
@@ -196,7 +197,13 @@ function buildMealPrompt(
     .filter(([, v]) => v != null)
     .map(([k, v]) => `${k}: ${v}`)
     .join(", ");
-  return `CKD Stage ${context.ckd_stage} patient, ${context.weight_kg}kg. Comorbidities: ${context.comorbidities.join(", ") || "none"}. Limits: ${threshStr || "NKF/KDOQI"}.${cuisineStr}
+  const likedStr = context.liked_meal_names?.length
+    ? ` User enjoyed: ${context.liked_meal_names.slice(0, 5).join(", ")}.`
+    : "";
+  const dislikedStr = context.disliked_meal_names?.length
+    ? ` Avoid similarity to: ${context.disliked_meal_names.slice(0, 5).join(", ")}.`
+    : "";
+  return `CKD Stage ${context.ckd_stage} patient, ${context.weight_kg}kg. Comorbidities: ${context.comorbidities.join(", ") || "none"}. Limits: ${threshStr || "NKF/KDOQI"}.${cuisineStr}${likedStr}${dislikedStr}
 Generate 1 CKD-safe ${mealType}. Return only JSON: {"meal_name":"","meal_type":"${mealType}","cuisine_type":"","calories":0,"protein_g":0,"potassium_mg":0,"sodium_mg":0,"phosphorus_mg":0,"fluid_ml":0,"ingredients":[{"name":"","quantity":0,"unit":""}],"recipe_steps":[]}`;
 }
 

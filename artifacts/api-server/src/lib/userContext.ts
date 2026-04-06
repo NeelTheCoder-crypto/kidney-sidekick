@@ -52,14 +52,24 @@ export async function getUserAIContext(
   }
 
   if (includeLikedMeals) {
-    const liked = await db
-      .select({ meal_name: mealsTable.meal_name })
-      .from(mealPreferenceLogsTable)
-      .innerJoin(mealsTable, eq(mealPreferenceLogsTable.meal_id, mealsTable.meal_id))
-      .where(and(eq(mealPreferenceLogsTable.user_id, userId), eq(mealPreferenceLogsTable.liked, true)))
-      .orderBy(desc(mealPreferenceLogsTable.timestamp))
-      .limit(10);
+    const [liked, disliked] = await Promise.all([
+      db
+        .select({ meal_name: mealsTable.meal_name })
+        .from(mealPreferenceLogsTable)
+        .innerJoin(mealsTable, eq(mealPreferenceLogsTable.meal_id, mealsTable.meal_id))
+        .where(and(eq(mealPreferenceLogsTable.user_id, userId), eq(mealPreferenceLogsTable.liked, true)))
+        .orderBy(desc(mealPreferenceLogsTable.timestamp))
+        .limit(10),
+      db
+        .select({ meal_name: mealsTable.meal_name })
+        .from(mealPreferenceLogsTable)
+        .innerJoin(mealsTable, eq(mealPreferenceLogsTable.meal_id, mealsTable.meal_id))
+        .where(and(eq(mealPreferenceLogsTable.user_id, userId), eq(mealPreferenceLogsTable.liked, false)))
+        .orderBy(desc(mealPreferenceLogsTable.timestamp))
+        .limit(10),
+    ]);
     context.liked_meal_names = liked.map((r) => r.meal_name);
+    context.disliked_meal_names = disliked.map((r) => r.meal_name);
   }
 
   return context;

@@ -90,7 +90,7 @@ router.get("/shopping/list", requireAuth, async (req, res) => {
     .limit(28);
 
   let sourceMeals = likedMealRows.map((r) => r.meal);
-  let sourceDescription = "liked meals";
+  let sourceDescription = "planned meals (liked)";
 
   if (sourceMeals.length === 0) {
     const anyInteractedRows = await db

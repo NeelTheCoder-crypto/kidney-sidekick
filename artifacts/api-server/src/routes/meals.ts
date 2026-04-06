@@ -51,7 +51,7 @@ router.get("/meals", requireAuth, async (req, res) => {
   }
 
   const explicitGenerate = generate === "true";
-  const shouldGenerate = explicitGenerate || meals.length === 0;
+  const shouldGenerate = explicitGenerate || filtered.length === 0;
 
   if (shouldGenerate) {
     try {
@@ -76,7 +76,7 @@ router.get("/meals", requireAuth, async (req, res) => {
         try {
           const aiMeals = await generateMealsWithAI(context, [mealType]);
           for (const m of aiMeals) {
-            const { meal: _meal, warnings } = await makerCheckerMeal(user_id, m, context.thresholds);
+            const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, m, context.thresholds);
             const [row] = await db
               .insert(mealsTable)
               .values({
@@ -93,7 +93,7 @@ router.get("/meals", requireAuth, async (req, res) => {
                 recipe_steps: m.recipe_steps,
               })
               .returning();
-            inserted.push({ ...row, checker_warnings: warnings });
+            inserted.push({ ...row, checker_warnings: warnings, review_needed: checkedMeal.review_needed });
           }
         } catch {
           console.warn(`[meals] skipped ${mealType}: generation failed`);
