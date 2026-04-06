@@ -85,7 +85,8 @@ async function storeLabEntry(
     .limit(10);
 
   const previousValues = previousLabs.map((l) => l.value);
-  const allValues = [...previousValues, value];
+  const chronologicalPrev = [...previousValues].reverse();
+  const allValues = [...chronologicalPrev, value];
   const trend = computeTrend(allValues);
   const alert_level = computeAlertLevel(key, value);
   const resolvedUnit = unit || ref?.unit;
