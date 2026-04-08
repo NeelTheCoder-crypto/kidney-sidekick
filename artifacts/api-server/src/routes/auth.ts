@@ -87,7 +87,7 @@ function applyNutrientLevel(
   const FLUID_MAP: Record<NutrientLevel, number> = { low: 500, standard: 1500, high: 2500 };
 
   return {
-    calories_max: opts.calories_level ? CALORIES_MAP[opts.calories_level] : undefined,
+    calories_max: CALORIES_MAP[opts.calories_level ?? "standard"],
     protein_g_max: opts.protein_level ? PROTEIN_MAP[opts.protein_level] : defaults.protein_g_max,
     potassium_mg_max: opts.potassium_level ? POTASSIUM_MAP[opts.potassium_level] : defaults.potassium_mg_max,
     phosphorus_mg_max: opts.phosphorus_level ? PHOSPHORUS_MAP[opts.phosphorus_level] : defaults.phosphorus_mg_max,
