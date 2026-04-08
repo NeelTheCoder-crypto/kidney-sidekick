@@ -543,7 +543,7 @@ router.post("/food/restaurant-check", async (req, res) => {
       explanation: `"${menu_item}" contains an ingredient on your exclusion list. Please review your dietary restrictions.`,
       personalized: true,
       warnings: ["This food is on your personal exclusion list"],
-      ai_generated: true,
+      ai_generated: false,
       best_alternative: null,
     });
     return;
