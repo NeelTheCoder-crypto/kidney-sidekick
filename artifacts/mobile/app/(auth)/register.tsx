@@ -22,7 +22,7 @@ const DIALYSIS_TYPES = [
   { value: "none" as const, label: "None" },
   { value: "hemodialysis" as const, label: "Hemodialysis" },
   { value: "peritoneal" as const, label: "Peritoneal" },
-  { value: "home" as const, label: "Home Dialysis" },
+  { value: "home" as const, label: "Home Hemodialysis" },
 ];
 const GENDERS = [
   { value: "male" as const, label: "Male" },
@@ -44,7 +44,85 @@ const SEVERITY_OPTIONS = [
   { value: "severe" as const, label: "Severe" },
 ];
 
-type Step = 1 | 2 | 3 | 4;
+type NutrientLevel = "low" | "standard" | "high";
+
+const NUTRIENT_CONFIGS: Array<{
+  key: keyof Pick<FormData, "calories_level" | "protein_level" | "potassium_level" | "phosphorus_level" | "sodium_level" | "fluid_level">;
+  label: string;
+  unit: string;
+  icon: keyof typeof Feather.glyphMap;
+  hint: string;
+  levels: { low: string; standard: string; high: string };
+}> = [
+  {
+    key: "calories_level",
+    label: "Calories",
+    unit: "kcal/day",
+    icon: "zap",
+    hint: "Total daily energy intake",
+    levels: { low: "1,600", standard: "2,000", high: "2,400" },
+  },
+  {
+    key: "protein_level",
+    label: "Protein",
+    unit: "g/kg/day",
+    icon: "trending-up",
+    hint: "Central to CKD management",
+    levels: { low: "0.6", standard: "KDOQI auto", high: "1.2" },
+  },
+  {
+    key: "potassium_level",
+    label: "Potassium",
+    unit: "mg/day",
+    icon: "droplet",
+    hint: "Can be dangerous at high levels in CKD",
+    levels: { low: "1,500", standard: "2,500", high: "3,500" },
+  },
+  {
+    key: "phosphorus_level",
+    label: "Phosphorus",
+    unit: "mg/day",
+    icon: "shield",
+    hint: "Linked to bone and heart health",
+    levels: { low: "700", standard: "900", high: "1,200" },
+  },
+  {
+    key: "sodium_level",
+    label: "Sodium",
+    unit: "mg/day",
+    icon: "wind",
+    hint: "Controls blood pressure and fluid balance",
+    levels: { low: "1,500", standard: "2,300", high: "3,000" },
+  },
+  {
+    key: "fluid_level",
+    label: "Fluid",
+    unit: "ml/day",
+    icon: "coffee",
+    hint: "Critical for hemodialysis patients",
+    levels: { low: "500", standard: "1,500", high: "2,500" },
+  },
+];
+
+const EXCLUSION_CATEGORIES: Array<{ category: string; items: string[] }> = [
+  { category: "Allergens", items: ["Gluten", "Peanuts", "Eggs", "Fish", "Tree Nuts", "Dairy", "Soy", "Shellfish", "Sesame"] },
+  { category: "Dairy", items: ["Milk", "Cream", "Cheese", "Yogurt", "Cottage Cheese", "Whey Powder"] },
+  { category: "Eggs", items: ["Eggs"] },
+  { category: "Grains", items: ["Breakfast Cereals", "Pastas", "Breads", "Rice", "Oatmeal", "Sugar"] },
+  { category: "Soy", items: ["Tofu", "Soy Milk"] },
+  { category: "Red Meat", items: ["Beef", "Pork/Bacon", "Lamb", "Veal"] },
+  { category: "Poultry", items: ["Chicken", "Turkey"] },
+  { category: "Fish", items: ["Salmon", "Tuna", "Tilapia", "Sardines", "Trout & Snapper"] },
+  { category: "Shellfish", items: ["Shellfish", "Mayo"] },
+  { category: "Fats & Nuts", items: ["Avocado", "Peanuts", "Almonds", "Pecans", "Walnuts", "Tree Nuts"] },
+  { category: "Legumes", items: ["Peas", "Lentils", "Beans"] },
+  { category: "Fruits", items: ["Apples", "Bananas", "Grapes", "Oranges", "Strawberries", "Pineapple", "Blueberries", "Fruit Juice"] },
+  { category: "Vegetables", items: ["Artichoke", "Asparagus", "Beets", "Broccoli", "Carrots", "Sprouts", "Celery", "Peppers", "Tomatoes", "Onion", "Garlic", "Eggplant"] },
+  { category: "Starchy Vegetables", items: ["Corn", "Potatoes & Yam"] },
+  { category: "Other", items: ["Honey", "Non-Kosher Meats"] },
+];
+
+type Step = 1 | 2 | 3 | 4 | 5;
 
 interface Comorbidity {
   comorbidity_name: string;
@@ -62,6 +140,13 @@ interface FormData {
   weight_kg: string;
   ckd_stage: number;
   dialysis_type: "hemodialysis" | "peritoneal" | "home" | "none";
+  calories_level: NutrientLevel;
+  protein_level: NutrientLevel;
+  potassium_level: NutrientLevel;
+  phosphorus_level: NutrientLevel;
+  sodium_level: NutrientLevel;
+  fluid_level: NutrientLevel;
+  food_exclusions: string[];
   comorbidities: Comorbidity[];
   top_cuisines: string[];
 }
@@ -86,6 +171,13 @@ export default function RegisterScreen() {
     weight_kg: "",
     ckd_stage: 3,
     dialysis_type: "none",
+    calories_level: "standard",
+    protein_level: "standard",
+    potassium_level: "standard",
+    phosphorus_level: "standard",
+    sodium_level: "standard",
+    fluid_level: "standard",
+    food_exclusions: [],
     comorbidities: [],
     top_cuisines: [],
   });
@@ -109,7 +201,7 @@ export default function RegisterScreen() {
     return null;
   }
 
-  function validateStep4(): string | null {
+  function validateStep5(): string | null {
     if (form.top_cuisines.length < 1) return "Please select at least 1 cuisine preference";
     if (form.top_cuisines.length > 3) return "Please select up to 3 cuisines";
     return null;
@@ -126,11 +218,13 @@ export default function RegisterScreen() {
       setStep(3);
     } else if (step === 3) {
       setStep(4);
+    } else if (step === 4) {
+      setStep(5);
     }
   }
 
   async function handleSubmit() {
-    const err = validateStep4();
+    const err = validateStep5();
     if (err) { Alert.alert("Invalid Input", err); return; }
     setIsLoading(true);
     try {
@@ -144,6 +238,13 @@ export default function RegisterScreen() {
         weight_kg: Number(form.weight_kg),
         ckd_stage: form.ckd_stage,
         dialysis_type: form.dialysis_type,
+        calories_level: form.calories_level,
+        protein_level: form.protein_level,
+        potassium_level: form.potassium_level,
+        phosphorus_level: form.phosphorus_level,
+        sodium_level: form.sodium_level,
+        fluid_level: form.fluid_level,
+        food_exclusions: form.food_exclusions.length > 0 ? form.food_exclusions : undefined,
         comorbidities: form.comorbidities.length > 0 ? form.comorbidities : undefined,
         top_cuisines: form.top_cuisines.map((c, i) => ({ cuisine_name: c, priority_rank: i + 1 })),
       };
@@ -159,7 +260,7 @@ export default function RegisterScreen() {
     }
   }
 
-  const TOTAL_STEPS = 4;
+  const TOTAL_STEPS = 5;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -199,6 +300,32 @@ export default function RegisterScreen() {
           <Step4
             colors={colors}
             form={form}
+            onLevelChange={(key, level) => update(key, level)}
+            onExclusionToggle={(item) => {
+              if (form.food_exclusions.includes(item)) {
+                update("food_exclusions", form.food_exclusions.filter((e) => e !== item));
+              } else {
+                update("food_exclusions", [...form.food_exclusions, item]);
+              }
+            }}
+            onCategoryToggle={(items) => {
+              const allSelected = items.every((i) => form.food_exclusions.includes(i));
+              if (allSelected) {
+                update("food_exclusions", form.food_exclusions.filter((e) => !items.includes(e)));
+              } else {
+                const newExclusions = [...form.food_exclusions];
+                for (const item of items) {
+                  if (!newExclusions.includes(item)) newExclusions.push(item);
+                }
+                update("food_exclusions", newExclusions);
+              }
+            }}
+          />
+        )}
+        {step === 5 && (
+          <Step5
+            colors={colors}
+            form={form}
             onComorbidityToggle={(name) => {
               const existing = form.comorbidities.find((c) => c.comorbidity_name === name);
               if (existing) {
@@ -222,7 +349,7 @@ export default function RegisterScreen() {
           />
         )}
 
-        {step < 4 ? (
+        {step < 5 ? (
           <TouchableOpacity
             style={[styles.nextBtn, { backgroundColor: colors.primary }]}
             onPress={handleNext}
@@ -452,6 +579,127 @@ function Step3({ colors, form, update }: { colors: ReturnType<typeof useColors>;
 }
 
 function Step4({
+  colors,
+  form,
+  onLevelChange,
+  onExclusionToggle,
+  onCategoryToggle,
+}: {
+  colors: ReturnType<typeof useColors>;
+  form: FormData;
+  onLevelChange: (key: keyof Pick<FormData, "calories_level" | "protein_level" | "potassium_level" | "phosphorus_level" | "sodium_level" | "fluid_level">, level: NutrientLevel) => void;
+  onExclusionToggle: (item: string) => void;
+  onCategoryToggle: (items: string[]) => void;
+}) {
+  const LEVELS: NutrientLevel[] = ["low", "standard", "high"];
+  const levelLabels: Record<NutrientLevel, string> = { low: "Low", standard: "Standard", high: "High" };
+
+  return (
+    <View>
+      <Text style={[styles.stepTitle, { color: colors.foreground }]}>Dietary Goals & Restrictions</Text>
+      <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>Personalize your nutrient targets and food exclusions</Text>
+
+      <Text style={[styles.sectionLabel, { color: colors.foreground }]}>Nutrient Goals</Text>
+      <Text style={[styles.sectionHint, { color: colors.mutedForeground }]}>Adjust each nutrient target to match your needs. Standard follows NKF/KDOQI guidelines.</Text>
+
+      {NUTRIENT_CONFIGS.map((nutrient) => {
+        const currentLevel = form[nutrient.key] as NutrientLevel;
+        return (
+          <View key={nutrient.key} style={[styles.nutrientCard, { borderColor: colors.border, backgroundColor: colors.background }]}>
+            <View style={styles.nutrientHeader}>
+              <View style={[styles.nutrientIconWrap, { backgroundColor: colors.secondary }]}>
+                <Feather name={nutrient.icon} size={14} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.nutrientLabel, { color: colors.foreground }]}>{nutrient.label}</Text>
+                <Text style={[styles.nutrientHint, { color: colors.mutedForeground }]}>{nutrient.hint}</Text>
+              </View>
+              <Text style={[styles.nutrientValue, { color: colors.primary }]}>
+                {nutrient.levels[currentLevel]} <Text style={{ fontSize: 10 }}>{nutrient.unit}</Text>
+              </Text>
+            </View>
+            <View style={styles.levelBtns}>
+              {LEVELS.map((level) => (
+                <TouchableOpacity
+                  key={level}
+                  style={[
+                    styles.levelBtn,
+                    {
+                      borderColor: currentLevel === level ? colors.primary : colors.border,
+                      backgroundColor: currentLevel === level ? colors.primary : colors.background,
+                    },
+                  ]}
+                  onPress={() => onLevelChange(nutrient.key, level)}
+                >
+                  <Text style={[styles.levelBtnText, { color: currentLevel === level ? "#ffffff" : colors.mutedForeground }]}>
+                    {levelLabels[level]}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        );
+      })}
+
+      <View style={styles.exclusionHeader}>
+        <Text style={[styles.sectionLabel, { color: colors.foreground }]}>Food Exclusions</Text>
+        {form.food_exclusions.length > 0 && (
+          <View style={[styles.exclusionBadge, { backgroundColor: colors.primary }]}>
+            <Text style={styles.exclusionBadgeText}>{form.food_exclusions.length} selected</Text>
+          </View>
+        )}
+      </View>
+      <Text style={[styles.sectionHint, { color: colors.mutedForeground }]}>
+        Select foods you can't eat due to allergies, intolerances, or dietary restrictions. Tap a category to select all.
+      </Text>
+
+      {EXCLUSION_CATEGORIES.map(({ category, items }) => {
+        const allSelected = items.every((item) => form.food_exclusions.includes(item));
+        const someSelected = items.some((item) => form.food_exclusions.includes(item));
+        return (
+          <View key={category} style={styles.exclusionGroup}>
+            <TouchableOpacity
+              style={styles.categoryRow}
+              onPress={() => onCategoryToggle(items)}
+            >
+              <Text style={[styles.categoryLabel, { color: colors.foreground }]}>{category}</Text>
+              <View style={[
+                styles.categoryToggle,
+                {
+                  borderColor: allSelected ? colors.primary : someSelected ? colors.primary : colors.border,
+                  backgroundColor: allSelected ? colors.primary : "transparent",
+                },
+              ]}>
+                {(allSelected || someSelected) && (
+                  <Feather name={allSelected ? "check" : "minus"} size={10} color={allSelected ? "#ffffff" : colors.primary} />
+                )}
+              </View>
+            </TouchableOpacity>
+            <View style={styles.chipGrid}>
+              {items.map((item) => {
+                const selected = form.food_exclusions.includes(item);
+                return (
+                  <TouchableOpacity
+                    key={item}
+                    style={[styles.chip, {
+                      borderColor: selected ? colors.primary : colors.border,
+                      backgroundColor: selected ? colors.primary : colors.background,
+                    }]}
+                    onPress={() => onExclusionToggle(item)}
+                  >
+                    <Text style={[styles.chipText, { color: selected ? "#ffffff" : colors.mutedForeground }]}>{item}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function Step5({
   colors, form, onComorbidityToggle, onSeverityChange, onCuisineToggle,
 }: {
   colors: ReturnType<typeof useColors>;
@@ -547,7 +795,7 @@ const styles = StyleSheet.create({
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 28 },
   backBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   progressWrap: { flexDirection: "row", gap: 6 },
-  progressDot: { width: 24, height: 4, borderRadius: 2 },
+  progressDot: { width: 20, height: 4, borderRadius: 2 },
   stepTitle: { fontSize: 24, fontFamily: "Rubik_700Bold", marginBottom: 6 },
   stepSubtitle: { fontSize: 14, fontFamily: "Rubik_400Regular", lineHeight: 20, marginBottom: 24 },
   nextBtn: {
@@ -571,10 +819,11 @@ const styles = StyleSheet.create({
   dialysisBtnText: { fontSize: 14, fontFamily: "Rubik_500Medium" },
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   radioDot: { width: 10, height: 10, borderRadius: 5 },
-  sectionLabel: { fontSize: 15, fontFamily: "Rubik_600SemiBold", marginBottom: 12 },
+  sectionLabel: { fontSize: 15, fontFamily: "Rubik_600SemiBold", marginBottom: 6 },
+  sectionHint: { fontSize: 12, fontFamily: "Rubik_400Regular", lineHeight: 18, marginBottom: 14 },
   chipGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
-  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1.5 },
-  chipText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
+  chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20, borderWidth: 1.5 },
+  chipText: { fontSize: 12, fontFamily: "Rubik_500Medium" },
   severityContainer: { borderWidth: 1, borderRadius: 12, padding: 16, marginBottom: 8 },
   severityRow: { marginBottom: 12 },
   comorbiditName: { fontSize: 13, fontFamily: "Rubik_500Medium", marginBottom: 6 },
@@ -583,4 +832,20 @@ const styles = StyleSheet.create({
   severityBtnText: { fontSize: 12, fontFamily: "Rubik_500Medium" },
   ageBadge: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, alignSelf: "flex-start" },
   ageText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
+  nutrientCard: { borderWidth: 1.5, borderRadius: 14, padding: 14, marginBottom: 10 },
+  nutrientHeader: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 12 },
+  nutrientIconWrap: { width: 32, height: 32, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  nutrientLabel: { fontSize: 14, fontFamily: "Rubik_600SemiBold" },
+  nutrientHint: { fontSize: 11, fontFamily: "Rubik_400Regular", marginTop: 1 },
+  nutrientValue: { fontSize: 13, fontFamily: "Rubik_700Bold", textAlign: "right" },
+  levelBtns: { flexDirection: "row", gap: 6 },
+  levelBtn: { flex: 1, height: 34, borderRadius: 8, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  levelBtnText: { fontSize: 12, fontFamily: "Rubik_600SemiBold" },
+  exclusionHeader: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 6 },
+  exclusionBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
+  exclusionBadgeText: { fontSize: 11, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
+  exclusionGroup: { marginBottom: 16 },
+  categoryRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
+  categoryLabel: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
+  categoryToggle: { width: 18, height: 18, borderRadius: 4, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
 });

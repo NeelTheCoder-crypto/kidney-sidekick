@@ -29,6 +29,8 @@ interface AuthContextValue extends AuthState {
   logout: () => Promise<void>;
 }
 
+export type NutrientLevel = "low" | "standard" | "high";
+
 export interface RegisterData {
   username: string;
   email: string;
@@ -39,6 +41,13 @@ export interface RegisterData {
   weight_kg: number;
   ckd_stage: number;
   dialysis_type?: "hemodialysis" | "peritoneal" | "home" | "none";
+  calories_level?: NutrientLevel;
+  protein_level?: NutrientLevel;
+  potassium_level?: NutrientLevel;
+  phosphorus_level?: NutrientLevel;
+  sodium_level?: NutrientLevel;
+  fluid_level?: NutrientLevel;
+  food_exclusions?: string[];
   comorbidities?: Array<{ comorbidity_name: string; severity?: "mild" | "moderate" | "severe" }>;
   top_cuisines?: Array<{ cuisine_name: string; priority_rank: number }>;
 }

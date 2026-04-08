@@ -2,11 +2,13 @@ import { Router, type IRouter } from "express";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { db } from "@workspace/db";
-import { usersTable, preferencesTable, nutrientThresholdsTable } from "@workspace/db";
+import { usersTable, preferencesTable, nutrientThresholdsTable, foodExclusionsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { signToken } from "../middlewares/auth";
 
 const router: IRouter = Router();
+
+const NutrientLevelSchema = z.enum(["low", "standard", "high"]).optional();
 
 const RegisterSchema = z.object({
   username: z.string().min(2).max(50),
@@ -18,12 +20,21 @@ const RegisterSchema = z.object({
   weight_kg: z.number().positive(),
   ckd_stage: z.number().int().min(1).max(5),
   dialysis_type: z.enum(["hemodialysis", "peritoneal", "home", "none"]).optional(),
+  calories_level: NutrientLevelSchema,
+  protein_level: NutrientLevelSchema,
+  potassium_level: NutrientLevelSchema,
+  phosphorus_level: NutrientLevelSchema,
+  sodium_level: NutrientLevelSchema,
+  fluid_level: NutrientLevelSchema,
+  food_exclusions: z.array(z.string().max(100)).optional(),
 });
 
 const LoginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
 });
+
+type NutrientLevel = "low" | "standard" | "high";
 
 function calcDefaultThresholds(ckd_stage: number, weight_kg: number, dialysis_type?: string) {
   const isDialysis = dialysis_type && dialysis_type !== "none";
@@ -40,7 +51,7 @@ function calcDefaultThresholds(ckd_stage: number, weight_kg: number, dialysis_ty
   }
 
   const potassium_mg_max = isDialysis || ckd_stage >= 4 ? 2500 : 3000;
-  const phosphorus_mg_max = isDialysis ? 900 : 900;
+  const phosphorus_mg_max = 900;
   const fluid_ml_max = isDialysis && dialysis_type === "hemodialysis" ? 1000 : null;
 
   return {
@@ -50,6 +61,45 @@ function calcDefaultThresholds(ckd_stage: number, weight_kg: number, dialysis_ty
     phosphorus_mg_max,
     fluid_ml_max: fluid_ml_max ?? undefined,
   };
+}
+
+function applyNutrientLevel(
+  defaults: ReturnType<typeof calcDefaultThresholds>,
+  weight_kg: number,
+  opts: {
+    calories_level?: NutrientLevel;
+    protein_level?: NutrientLevel;
+    potassium_level?: NutrientLevel;
+    phosphorus_level?: NutrientLevel;
+    sodium_level?: NutrientLevel;
+    fluid_level?: NutrientLevel;
+  }
+) {
+  const CALORIES_MAP: Record<NutrientLevel, number> = { low: 1600, standard: 2000, high: 2400 };
+  const PROTEIN_MAP: Record<NutrientLevel, number> = {
+    low: 0.6 * weight_kg,
+    standard: defaults.protein_g_max,
+    high: 1.2 * weight_kg,
+  };
+  const POTASSIUM_MAP: Record<NutrientLevel, number> = { low: 1500, standard: 2500, high: 3500 };
+  const PHOSPHORUS_MAP: Record<NutrientLevel, number> = { low: 700, standard: 900, high: 1200 };
+  const SODIUM_MAP: Record<NutrientLevel, number> = { low: 1500, standard: 2300, high: 3000 };
+  const FLUID_MAP: Record<NutrientLevel, number> = { low: 500, standard: 1500, high: 2500 };
+
+  return {
+    calories_max: opts.calories_level ? CALORIES_MAP[opts.calories_level] : undefined,
+    protein_g_max: opts.protein_level ? PROTEIN_MAP[opts.protein_level] : defaults.protein_g_max,
+    potassium_mg_max: opts.potassium_level ? POTASSIUM_MAP[opts.potassium_level] : defaults.potassium_mg_max,
+    phosphorus_mg_max: opts.phosphorus_level ? PHOSPHORUS_MAP[opts.phosphorus_level] : defaults.phosphorus_mg_max,
+    sodium_mg_max: opts.sodium_level ? SODIUM_MAP[opts.sodium_level] : defaults.sodium_mg_max,
+    fluid_ml_max: opts.fluid_level ? FLUID_MAP[opts.fluid_level] : defaults.fluid_ml_max,
+  };
+}
+
+function proteinLevelToDietType(level?: NutrientLevel): "high" | "normal" | "low" {
+  if (level === "low") return "low";
+  if (level === "high") return "high";
+  return "normal";
 }
 
 router.post("/auth/register", async (req, res) => {
@@ -89,10 +139,25 @@ router.post("/auth/register", async (req, res) => {
     })
     .returning();
 
-  await db.insert(preferencesTable).values({ user_id: user.user_id, diet_type: "normal" });
+  const diet_type = proteinLevelToDietType(data.protein_level);
+  await db.insert(preferencesTable).values({ user_id: user.user_id, diet_type });
 
-  const thresholds = calcDefaultThresholds(data.ckd_stage, data.weight_kg, data.dialysis_type);
+  const defaults = calcDefaultThresholds(data.ckd_stage, data.weight_kg, data.dialysis_type);
+  const thresholds = applyNutrientLevel(defaults, data.weight_kg, {
+    calories_level: data.calories_level,
+    protein_level: data.protein_level,
+    potassium_level: data.potassium_level,
+    phosphorus_level: data.phosphorus_level,
+    sodium_level: data.sodium_level,
+    fluid_level: data.fluid_level,
+  });
   await db.insert(nutrientThresholdsTable).values({ user_id: user.user_id, ...thresholds });
+
+  if (data.food_exclusions && data.food_exclusions.length > 0) {
+    await db.insert(foodExclusionsTable).values(
+      data.food_exclusions.map((food_item) => ({ user_id: user.user_id, food_item }))
+    );
+  }
 
   const token = signToken({ user_id: user.user_id, email: user.email });
 
