@@ -61,7 +61,7 @@ Express 5 API server for **Kidney Sidekick** — a CKD food safety app.
 | File | Path(s) | Auth |
 |------|---------|------|
 | `routes/health.ts` | `GET /api/healthz` | No |
-| `routes/food.ts` | `GET /api/`, `POST /api/food/check` | Optional |
+| `routes/food.ts` | `GET /api/`, `POST /api/food/check`, `POST /api/food/restaurant-check` | Optional |
 | `routes/auth.ts` | `POST /api/auth/register`, `POST /api/auth/login` | No |
 | `routes/meals.ts` | `GET/POST /api/meals`, `POST /api/meals/preference`, `GET /api/meals/favorites` | Yes |
 | `routes/logs.ts` | `GET/POST /api/logs/daily` | Yes |
@@ -72,6 +72,7 @@ Express 5 API server for **Kidney Sidekick** — a CKD food safety app.
 
 - **Auth**: `POST /api/auth/register` creates user + auto-provisions default NKF/KDOQI nutrient thresholds based on CKD stage, weight, and dialysis type. Returns JWT.
 - **Food Checker**: Works without auth (basic mock data) or with auth (personalized — checks exclusions, projects today's running totals vs thresholds). Returns `Green/Yellow/Red` + full nutrient breakdown + portion guidance.
+- **Restaurant Mode**: `POST /api/food/restaurant-check` accepts `restaurant_name` + `menu_item`. Uses GPT-4o with a 10s timeout to estimate real nutritional data for specific restaurant menu items. When rating is Yellow/Red, makes a second AI call to suggest the best kidney-friendly alternative from the same restaurant.
 - **Diet Logger**: Accumulates daily totals; returns threshold warnings when ≥80% of any daily limit is reached.
 - **Lab Analyzer**: Accepts lab entries, computes trend (increasing/decreasing/stable) and alert level (normal/warning/critical). If potassium is critical, auto-adjusts the user's potassium threshold.
 - **Preferences**: Manages diet type, fluid limits, cuisine preferences, food exclusions, comorbidities, and nutrient thresholds.

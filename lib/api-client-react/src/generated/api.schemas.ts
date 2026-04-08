@@ -8,3 +8,57 @@
 export interface HealthStatus {
   status: string;
 }
+
+export interface RestaurantCheckRequest {
+  /**
+   * Name of the restaurant (e.g. "Chick-fil-A")
+   * @minLength 1
+   */
+  restaurant_name: string;
+  /**
+   * Name of the menu item (e.g. "Spicy Chicken Sandwich")
+   * @minLength 1
+   */
+  menu_item: string;
+}
+
+export interface BestAlternative {
+  item_name: string;
+  reason: string;
+  potassium_mg?: number | null;
+  sodium_mg?: number | null;
+  phosphorus_mg?: number | null;
+  protein_g?: number | null;
+  calories?: number | null;
+}
+
+export type RestaurantCheckResultSafetyRating =
+  (typeof RestaurantCheckResultSafetyRating)[keyof typeof RestaurantCheckResultSafetyRating];
+
+export const RestaurantCheckResultSafetyRating = {
+  Green: "Green",
+  Yellow: "Yellow",
+  Red: "Red",
+} as const;
+
+export type RestaurantCheckResultNutrientBreakdown = {
+  calories?: number;
+  protein_g?: number;
+  potassium_mg?: number;
+  sodium_mg?: number;
+  phosphorus_mg?: number;
+  fluid_ml?: number;
+} | null;
+
+export interface RestaurantCheckResult {
+  food_name: string;
+  restaurant_name: string;
+  safety_rating: RestaurantCheckResultSafetyRating;
+  nutrient_breakdown?: RestaurantCheckResultNutrientBreakdown;
+  portion_guidance: string;
+  explanation: string;
+  personalized: boolean;
+  warnings: string[];
+  ai_generated: boolean;
+  best_alternative?: BestAlternative | null;
+}

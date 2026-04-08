@@ -5,18 +5,25 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
+  MutationFunction,
   QueryFunction,
   QueryKey,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult,
 } from "@tanstack/react-query";
 
-import type { HealthStatus } from "./api.schemas";
+import type {
+  HealthStatus,
+  RestaurantCheckRequest,
+  RestaurantCheckResult,
+} from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
-import type { ErrorType } from "../custom-fetch";
+import type { ErrorType, BodyType } from "../custom-fetch";
 
 type AwaitedInput<T> = PromiseLike<T> | T;
 
@@ -99,3 +106,90 @@ export function useHealthCheck<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * Checks if a specific restaurant menu item is safe for a CKD patient, and provides the best kidney-friendly alternative if it is not.
+ * @summary Check a restaurant menu item
+ */
+export const getRestaurantCheckUrl = () => {
+  return `/api/food/restaurant-check`;
+};
+
+export const restaurantCheck = async (
+  restaurantCheckRequest: RestaurantCheckRequest,
+  options?: RequestInit,
+): Promise<RestaurantCheckResult> => {
+  return customFetch<RestaurantCheckResult>(getRestaurantCheckUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(restaurantCheckRequest),
+  });
+};
+
+export const getRestaurantCheckMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof restaurantCheck>>,
+    TError,
+    { data: BodyType<RestaurantCheckRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof restaurantCheck>>,
+  TError,
+  { data: BodyType<RestaurantCheckRequest> },
+  TContext
+> => {
+  const mutationKey = ["restaurantCheck"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof restaurantCheck>>,
+    { data: BodyType<RestaurantCheckRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return restaurantCheck(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RestaurantCheckMutationResult = NonNullable<
+  Awaited<ReturnType<typeof restaurantCheck>>
+>;
+export type RestaurantCheckMutationBody = BodyType<RestaurantCheckRequest>;
+export type RestaurantCheckMutationError = ErrorType<void>;
+
+/**
+ * @summary Check a restaurant menu item
+ */
+export const useRestaurantCheck = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof restaurantCheck>>,
+    TError,
+    { data: BodyType<RestaurantCheckRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof restaurantCheck>>,
+  TError,
+  { data: BodyType<RestaurantCheckRequest> },
+  TContext
+> => {
+  return useMutation(getRestaurantCheckMutationOptions(options));
+};

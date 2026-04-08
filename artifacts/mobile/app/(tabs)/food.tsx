@@ -21,9 +21,19 @@ import { FoodResultCard, type FoodCheckResult } from "@/components/FoodResultCar
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { router } from "expo-router";
 
+type Mode = "food" | "restaurant";
+
 const RECENT_SUGGESTIONS = [
   "Apple", "Chicken", "White rice", "Banana", "Spinach",
   "Salmon", "Egg white", "Potato", "Avocado",
+];
+
+const RESTAURANT_SUGGESTIONS: Array<{ restaurant: string; item: string }> = [
+  { restaurant: "Chick-fil-A", item: "Grilled Chicken Sandwich" },
+  { restaurant: "McDonald's", item: "McDouble" },
+  { restaurant: "Subway", item: "6\" Rotisserie Chicken" },
+  { restaurant: "Panera Bread", item: "Chicken Noodle Soup" },
+  { restaurant: "Chipotle", item: "Chicken Bowl" },
 ];
 
 function SkeletonBlock({ height, widthPct, color }: { height: number; widthPct?: number; color: string }) {
@@ -61,8 +71,14 @@ export default function FoodCheckerScreen() {
   const topPad = isWeb ? 67 : insets.top;
   const bottomPad = isWeb ? 34 + 84 : insets.bottom + 84;
 
+  const [mode, setMode] = useState<Mode>("food");
+
   const [foodInput, setFoodInput] = useState("");
   const [quantityInput, setQuantityInput] = useState("100");
+
+  const [restaurantInput, setRestaurantInput] = useState("");
+  const [menuItemInput, setMenuItemInput] = useState("");
+
   const [result, setResult] = useState<FoodCheckResult | null>(null);
   const [showResult, setShowResult] = useState(false);
 
@@ -70,7 +86,7 @@ export default function FoodCheckerScreen() {
     setFoodInput(text);
     if (text.trim()) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      handleCheck(text, Number(quantityInput) || 100);
+      handleFoodCheck(text, Number(quantityInput) || 100);
     }
   });
 
@@ -93,19 +109,62 @@ export default function FoodCheckerScreen() {
     },
   });
 
-  function handleCheck(food?: string, qty?: number) {
+  const restaurantMutation = useMutation({
+    mutationFn: (params: { restaurant_name: string; menu_item: string }) =>
+      apiFetch<FoodCheckResult>("/api/food/restaurant-check", {
+        method: "POST",
+        body: JSON.stringify(params),
+      }),
+    onSuccess: (data) => {
+      setResult(data);
+      setShowResult(true);
+      Haptics.notificationAsync(
+        data.safety_rating === "Green"
+          ? Haptics.NotificationFeedbackType.Success
+          : data.safety_rating === "Yellow"
+          ? Haptics.NotificationFeedbackType.Warning
+          : Haptics.NotificationFeedbackType.Error
+      );
+    },
+  });
+
+  function handleFoodCheck(food?: string, qty?: number) {
     const name = (food ?? foodInput).trim();
     const quantity = qty ?? (Number(quantityInput) || 100);
     if (!name) return;
     checkMutation.mutate({ food_name: name, quantity_g: quantity });
   }
 
-  function handleSuggestion(food: string) {
-    setFoodInput(food);
-    handleCheck(food, Number(quantityInput) || 100);
+  function handleRestaurantCheck(restaurant?: string, item?: string) {
+    const rName = (restaurant ?? restaurantInput).trim();
+    const mItem = (item ?? menuItemInput).trim();
+    if (!rName || !mItem) return;
+    restaurantMutation.mutate({ restaurant_name: rName, menu_item: mItem });
   }
 
-  const isBusy = checkMutation.isPending;
+  function handleSuggestion(food: string) {
+    setFoodInput(food);
+    handleFoodCheck(food, Number(quantityInput) || 100);
+  }
+
+  function handleRestaurantSuggestion(restaurant: string, item: string) {
+    setRestaurantInput(restaurant);
+    setMenuItemInput(item);
+    restaurantMutation.mutate({ restaurant_name: restaurant, menu_item: item });
+  }
+
+  const isBusy = checkMutation.isPending || restaurantMutation.isPending;
+  const isError = checkMutation.isError || restaurantMutation.isError;
+  const errorMessage =
+    (checkMutation.error instanceof Error ? checkMutation.error.message : null) ||
+    (restaurantMutation.error instanceof Error ? restaurantMutation.error.message : null) ||
+    "Could not check this food. Please try again.";
+
+  function switchMode(newMode: Mode) {
+    setMode(newMode);
+    checkMutation.reset();
+    restaurantMutation.reset();
+  }
 
   return (
     <KeyboardAvoidingView
@@ -125,107 +184,196 @@ export default function FoodCheckerScreen() {
           </View>
         </View>
 
-        <View style={[styles.searchCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View style={[styles.inputRow, { borderColor: colors.border }]}>
-            <Feather name="search" size={18} color={colors.mutedForeground} style={{ marginRight: 8 }} />
-            <TextInput
-              style={[styles.input, { color: colors.foreground }]}
-              value={foodInput}
-              onChangeText={setFoodInput}
-              placeholder="Enter a food name..."
-              placeholderTextColor={colors.mutedForeground}
-              returnKeyType="search"
-              onSubmitEditing={() => handleCheck()}
-              editable={!isBusy}
-            />
-            {foodInput.length > 0 && (
-              <TouchableOpacity onPress={() => setFoodInput("")} style={{ padding: 4 }}>
-                <Feather name="x" size={16} color={colors.mutedForeground} />
-              </TouchableOpacity>
-            )}
-          </View>
+        <View style={[styles.modeToggle, { backgroundColor: colors.secondary, borderColor: colors.border }]}>
+          <TouchableOpacity
+            style={[styles.modeBtn, mode === "food" && { backgroundColor: colors.card, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 3, elevation: 2 }]}
+            onPress={() => switchMode("food")}
+          >
+            <Feather name="search" size={14} color={mode === "food" ? colors.primary : colors.mutedForeground} />
+            <Text style={[styles.modeBtnText, { color: mode === "food" ? colors.primary : colors.mutedForeground }]}>Food</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.modeBtn, mode === "restaurant" && { backgroundColor: colors.card, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 3, elevation: 2 }]}
+            onPress={() => switchMode("restaurant")}
+          >
+            <Feather name="map-pin" size={14} color={mode === "restaurant" ? colors.primary : colors.mutedForeground} />
+            <Text style={[styles.modeBtnText, { color: mode === "restaurant" ? colors.primary : colors.mutedForeground }]}>Restaurant</Text>
+          </TouchableOpacity>
+        </View>
 
-          <View style={styles.qtyRow}>
-            <Text style={[styles.qtyLabel, { color: colors.mutedForeground }]}>Portion (g):</Text>
-            <View style={[styles.qtyInput, { borderColor: colors.border }]}>
+        {mode === "food" ? (
+          <View style={[styles.searchCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={[styles.inputRow, { borderColor: colors.border }]}>
+              <Feather name="search" size={18} color={colors.mutedForeground} style={{ marginRight: 8 }} />
               <TextInput
-                style={[styles.qtyText, { color: colors.foreground }]}
-                value={quantityInput}
-                onChangeText={setQuantityInput}
-                keyboardType="numeric"
-                selectTextOnFocus
+                style={[styles.input, { color: colors.foreground }]}
+                value={foodInput}
+                onChangeText={setFoodInput}
+                placeholder="Enter a food name..."
+                placeholderTextColor={colors.mutedForeground}
+                returnKeyType="search"
+                onSubmitEditing={() => handleFoodCheck()}
                 editable={!isBusy}
               />
+              {foodInput.length > 0 && (
+                <TouchableOpacity onPress={() => setFoodInput("")} style={{ padding: 4 }}>
+                  <Feather name="x" size={16} color={colors.mutedForeground} />
+                </TouchableOpacity>
+              )}
             </View>
 
-            {voiceInput.isSupported && (
-              <TouchableOpacity
-                style={[
-                  styles.micBtn,
-                  {
-                    backgroundColor: voiceInput.state === "listening" ? "#ef4444" : colors.secondary,
-                    borderColor: voiceInput.state === "listening" ? "#ef4444" : colors.border,
-                  },
-                ]}
-                onPress={async () => {
-                  if (voiceInput.state === "listening") {
-                    await voiceInput.stop();
-                  } else {
-                    await voiceInput.start();
-                  }
-                }}
-                disabled={isBusy}
-              >
-                <Feather
-                  name="mic"
-                  size={18}
-                  color={voiceInput.state === "listening" ? "#ffffff" : colors.primary}
+            <View style={styles.qtyRow}>
+              <Text style={[styles.qtyLabel, { color: colors.mutedForeground }]}>Portion (g):</Text>
+              <View style={[styles.qtyInput, { borderColor: colors.border }]}>
+                <TextInput
+                  style={[styles.qtyText, { color: colors.foreground }]}
+                  value={quantityInput}
+                  onChangeText={setQuantityInput}
+                  keyboardType="numeric"
+                  selectTextOnFocus
+                  editable={!isBusy}
                 />
+              </View>
+
+              {voiceInput.isSupported && (
+                <TouchableOpacity
+                  style={[
+                    styles.micBtn,
+                    {
+                      backgroundColor: voiceInput.state === "listening" ? "#ef4444" : colors.secondary,
+                      borderColor: voiceInput.state === "listening" ? "#ef4444" : colors.border,
+                    },
+                  ]}
+                  onPress={async () => {
+                    if (voiceInput.state === "listening") {
+                      await voiceInput.stop();
+                    } else {
+                      await voiceInput.start();
+                    }
+                  }}
+                  disabled={isBusy}
+                >
+                  <Feather
+                    name="mic"
+                    size={18}
+                    color={voiceInput.state === "listening" ? "#ffffff" : colors.primary}
+                  />
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                style={[styles.checkBtn, { backgroundColor: colors.primary, opacity: isBusy ? 0.7 : 1 }]}
+                onPress={() => handleFoodCheck()}
+                disabled={isBusy || !foodInput.trim()}
+                testID="food-check-button"
+              >
+                {isBusy ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Text style={styles.checkBtnText}>Check</Text>
+                )}
               </TouchableOpacity>
+            </View>
+
+            {voiceInput.state === "listening" && (
+              <View style={[styles.listeningBanner, { backgroundColor: "#fef2f2" }]}>
+                <Feather name="mic" size={13} color="#ef4444" />
+                <Text style={[styles.listeningText, { color: "#dc2626" }]}>Listening... speak clearly</Text>
+              </View>
             )}
+            {voiceInput.state === "error" && (
+              <Text style={[styles.errorHint, { color: colors.mutedForeground }]}>
+                Voice not supported on this browser. Type a food name instead.
+              </Text>
+            )}
+          </View>
+        ) : (
+          <View style={[styles.searchCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={[styles.restaurantHint, { backgroundColor: colors.secondary }]}>
+              <Feather name="map-pin" size={13} color={colors.primary} />
+              <Text style={[styles.restaurantHintText, { color: colors.mutedForeground }]}>
+                Enter a restaurant and menu item to check if it fits your CKD diet
+              </Text>
+            </View>
+
+            <View style={[styles.inputRow, { borderColor: colors.border, marginTop: 12 }]}>
+              <Feather name="map-pin" size={18} color={colors.mutedForeground} style={{ marginRight: 8 }} />
+              <TextInput
+                style={[styles.input, { color: colors.foreground }]}
+                value={restaurantInput}
+                onChangeText={setRestaurantInput}
+                placeholder="Restaurant (e.g. Chick-fil-A)"
+                placeholderTextColor={colors.mutedForeground}
+                returnKeyType="next"
+                editable={!isBusy}
+                testID="restaurant-name-input"
+              />
+              {restaurantInput.length > 0 && (
+                <TouchableOpacity onPress={() => setRestaurantInput("")} style={{ padding: 4 }}>
+                  <Feather name="x" size={16} color={colors.mutedForeground} />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <View style={[styles.inputRow, { borderColor: colors.border, marginTop: 10 }]}>
+              <Feather name="coffee" size={18} color={colors.mutedForeground} style={{ marginRight: 8 }} />
+              <TextInput
+                style={[styles.input, { color: colors.foreground }]}
+                value={menuItemInput}
+                onChangeText={setMenuItemInput}
+                placeholder="Menu item (e.g. Spicy Chicken Sandwich)"
+                placeholderTextColor={colors.mutedForeground}
+                returnKeyType="search"
+                onSubmitEditing={() => handleRestaurantCheck()}
+                editable={!isBusy}
+                testID="menu-item-input"
+              />
+              {menuItemInput.length > 0 && (
+                <TouchableOpacity onPress={() => setMenuItemInput("")} style={{ padding: 4 }}>
+                  <Feather name="x" size={16} color={colors.mutedForeground} />
+                </TouchableOpacity>
+              )}
+            </View>
 
             <TouchableOpacity
-              style={[styles.checkBtn, { backgroundColor: colors.primary, opacity: isBusy ? 0.7 : 1 }]}
-              onPress={() => handleCheck()}
-              disabled={isBusy || !foodInput.trim()}
-              testID="food-check-button"
+              style={[styles.restaurantCheckBtn, { backgroundColor: colors.primary, opacity: isBusy ? 0.7 : 1, marginTop: 12 }]}
+              onPress={() => handleRestaurantCheck()}
+              disabled={isBusy || !restaurantInput.trim() || !menuItemInput.trim()}
+              testID="restaurant-check-button"
             >
               {isBusy ? (
                 <ActivityIndicator size="small" color="#ffffff" />
               ) : (
-                <Text style={styles.checkBtnText}>Check</Text>
+                <>
+                  <Feather name="check-circle" size={16} color="#ffffff" />
+                  <Text style={styles.checkBtnText}>Check Menu Item</Text>
+                </>
               )}
             </TouchableOpacity>
           </View>
-
-          {voiceInput.state === "listening" && (
-            <View style={[styles.listeningBanner, { backgroundColor: "#fef2f2" }]}>
-              <Feather name="mic" size={13} color="#ef4444" />
-              <Text style={[styles.listeningText, { color: "#dc2626" }]}>Listening... speak clearly</Text>
-            </View>
-          )}
-          {voiceInput.state === "error" && (
-            <Text style={[styles.errorHint, { color: colors.mutedForeground }]}>
-              Voice not supported on this browser. Type a food name instead.
-            </Text>
-          )}
-        </View>
+        )}
 
         {isBusy ? (
           <View style={[styles.skeletonCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            {mode === "restaurant" && (
+              <View style={[styles.skeletonAiNote, { backgroundColor: colors.secondary }]}>
+                <Feather name="cpu" size={13} color={colors.primary} />
+                <Text style={[styles.skeletonAiText, { color: colors.mutedForeground }]}>
+                  Checking restaurant nutritional data...
+                </Text>
+              </View>
+            )}
             <SkeletonBlock height={100} color={colors.border} />
             <SkeletonBlock height={16} widthPct={60} color={colors.border} />
             <SkeletonBlock height={12} color={colors.border} />
             <SkeletonBlock height={12} widthPct={80} color={colors.border} />
           </View>
-        ) : checkMutation.isError ? (
+        ) : isError ? (
           <View style={[styles.errorCard, { backgroundColor: "#fef2f2", borderColor: "#fecaca" }]}>
             <Feather name="alert-circle" size={20} color="#ef4444" />
-            <Text style={styles.errorCardText}>
-              {checkMutation.error instanceof Error ? checkMutation.error.message : "Could not check this food. Please try again."}
-            </Text>
+            <Text style={styles.errorCardText}>{errorMessage}</Text>
           </View>
-        ) : (
+        ) : mode === "food" ? (
           <View style={styles.suggestionsSection}>
             <Text style={[styles.suggestionsLabel, { color: colors.mutedForeground }]}>Try these foods:</Text>
             <View style={styles.suggestions}>
@@ -240,6 +388,25 @@ export default function FoodCheckerScreen() {
               ))}
             </View>
           </View>
+        ) : (
+          <View style={styles.suggestionsSection}>
+            <Text style={[styles.suggestionsLabel, { color: colors.mutedForeground }]}>Try these examples:</Text>
+            <View style={styles.restaurantSuggestions}>
+              {RESTAURANT_SUGGESTIONS.map((s) => (
+                <TouchableOpacity
+                  key={`${s.restaurant}-${s.item}`}
+                  style={[styles.restaurantChip, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => handleRestaurantSuggestion(s.restaurant, s.item)}
+                >
+                  <View style={styles.restaurantChipInner}>
+                    <Text style={[styles.restaurantChipName, { color: colors.primary }]}>{s.restaurant}</Text>
+                    <Text style={[styles.restaurantChipItem, { color: colors.mutedForeground }]}>{s.item}</Text>
+                  </View>
+                  <Feather name="chevron-right" size={14} color={colors.mutedForeground} />
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
         )}
       </View>
 
@@ -249,7 +416,7 @@ export default function FoodCheckerScreen() {
             result={result}
             onDismiss={() => {
               setShowResult(false);
-              setFoodInput("");
+              if (mode === "food") setFoodInput("");
             }}
             onLogFood={() => {
               setShowResult(false);
@@ -282,28 +449,43 @@ export default function FoodCheckerScreen() {
 const styles = StyleSheet.create({
   outer: { flex: 1 },
   container: { flex: 1, paddingHorizontal: 20 },
-  headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 },
+  headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 },
   title: { fontSize: 26, fontFamily: "Rubik_700Bold" },
   subtitle: { fontSize: 14, fontFamily: "Rubik_400Regular", marginTop: 2 },
   trafficBadge: { flexDirection: "row", gap: 4, alignItems: "center", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20 },
   dot: { width: 10, height: 10, borderRadius: 5 },
+  modeToggle: {
+    flexDirection: "row", borderRadius: 14, borderWidth: 1, padding: 4, marginBottom: 16,
+  },
+  modeBtn: {
+    flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center",
+    gap: 6, paddingVertical: 9, borderRadius: 10,
+  },
+  modeBtnText: { fontSize: 14, fontFamily: "Rubik_600SemiBold" },
   searchCard: {
-    borderRadius: 20, borderWidth: 1, padding: 16, marginBottom: 20,
+    borderRadius: 20, borderWidth: 1, padding: 16, marginBottom: 16,
     shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 8, elevation: 2,
   },
-  inputRow: { flexDirection: "row", alignItems: "center", borderWidth: 1.5, borderRadius: 14, paddingHorizontal: 14, height: 52, marginBottom: 12 },
+  restaurantHint: {
+    flexDirection: "row", alignItems: "flex-start", gap: 6, padding: 10, borderRadius: 10,
+  },
+  restaurantHintText: { flex: 1, fontSize: 12, fontFamily: "Rubik_400Regular", lineHeight: 17 },
+  inputRow: { flexDirection: "row", alignItems: "center", borderWidth: 1.5, borderRadius: 14, paddingHorizontal: 14, height: 52 },
   input: { flex: 1, fontSize: 16, fontFamily: "Rubik_400Regular" },
-  qtyRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  qtyRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 12 },
   qtyLabel: { fontSize: 13, fontFamily: "Rubik_400Regular" },
   qtyInput: { borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 10, height: 40, minWidth: 64, alignItems: "center", justifyContent: "center" },
   qtyText: { fontSize: 14, fontFamily: "Rubik_500Medium", textAlign: "center" },
   micBtn: { width: 40, height: 40, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   checkBtn: { flex: 1, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  restaurantCheckBtn: { height: 48, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   checkBtnText: { color: "#ffffff", fontSize: 15, fontFamily: "Rubik_600SemiBold" },
   listeningBanner: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10, padding: 8, borderRadius: 8 },
   listeningText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
   errorHint: { fontSize: 12, fontFamily: "Rubik_400Regular", marginTop: 8, textAlign: "center" },
   skeletonCard: { borderRadius: 20, borderWidth: 1, padding: 20 },
+  skeletonAiNote: { flexDirection: "row", alignItems: "center", gap: 6, padding: 10, borderRadius: 10, marginBottom: 14 },
+  skeletonAiText: { fontSize: 12, fontFamily: "Rubik_400Regular", flex: 1 },
   errorCard: { flexDirection: "row", gap: 10, alignItems: "center", borderRadius: 14, borderWidth: 1, padding: 16 },
   errorCardText: { flex: 1, fontSize: 14, fontFamily: "Rubik_400Regular", color: "#dc2626", lineHeight: 20 },
   suggestionsSection: { flex: 1 },
@@ -311,4 +493,9 @@ const styles = StyleSheet.create({
   suggestions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   suggestionChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
   suggestionText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
+  restaurantSuggestions: { gap: 8 },
+  restaurantChip: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, borderWidth: 1 },
+  restaurantChipInner: { flex: 1 },
+  restaurantChipName: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
+  restaurantChipItem: { fontSize: 12, fontFamily: "Rubik_400Regular", marginTop: 1 },
 });

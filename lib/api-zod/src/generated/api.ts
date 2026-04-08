@@ -14,3 +14,51 @@ import * as zod from "zod";
 export const HealthCheckResponse = zod.object({
   status: zod.string(),
 });
+
+/**
+ * Checks if a specific restaurant menu item is safe for a CKD patient, and provides the best kidney-friendly alternative if it is not.
+ * @summary Check a restaurant menu item
+ */
+
+export const RestaurantCheckBody = zod.object({
+  restaurant_name: zod
+    .string()
+    .min(1)
+    .describe('Name of the restaurant (e.g. \"Chick-fil-A\")'),
+  menu_item: zod
+    .string()
+    .min(1)
+    .describe('Name of the menu item (e.g. \"Spicy Chicken Sandwich\")'),
+});
+
+export const RestaurantCheckResponse = zod.object({
+  food_name: zod.string(),
+  restaurant_name: zod.string(),
+  safety_rating: zod.enum(["Green", "Yellow", "Red"]),
+  nutrient_breakdown: zod
+    .object({
+      calories: zod.number().optional(),
+      protein_g: zod.number().optional(),
+      potassium_mg: zod.number().optional(),
+      sodium_mg: zod.number().optional(),
+      phosphorus_mg: zod.number().optional(),
+      fluid_ml: zod.number().optional(),
+    })
+    .nullish(),
+  portion_guidance: zod.string(),
+  explanation: zod.string(),
+  personalized: zod.boolean(),
+  warnings: zod.array(zod.string()),
+  ai_generated: zod.boolean(),
+  best_alternative: zod
+    .object({
+      item_name: zod.string(),
+      reason: zod.string(),
+      potassium_mg: zod.number().nullish(),
+      sodium_mg: zod.number().nullish(),
+      phosphorus_mg: zod.number().nullish(),
+      protein_g: zod.number().nullish(),
+      calories: zod.number().nullish(),
+    })
+    .nullish(),
+});

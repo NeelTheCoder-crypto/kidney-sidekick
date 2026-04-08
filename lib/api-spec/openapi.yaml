@@ -24,6 +24,29 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /food/restaurant-check:
+    post:
+      operationId: restaurantCheck
+      tags: [food]
+      summary: Check a restaurant menu item
+      description: Checks if a specific restaurant menu item is safe for a CKD patient, and provides the best kidney-friendly alternative if it is not.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestaurantCheckRequest"
+      responses:
+        "200":
+          description: Restaurant item check result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantCheckResult"
+        "400":
+          description: Invalid request
+        "500":
+          description: Server error
 components:
   schemas:
     HealthStatus:
@@ -33,4 +56,93 @@ components:
           type: string
       required:
         - status
+    RestaurantCheckRequest:
+      type: object
+      properties:
+        restaurant_name:
+          type: string
+          minLength: 1
+          description: Name of the restaurant (e.g. "Chick-fil-A")
+        menu_item:
+          type: string
+          minLength: 1
+          description: Name of the menu item (e.g. "Spicy Chicken Sandwich")
+      required:
+        - restaurant_name
+        - menu_item
+    BestAlternative:
+      type: object
+      properties:
+        item_name:
+          type: string
+        reason:
+          type: string
+        potassium_mg:
+          type: number
+          nullable: true
+        sodium_mg:
+          type: number
+          nullable: true
+        phosphorus_mg:
+          type: number
+          nullable: true
+        protein_g:
+          type: number
+          nullable: true
+        calories:
+          type: number
+          nullable: true
+      required:
+        - item_name
+        - reason
+    RestaurantCheckResult:
+      type: object
+      properties:
+        food_name:
+          type: string
+        restaurant_name:
+          type: string
+        safety_rating:
+          type: string
+          enum: [Green, Yellow, Red]
+        nutrient_breakdown:
+          type: object
+          nullable: true
+          properties:
+            calories:
+              type: number
+            protein_g:
+              type: number
+            potassium_mg:
+              type: number
+            sodium_mg:
+              type: number
+            phosphorus_mg:
+              type: number
+            fluid_ml:
+              type: number
+        portion_guidance:
+          type: string
+        explanation:
+          type: string
+        personalized:
+          type: boolean
+        warnings:
+          type: array
+          items:
+            type: string
+        ai_generated:
+          type: boolean
+        best_alternative:
+          $ref: "#/components/schemas/BestAlternative"
+          nullable: true
+      required:
+        - food_name
+        - restaurant_name
+        - safety_rating
+        - portion_guidance
+        - explanation
+        - warnings
+        - ai_generated
+        - personalized
 

@@ -1,6 +1,7 @@
 import { openai } from "@workspace/integrations-openai-ai-server";
 
 const AI_TIMEOUT_MS = 2_500;
+const RESTAURANT_TIMEOUT_MS = 10_000;
 const OCR_TIMEOUT_MS = 15_000;
 
 export interface LabOCRResult {
@@ -351,6 +352,172 @@ Patient profile:
   const prompt = `${mealStr}\n\nPatient question: ${question}`;
   const answer = await callAI(prompt, systemWithContext);
   return answer || "I was unable to answer that question. Please consult your renal dietitian.";
+}
+
+const RESTAURANT_CHECK_SYSTEM = `You are a clinical nutrition assistant specialized in Chronic Kidney Disease (CKD) dietary guidelines.
+You have knowledge of real restaurant menu items and their nutritional content.
+Your job is to assess whether a specific menu item from a restaurant is safe for a CKD patient.
+
+CKD dietary limits:
+- Potassium: 2000–3000 mg/day (lower for stages 4–5/dialysis)
+- Sodium: ≤ 2300 mg/day for all stages
+- Phosphorus: 800–1000 mg/day
+- Protein: 0.55–0.8 g/kg/day (higher for dialysis: 1.0–1.2 g/kg/day)
+
+Traffic-light ratings:
+- Green: Safe, low in restricted nutrients
+- Yellow: Moderate — eat in limited quantities
+- Red: High in one or more restricted nutrients — avoid or strictly limit
+
+Comorbidities to consider:
+- Diabetes: limit simple sugars, refined carbs
+- Hypertension: reduce sodium further
+- Heart disease: limit saturated fat
+
+Use your best knowledge of the restaurant's actual menu and nutrition data.
+If you are not certain of exact values, provide your best clinical estimate.
+Respond ONLY with valid JSON. No markdown, no explanation outside the JSON.`;
+
+const RESTAURANT_ALTERNATIVE_SYSTEM = `You are a renal dietitian helping CKD patients find kidney-friendly alternatives at restaurants.
+You know real restaurant menus and their nutritional content.
+Your job is to recommend the single best kidney-friendly menu item from the same restaurant as an alternative.
+
+Focus on items that are:
+- Lower in potassium, sodium, and phosphorus
+- Reasonable in protein (not excessively high)
+- Actually available on the restaurant's current menu
+
+Respond ONLY with valid JSON. No markdown, no explanation outside the JSON.`;
+
+export interface RestaurantCheckAIResult {
+  safety_rating: "Green" | "Yellow" | "Red";
+  calories: number;
+  protein_g: number;
+  potassium_mg: number;
+  sodium_mg: number;
+  phosphorus_mg: number;
+  fluid_ml: number;
+  explanation: string;
+  portion_guidance: string;
+}
+
+export interface RestaurantAlternativeAIResult {
+  item_name: string;
+  reason: string;
+  potassium_mg: number;
+  sodium_mg: number;
+  phosphorus_mg: number;
+  protein_g: number;
+  calories: number;
+}
+
+async function callAIWithTimeout(
+  prompt: string,
+  systemPrompt: string,
+  timeoutMs: number,
+  model = "gpt-4o"
+): Promise<string> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= 1; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const raw = await openai.chat.completions.create(
+        {
+          model,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: prompt },
+          ],
+        },
+        { signal: controller.signal }
+      );
+      clearTimeout(timer);
+      return raw.choices[0]?.message?.content || "";
+    } catch (err: unknown) {
+      clearTimeout(timer);
+      lastErr = err;
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const isRateLimit = errMsg.toLowerCase().includes("rate limit") || errMsg.includes("429");
+      const isNetwork = errMsg.includes("ECONNRESET") || errMsg.includes("ETIMEDOUT");
+      if ((!isRateLimit && !isNetwork) || attempt === 1) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+  throw lastErr;
+}
+
+export async function checkRestaurantItemWithAI(
+  restaurantName: string,
+  menuItem: string,
+  context: UserAIContext
+): Promise<RestaurantCheckAIResult> {
+  const comorbStr = context.comorbidities.length > 0 ? context.comorbidities.join(", ") : "none";
+  const threshStr = Object.entries(context.thresholds)
+    .filter(([, v]) => v != null)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join(", ");
+
+  const prompt = `Assess the following restaurant menu item for a CKD patient:
+
+Restaurant: ${restaurantName}
+Menu item: ${menuItem}
+CKD Stage: ${context.ckd_stage}${context.dialysis_type && context.dialysis_type !== "none" ? ` (on ${context.dialysis_type} dialysis)` : ""}
+Comorbidities: ${comorbStr}
+Daily nutrient limits: ${threshStr || "standard NKF/KDOQI guidelines"}
+Patient weight: ${context.weight_kg}kg
+
+Use the actual nutritional content of "${menuItem}" from ${restaurantName} as served (standard portion).
+Return JSON with this exact structure:
+{
+  "safety_rating": "Green" | "Yellow" | "Red",
+  "calories": <number>,
+  "protein_g": <number>,
+  "potassium_mg": <number>,
+  "sodium_mg": <number>,
+  "phosphorus_mg": <number>,
+  "fluid_ml": <number>,
+  "explanation": "<1-2 sentence clinical explanation referencing the specific restaurant item>",
+  "portion_guidance": "<specific advice for CKD patient, e.g. skip the sauce, order grilled not fried>"
+}`;
+
+  const content = await callAIWithTimeout(prompt, RESTAURANT_CHECK_SYSTEM, RESTAURANT_TIMEOUT_MS);
+  return JSON.parse(extractJSON(content)) as RestaurantCheckAIResult;
+}
+
+export async function getRestaurantAlternativeWithAI(
+  restaurantName: string,
+  currentItem: string,
+  currentRating: "Green" | "Yellow" | "Red",
+  context: UserAIContext
+): Promise<RestaurantAlternativeAIResult> {
+  const comorbStr = context.comorbidities.length > 0 ? context.comorbidities.join(", ") : "none";
+  const threshStr = Object.entries(context.thresholds)
+    .filter(([, v]) => v != null)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join(", ");
+
+  const prompt = `A CKD patient wants to eat at ${restaurantName} but "${currentItem}" was rated ${currentRating} (not safe/borderline).
+
+Patient profile:
+- CKD Stage: ${context.ckd_stage}${context.dialysis_type && context.dialysis_type !== "none" ? ` (on ${context.dialysis_type} dialysis)` : ""}
+- Comorbidities: ${comorbStr}
+- Daily nutrient limits: ${threshStr || "standard NKF/KDOQI guidelines"}
+
+Recommend the single best kidney-friendly alternative menu item from ${restaurantName}'s actual menu.
+Return JSON with this exact structure:
+{
+  "item_name": "<exact menu item name at ${restaurantName}>",
+  "reason": "<1-2 sentence explanation of why this is better for CKD, referencing key nutrient differences>",
+  "potassium_mg": <estimated mg for standard serving>,
+  "sodium_mg": <estimated mg for standard serving>,
+  "phosphorus_mg": <estimated mg for standard serving>,
+  "protein_g": <estimated g for standard serving>,
+  "calories": <estimated calories for standard serving>
+}`;
+
+  const content = await callAIWithTimeout(prompt, RESTAURANT_ALTERNATIVE_SYSTEM, RESTAURANT_TIMEOUT_MS);
+  return JSON.parse(extractJSON(content)) as RestaurantAlternativeAIResult;
 }
 
 export async function generateInsights(

@@ -8,7 +8,7 @@ import {
 } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import { verifyToken } from "../middlewares/auth";
-import { checkFoodWithAI } from "../lib/ai";
+import { checkFoodWithAI, checkRestaurantItemWithAI, getRestaurantAlternativeWithAI } from "../lib/ai";
 import { getUserAIContext } from "../lib/userContext";
 import { makerCheckerFoodCheck } from "../lib/makerChecker";
 
@@ -486,6 +486,160 @@ router.post("/food/check", async (req, res) => {
     warnings,
     ai_generated: false,
   });
+});
+
+const RestaurantCheckRequestSchema = z.object({
+  restaurant_name: z.string().min(1),
+  menu_item: z.string().min(1),
+});
+
+router.post("/food/restaurant-check", async (req, res) => {
+  const authHeader = req.headers["authorization"];
+  const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
+
+  let userId: string | null = null;
+  if (token) {
+    const payload = verifyToken(token);
+    if (payload) userId = payload.user_id;
+  }
+
+  const parse = RestaurantCheckRequestSchema.safeParse(req.body);
+  if (!parse.success) {
+    res.status(400).json({ error: "Invalid request body", details: parse.error.issues });
+    return;
+  }
+
+  const { restaurant_name, menu_item } = parse.data;
+
+  let excludedFoods: string[] = [];
+  let thresholds: { potassium_mg_max?: number | null; sodium_mg_max?: number | null; protein_g_max?: number | null; phosphorus_mg_max?: number | null } = {};
+  let todayTotals: { total_potassium_mg?: number | null; total_sodium_mg?: number | null; total_protein_g?: number | null; total_phosphorus_mg?: number | null } = {};
+
+  if (userId) {
+    const [exclusionRows, thresholdRow, todayLog] = await Promise.all([
+      db.select({ food_item: foodExclusionsTable.food_item }).from(foodExclusionsTable).where(eq(foodExclusionsTable.user_id, userId)),
+      db.select().from(nutrientThresholdsTable).where(eq(nutrientThresholdsTable.user_id, userId)).limit(1),
+      db.select().from(dailyLogsTable).where(and(
+        eq(dailyLogsTable.user_id, userId),
+        eq(dailyLogsTable.log_date, new Date().toISOString().slice(0, 10))
+      )).limit(1),
+    ]);
+    excludedFoods = exclusionRows.map((r) => r.food_item.toLowerCase());
+    if (thresholdRow[0]) thresholds = thresholdRow[0];
+    if (todayLog[0]) todayTotals = todayLog[0];
+  }
+
+  const isExcluded = excludedFoods.some(
+    (ex) => menu_item.toLowerCase().includes(ex) || ex.includes(menu_item.toLowerCase())
+  );
+
+  if (isExcluded) {
+    res.json({
+      food_name: menu_item,
+      restaurant_name,
+      safety_rating: "Red",
+      nutrient_breakdown: null,
+      portion_guidance: "This food is on your personal exclusion list.",
+      explanation: `"${menu_item}" contains an ingredient on your exclusion list. Please review your dietary restrictions.`,
+      personalized: true,
+      warnings: ["This food is on your personal exclusion list"],
+      ai_generated: true,
+      best_alternative: null,
+    });
+    return;
+  }
+
+  const aiContext = userId
+    ? await getUserAIContext(userId, true).catch(() => null)
+    : {
+        ckd_stage: 3,
+        weight_kg: 70,
+        dialysis_type: null,
+        comorbidities: [],
+        thresholds: {},
+        today_totals: {},
+      };
+
+  if (!aiContext) {
+    res.status(500).json({ error: "Could not load user profile" });
+    return;
+  }
+
+  try {
+    const aiResult = await checkRestaurantItemWithAI(restaurant_name, menu_item, aiContext);
+
+    const nutrients = {
+      protein_g: aiResult.protein_g,
+      potassium_mg: aiResult.potassium_mg,
+      sodium_mg: aiResult.sodium_mg,
+      phosphorus_mg: aiResult.phosphorus_mg,
+    };
+
+    let finalRating = aiResult.safety_rating;
+    let warnings: string[] = [];
+
+    if (userId) {
+      const checked = await makerCheckerFoodCheck(
+        userId,
+        aiResult.safety_rating,
+        nutrients,
+        thresholds,
+        todayTotals,
+        false
+      );
+      finalRating = checked.rating;
+      warnings = checked.warnings;
+    } else {
+      const check = (nutrientLabel: string, itemAmount: number, max: number | null | undefined) => {
+        if (!max) return;
+        const pct = itemAmount / max;
+        if (pct > 0.5) {
+          warnings.push(`This item contains a significant portion of a typical daily ${nutrientLabel} limit`);
+        }
+      };
+      check("sodium", aiResult.sodium_mg, 2300);
+      check("potassium", aiResult.potassium_mg, 2500);
+      check("phosphorus", aiResult.phosphorus_mg, 900);
+    }
+
+    let best_alternative = null;
+    if (finalRating === "Yellow" || finalRating === "Red") {
+      try {
+        best_alternative = await getRestaurantAlternativeWithAI(
+          restaurant_name,
+          menu_item,
+          finalRating,
+          aiContext
+        );
+      } catch {
+        best_alternative = null;
+      }
+    }
+
+    res.json({
+      food_name: menu_item,
+      restaurant_name,
+      safety_rating: finalRating,
+      nutrient_breakdown: {
+        calories: aiResult.calories,
+        protein_g: aiResult.protein_g,
+        potassium_mg: aiResult.potassium_mg,
+        sodium_mg: aiResult.sodium_mg,
+        phosphorus_mg: aiResult.phosphorus_mg,
+        fluid_ml: aiResult.fluid_ml,
+      },
+      portion_guidance: aiResult.portion_guidance,
+      explanation: aiResult.explanation,
+      personalized: !!userId,
+      warnings,
+      ai_generated: true,
+      best_alternative,
+    });
+  } catch {
+    res.status(500).json({
+      error: "Could not check this restaurant item. Please try again.",
+    });
+  }
 });
 
 export default router;

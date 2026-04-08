@@ -11,8 +11,19 @@ import { useColors } from "@/hooks/useColors";
 
 type SafetyRating = "Green" | "Yellow" | "Red";
 
+export interface BestAlternative {
+  item_name: string;
+  reason: string;
+  potassium_mg?: number;
+  sodium_mg?: number;
+  phosphorus_mg?: number;
+  protein_g?: number;
+  calories?: number;
+}
+
 export interface FoodCheckResult {
   food_name: string;
+  restaurant_name?: string;
   safety_rating: SafetyRating;
   quantity_g?: number;
   meal_type?: string | null;
@@ -29,6 +40,7 @@ export interface FoodCheckResult {
   warnings: string[];
   ai_generated?: boolean;
   personalized?: boolean;
+  best_alternative?: BestAlternative | null;
 }
 
 interface FoodResultCardProps {
@@ -81,6 +93,9 @@ export function FoodResultCard({ result, onDismiss, onLogFood }: FoodResultCardP
         <Feather name={cfg.icon} size={48} color={cfg.fg} />
         <Text style={[styles.heroLabel, { color: cfg.fg }]}>{cfg.label}</Text>
         <Text style={[styles.heroDesc, { color: cfg.fg }]}>{cfg.desc}</Text>
+        {result.restaurant_name && (
+          <Text style={[styles.heroRestaurant, { color: `${cfg.fg}cc` }]}>{result.restaurant_name}</Text>
+        )}
         <Text style={[styles.heroFood, { color: cfg.fg }]}>{result.food_name}</Text>
         {result.quantity_g && (
           <Text style={[styles.heroQty, { color: `${cfg.fg}bb` }]}>{result.quantity_g}g portion</Text>
@@ -124,6 +139,45 @@ export function FoodResultCard({ result, onDismiss, onLogFood }: FoodResultCardP
           </View>
         )}
 
+        {result.best_alternative && (
+          <View style={[styles.card, styles.altCard, { backgroundColor: "#f0fdf4", borderColor: "#bbf7d0" }]}>
+            <View style={styles.altHeader}>
+              <Feather name="thumbs-up" size={16} color="#16a34a" />
+              <Text style={[styles.sectionTitle, { color: "#16a34a", marginBottom: 0 }]}>Better Option at {result.restaurant_name}</Text>
+            </View>
+            <Text style={styles.altItemName}>{result.best_alternative.item_name}</Text>
+            <Text style={styles.altReason}>{result.best_alternative.reason}</Text>
+            {(result.best_alternative.potassium_mg != null || result.best_alternative.sodium_mg != null || result.best_alternative.phosphorus_mg != null) && (
+              <View style={styles.altNutrients}>
+                {result.best_alternative.potassium_mg != null && (
+                  <View style={styles.altNutrientChip}>
+                    <Text style={styles.altNutrientLabel}>K</Text>
+                    <Text style={styles.altNutrientVal}>{result.best_alternative.potassium_mg}mg</Text>
+                  </View>
+                )}
+                {result.best_alternative.sodium_mg != null && (
+                  <View style={styles.altNutrientChip}>
+                    <Text style={styles.altNutrientLabel}>Na</Text>
+                    <Text style={styles.altNutrientVal}>{result.best_alternative.sodium_mg}mg</Text>
+                  </View>
+                )}
+                {result.best_alternative.phosphorus_mg != null && (
+                  <View style={styles.altNutrientChip}>
+                    <Text style={styles.altNutrientLabel}>P</Text>
+                    <Text style={styles.altNutrientVal}>{result.best_alternative.phosphorus_mg}mg</Text>
+                  </View>
+                )}
+                {result.best_alternative.protein_g != null && (
+                  <View style={styles.altNutrientChip}>
+                    <Text style={styles.altNutrientLabel}>Protein</Text>
+                    <Text style={styles.altNutrientVal}>{result.best_alternative.protein_g}g</Text>
+                  </View>
+                )}
+              </View>
+            )}
+          </View>
+        )}
+
         <View style={styles.actionRow}>
           <TouchableOpacity
             style={[styles.dismissBtn, { borderColor: colors.border }]}
@@ -152,7 +206,8 @@ const styles = StyleSheet.create({
   closeBtn: { position: "absolute", top: 16, right: 16, width: 36, height: 36, alignItems: "center", justifyContent: "center" },
   heroLabel: { fontSize: 22, fontFamily: "Rubik_700Bold", marginTop: 8 },
   heroDesc: { fontSize: 14, fontFamily: "Rubik_400Regular", opacity: 0.85 },
-  heroFood: { fontSize: 18, fontFamily: "Rubik_600SemiBold", marginTop: 12, textAlign: "center" },
+  heroRestaurant: { fontSize: 12, fontFamily: "Rubik_500Medium", marginTop: 10, letterSpacing: 0.5, textTransform: "uppercase" },
+  heroFood: { fontSize: 18, fontFamily: "Rubik_600SemiBold", marginTop: 4, textAlign: "center" },
   heroQty: { fontSize: 13, fontFamily: "Rubik_400Regular" },
   body: { flex: 1, paddingHorizontal: 20, paddingTop: 16 },
   card: {
@@ -174,4 +229,12 @@ const styles = StyleSheet.create({
   dismissBtnText: { fontSize: 14, fontFamily: "Rubik_500Medium" },
   logBtn: { flex: 1, height: 48, borderRadius: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
   logBtnText: { fontSize: 14, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
+  altCard: { gap: 0 },
+  altHeader: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 10 },
+  altItemName: { fontSize: 16, fontFamily: "Rubik_600SemiBold", color: "#15803d", marginBottom: 6 },
+  altReason: { fontSize: 13, fontFamily: "Rubik_400Regular", color: "#166534", lineHeight: 19, marginBottom: 10 },
+  altNutrients: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  altNutrientChip: { backgroundColor: "#dcfce7", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, alignItems: "center" },
+  altNutrientLabel: { fontSize: 10, fontFamily: "Rubik_500Medium", color: "#15803d", textTransform: "uppercase" },
+  altNutrientVal: { fontSize: 13, fontFamily: "Rubik_600SemiBold", color: "#166534" },
 });
