@@ -399,7 +399,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 function InputBox({
-  value, onChangeText, placeholder, keyboardType, secureTextEntry, icon, colors, onPressIcon,
+  value, onChangeText, placeholder, keyboardType, secureTextEntry, icon, colors, onPressIcon, selectTextOnFocus, autoComplete,
 }: {
   value: string;
   onChangeText: (v: string) => void;
@@ -409,6 +409,8 @@ function InputBox({
   icon?: keyof typeof Feather.glyphMap;
   colors: ReturnType<typeof useColors>;
   onPressIcon?: () => void;
+  selectTextOnFocus?: boolean;
+  autoComplete?: string;
 }) {
   return (
     <View style={[fStyles.inputWrap, { borderColor: colors.border, backgroundColor: colors.background }]}>
@@ -421,6 +423,9 @@ function InputBox({
         placeholderTextColor={colors.mutedForeground}
         keyboardType={keyboardType}
         secureTextEntry={secureTextEntry}
+        selectTextOnFocus={selectTextOnFocus}
+        autoComplete={autoComplete as never}
+        autoCorrect={false}
       />
       {onPressIcon && (
         <TouchableOpacity onPress={onPressIcon} style={{ padding: 4 }}>
@@ -523,13 +528,13 @@ function Step2({ colors, form, update }: { colors: ReturnType<typeof useColors>;
       <View style={styles.row2}>
         <View style={{ flex: 1 }}>
           <Field label="Height (cm)">
-            <InputBox value={form.height_cm} onChangeText={(v) => update("height_cm", v)} placeholder="170" keyboardType="numeric" icon="trending-up" colors={colors} />
+            <InputBox value={form.height_cm} onChangeText={(v) => update("height_cm", v)} placeholder="170" keyboardType="numeric" icon="trending-up" colors={colors} selectTextOnFocus autoComplete="off" />
           </Field>
         </View>
         <View style={{ width: 12 }} />
         <View style={{ flex: 1 }}>
           <Field label="Weight (kg)">
-            <InputBox value={form.weight_kg} onChangeText={(v) => update("weight_kg", v)} placeholder="70" keyboardType="decimal-pad" icon="droplet" colors={colors} />
+            <InputBox value={form.weight_kg} onChangeText={(v) => update("weight_kg", v)} placeholder="70" keyboardType="numeric" icon="droplet" colors={colors} selectTextOnFocus autoComplete="off" />
           </Field>
         </View>
       </View>
