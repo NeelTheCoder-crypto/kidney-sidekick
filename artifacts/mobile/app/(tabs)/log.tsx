@@ -103,6 +103,7 @@ function parseVoicePhrase(text: string): Partial<{ food_name: string; servings: 
     food_name = food_name.replace(/\s*for\s+(breakfast|lunch|dinner|snack).*$/i, "").trim();
     food_name = food_name.replace(/\s*at\s+(breakfast|lunch|dinner|snack).*$/i, "").trim();
     food_name = food_name.replace(/^\d+(?:\.\d+)?\s+(?:serving|servings|portion|portions)\s+of\s+/i, "").trim();
+    food_name = food_name.replace(/^(?:half\s+(?:a\s+)?|a\s+)(?:serving|portion)\s+of\s+/i, "").trim();
     if (!food_name) food_name = undefined;
   }
 

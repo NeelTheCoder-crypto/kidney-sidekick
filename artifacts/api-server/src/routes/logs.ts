@@ -4,6 +4,7 @@ import { db } from "@workspace/db";
 import { dailyLogsTable, loggedFoodsTable, nutrientThresholdsTable } from "@workspace/db";
 import { eq, and, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
+import { findFood, scaleNutrients } from "../lib/foodDatabase";
 
 const router: IRouter = Router();
 
@@ -49,7 +50,8 @@ router.get("/logs/daily", requireAuth, async (req, res) => {
         .select()
         .from(loggedFoodsTable)
         .where(eq(loggedFoodsTable.log_id, log.log_id));
-      return { ...log, foods };
+      const mappedFoods = foods.map(({ quantity, ...rest }) => ({ ...rest, servings: quantity }));
+      return { ...log, foods: mappedFoods };
     })
   );
 
@@ -72,7 +74,25 @@ router.post("/logs/daily", requireAuth, async (req, res) => {
 
   const { log_date, foods } = parse.data;
 
-  const totals = foods.reduce(
+  const resolvedFoods = foods.map((f) => {
+    const needsNutrients =
+      f.calories == null &&
+      f.protein_g == null &&
+      f.potassium_mg == null &&
+      f.sodium_mg == null &&
+      f.phosphorus_mg == null;
+
+    if (needsNutrients && f.servings != null) {
+      const entry = findFood(f.food_name);
+      if (entry) {
+        const scaled = scaleNutrients(entry, f.servings);
+        return { ...f, ...scaled };
+      }
+    }
+    return f;
+  });
+
+  const totals = resolvedFoods.reduce(
     (acc, f) => ({
       total_calories: (acc.total_calories ?? 0) + (f.calories ?? 0),
       total_protein_g: (acc.total_protein_g ?? 0) + (f.protein_g ?? 0),
@@ -121,8 +141,22 @@ router.post("/logs/daily", requireAuth, async (req, res) => {
 
   const loggedFoods = await db
     .insert(loggedFoodsTable)
-    .values(foods.map((f) => ({ log_id: log.log_id, ...f })))
+    .values(
+      resolvedFoods.map((f) => ({
+        log_id: log.log_id,
+        meal_type: f.meal_type,
+        food_name: f.food_name,
+        quantity: f.servings ?? null,
+        calories: f.calories ?? null,
+        protein_g: f.protein_g ?? null,
+        potassium_mg: f.potassium_mg ?? null,
+        sodium_mg: f.sodium_mg ?? null,
+        phosphorus_mg: f.phosphorus_mg ?? null,
+        fluid_ml: f.fluid_ml ?? null,
+      }))
+    )
     .returning();
+  const mappedFoods = loggedFoods.map(({ quantity, ...rest }) => ({ ...rest, servings: quantity }));
 
   const [thresholds] = await db
     .select()
@@ -149,7 +183,7 @@ router.post("/logs/daily", requireAuth, async (req, res) => {
   res.status(201).json({
     message: "Food logged successfully",
     log,
-    foods: loggedFoods,
+    foods: mappedFoods,
     warnings,
     thresholds: thresholds ?? null,
   });
