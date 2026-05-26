@@ -38,11 +38,6 @@ const CUISINE_OPTIONS = [
   "Indian", "Italian", "Middle Eastern", "Caribbean",
   "Japanese", "Chinese", "Thai", "Greek",
 ];
-const SEVERITY_OPTIONS = [
-  { value: "mild" as const, label: "Mild" },
-  { value: "moderate" as const, label: "Moderate" },
-  { value: "severe" as const, label: "Severe" },
-];
 
 type NutrientLevel = "low" | "standard" | "high";
 
@@ -352,11 +347,6 @@ export default function RegisterScreen() {
               } else {
                 update("comorbidities", [...form.comorbidities, { comorbidity_name: name, severity: "mild" }]);
               }
-            }}
-            onSeverityChange={(name, severity) => {
-              update("comorbidities", form.comorbidities.map((c) =>
-                c.comorbidity_name === name ? { ...c, severity } : c
-              ));
             }}
             onCuisineToggle={(cuisine) => {
               if (form.top_cuisines.includes(cuisine)) {
@@ -731,12 +721,11 @@ function Step4({
 }
 
 function Step5({
-  colors, form, onComorbidityToggle, onSeverityChange, onCuisineToggle,
+  colors, form, onComorbidityToggle, onCuisineToggle,
 }: {
   colors: ReturnType<typeof useColors>;
   form: FormData;
   onComorbidityToggle: (name: string) => void;
-  onSeverityChange: (name: string, severity: "mild" | "moderate" | "severe") => void;
   onCuisineToggle: (cuisine: string) => void;
 }) {
   return (
@@ -759,28 +748,6 @@ function Step5({
           );
         })}
       </View>
-
-      {form.comorbidities.length > 0 && (
-        <View style={[styles.severityContainer, { borderColor: colors.border }]}>
-          <Text style={[styles.sectionLabel, { color: colors.foreground, marginBottom: 10 }]}>Severity</Text>
-          {form.comorbidities.map((c) => (
-            <View key={c.comorbidity_name} style={styles.severityRow}>
-              <Text style={[styles.comorbiditName, { color: colors.foreground }]}>{c.comorbidity_name}</Text>
-              <View style={styles.severityBtns}>
-                {SEVERITY_OPTIONS.map((s) => (
-                  <TouchableOpacity
-                    key={s.value}
-                    style={[styles.severityBtn, { borderColor: c.severity === s.value ? colors.primary : colors.border, backgroundColor: c.severity === s.value ? colors.secondary : "transparent" }]}
-                    onPress={() => onSeverityChange(c.comorbidity_name, s.value)}
-                  >
-                    <Text style={[styles.severityBtnText, { color: c.severity === s.value ? colors.primary : colors.mutedForeground }]}>{s.label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          ))}
-        </View>
-      )}
 
       <Text style={[styles.sectionLabel, { color: colors.foreground, marginTop: 20 }]}>
         Top 3 cuisine preferences <Text style={{ color: colors.primary }}>({form.top_cuisines.length}/3)</Text>
@@ -855,12 +822,6 @@ const styles = StyleSheet.create({
   chipGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
   chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20, borderWidth: 1.5 },
   chipText: { fontSize: 12, fontFamily: "Rubik_500Medium" },
-  severityContainer: { borderWidth: 1, borderRadius: 12, padding: 16, marginBottom: 8 },
-  severityRow: { marginBottom: 12 },
-  comorbiditName: { fontSize: 13, fontFamily: "Rubik_500Medium", marginBottom: 6 },
-  severityBtns: { flexDirection: "row", gap: 6 },
-  severityBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, borderWidth: 1.5 },
-  severityBtnText: { fontSize: 12, fontFamily: "Rubik_500Medium" },
   ageBadge: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, alignSelf: "flex-start" },
   ageText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
   nutrientCard: { borderWidth: 1.5, borderRadius: 14, padding: 14, marginBottom: 10 },
