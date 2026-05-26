@@ -100,7 +100,7 @@ const NUTRIENT_CONFIGS: Array<{
     unit: "ml/day",
     icon: "coffee",
     hint: "Critical for hemodialysis patients",
-    levels: { low: "500", standard: "1,500", high: "2,500" },
+    levels: { low: "1,000", standard: "1,500", high: "2,500" },
   },
 ];
 
