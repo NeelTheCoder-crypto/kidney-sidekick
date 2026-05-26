@@ -165,7 +165,7 @@ export default function HomeScreen() {
         ) : (
           <View style={styles.ringsGrid}>
             {ringData.map((r) => (
-              <NutrientRing key={r.label} {...r} size={90} strokeWidth={9} />
+              <NutrientRing key={r.label} {...r} size={100} strokeWidth={9} />
             ))}
           </View>
         )}
@@ -248,7 +248,7 @@ const styles = StyleSheet.create({
   },
   cardHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 20 },
   cardTitle: { fontSize: 17, fontFamily: "Rubik_600SemiBold" },
-  ringsGrid: { flexDirection: "row", justifyContent: "space-around", paddingVertical: 8 },
+  ringsGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-around", paddingVertical: 8, rowGap: 16 },
   errorState: { alignItems: "center", paddingVertical: 24, gap: 10 },
   errorText: { fontSize: 14, fontFamily: "Rubik_400Regular" },
   retryBtn: { paddingHorizontal: 20, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
