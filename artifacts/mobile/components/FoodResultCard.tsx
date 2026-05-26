@@ -56,6 +56,15 @@ const RATING_CONFIG: Record<SafetyRating, { bg: string; fg: string; icon: keyof 
   Red: { bg: "#ef4444", fg: "#ffffff", icon: "x-circle", label: "Avoid or Limit", desc: "High in restricted nutrients" },
 };
 
+function scaleServingLabel(label: string, servings: number): string {
+  if (servings === 1) return label;
+  return label.replace(/(\d+(?:\.\d+)?)/g, (match) => {
+    const scaled = parseFloat(match) * servings;
+    const rounded = Math.round(scaled * 10) / 10;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  });
+}
+
 interface NutrientRowProps {
   label: string;
   value: number;
@@ -100,9 +109,12 @@ export function FoodResultCard({ result, onDismiss, onLogFood }: FoodResultCardP
         <Text style={[styles.heroFood, { color: cfg.fg }]}>{result.food_name}</Text>
         {result.serving_label && (
           <Text style={[styles.heroQty, { color: `${cfg.fg}bb` }]}>
-            {result.servings != null && result.servings !== 1
-              ? `${result.servings} × ${result.serving_label}`
-              : result.serving_label}
+            {(() => {
+              const qty = result.servings ?? 1;
+              const unit = qty === 1 ? "serving" : "servings";
+              const scaled = scaleServingLabel(result.serving_label, qty);
+              return `${qty} ${unit} = ${scaled}`;
+            })()}
           </Text>
         )}
       </View>
