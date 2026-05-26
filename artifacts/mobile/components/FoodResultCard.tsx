@@ -25,7 +25,8 @@ export interface FoodCheckResult {
   food_name: string;
   restaurant_name?: string;
   safety_rating: SafetyRating;
-  quantity_g?: number;
+  servings?: number;
+  serving_label?: string | null;
   meal_type?: string | null;
   nutrient_breakdown?: {
     calories?: number;
@@ -97,8 +98,12 @@ export function FoodResultCard({ result, onDismiss, onLogFood }: FoodResultCardP
           <Text style={[styles.heroRestaurant, { color: `${cfg.fg}cc` }]}>{result.restaurant_name}</Text>
         )}
         <Text style={[styles.heroFood, { color: cfg.fg }]}>{result.food_name}</Text>
-        {result.quantity_g && (
-          <Text style={[styles.heroQty, { color: `${cfg.fg}bb` }]}>{result.quantity_g}g portion</Text>
+        {result.serving_label && (
+          <Text style={[styles.heroQty, { color: `${cfg.fg}bb` }]}>
+            {result.servings != null && result.servings !== 1
+              ? `${result.servings} × ${result.serving_label}`
+              : result.serving_label}
+          </Text>
         )}
       </View>
 

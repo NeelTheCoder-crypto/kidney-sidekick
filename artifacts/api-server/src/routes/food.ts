@@ -16,7 +16,7 @@ const router: IRouter = Router();
 
 const FoodCheckRequestSchema = z.object({
   food_name: z.string().min(1),
-  quantity_g: z.number().positive().optional().default(100),
+  servings: z.number().positive().optional().default(1),
   meal_type: z.enum(["breakfast", "lunch", "dinner", "snack"]).optional(),
 });
 
@@ -29,6 +29,8 @@ interface FoodEntry {
   sodium_mg: number;
   phosphorus_mg: number;
   fluid_ml: number;
+  serving_size_g: number;
+  serving_label: string;
   base_rating: SafetyRating;
   explanation: string;
   portion_guidance: string;
@@ -42,6 +44,8 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 1,
     phosphorus_mg: 11,
     fluid_ml: 86,
+    serving_size_g: 182,
+    serving_label: "1 medium apple (182g)",
     base_rating: "Green",
     explanation: "Apples are low in potassium, sodium, and phosphorus — a great choice for CKD patients.",
     portion_guidance: "1 medium apple (182g) is safe. Remove the skin to reduce potassium slightly.",
@@ -53,6 +57,8 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 1,
     phosphorus_mg: 12,
     fluid_ml: 84,
+    serving_size_g: 74,
+    serving_label: "½ cup (74g)",
     base_rating: "Green",
     explanation: "Blueberries are kidney-friendly superfoods — very low in all restricted nutrients.",
     portion_guidance: "½ cup (74g) is a safe, satisfying serving.",
@@ -64,6 +70,8 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 1,
     phosphorus_mg: 24,
     fluid_ml: 91,
+    serving_size_g: 76,
+    serving_label: "½ cup (76g)",
     base_rating: "Green",
     explanation: "Strawberries are low in potassium and sodium, making them safe for CKD patients.",
     portion_guidance: "½ cup (76g) is a kidney-friendly portion.",
@@ -75,6 +83,8 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 13,
     phosphorus_mg: 26,
     fluid_ml: 92,
+    serving_size_g: 89,
+    serving_label: "1 cup raw (89g)",
     base_rating: "Green",
     explanation: "Cabbage is a low-potassium vegetable and a great kidney-friendly option.",
     portion_guidance: "1 cup raw (89g) or ½ cup cooked is safe.",
@@ -86,6 +96,8 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 30,
     phosphorus_mg: 44,
     fluid_ml: 92,
+    serving_size_g: 62,
+    serving_label: "½ cup cooked (62g)",
     base_rating: "Green",
     explanation: "Cauliflower has moderate potassium but overall is safe for most CKD diets.",
     portion_guidance: "½ cup cooked (62g) is a good serving size.",
@@ -97,6 +109,8 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 0,
     phosphorus_mg: 43,
     fluid_ml: 68,
+    serving_size_g: 79,
+    serving_label: "½ cup cooked (79g)",
     base_rating: "Green",
     explanation: "White rice is very low in potassium and sodium — ideal for CKD patients.",
     portion_guidance: "½ cup cooked (79g) is recommended. Avoid seasoned or instant rice.",
@@ -108,6 +122,8 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 55,
     phosphorus_mg: 5,
     fluid_ml: 88,
+    serving_size_g: 66,
+    serving_label: "2 egg whites (66g)",
     base_rating: "Green",
     explanation: "Egg whites provide high-quality protein with low phosphorus — a preferred protein source in CKD.",
     portion_guidance: "2 egg whites per serving is recommended. Avoid the yolk as it's higher in phosphorus.",
@@ -119,9 +135,11 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 70,
     phosphorus_mg: 220,
     fluid_ml: 65,
+    serving_size_g: 85,
+    serving_label: "3 oz cooked (85g)",
     base_rating: "Yellow",
     explanation: "Chicken is a good protein source but has moderate potassium and phosphorus. Limit portion size and avoid processed or seasoned varieties.",
-    portion_guidance: "2–3 oz (57–85g) per meal. Avoid marinated, canned, or salted chicken.",
+    portion_guidance: "3 oz cooked (85g) per meal. Avoid marinated, canned, or salted chicken.",
   },
   salmon: {
     calories: 208,
@@ -130,9 +148,11 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 59,
     phosphorus_mg: 371,
     fluid_ml: 62,
+    serving_size_g: 85,
+    serving_label: "3 oz (85g)",
     base_rating: "Yellow",
     explanation: "Salmon is nutritious but higher in potassium and phosphorus. Eat in moderation.",
-    portion_guidance: "2 oz (57g) once or twice per week. Fresh or frozen without added salt.",
+    portion_guidance: "3 oz (85g) once or twice per week. Fresh or frozen without added salt.",
   },
   bread: {
     calories: 79,
@@ -141,6 +161,8 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 400,
     phosphorus_mg: 57,
     fluid_ml: 37,
+    serving_size_g: 30,
+    serving_label: "1 slice (30g)",
     base_rating: "Yellow",
     explanation: "Regular bread can be high in sodium and phosphorus additives. Choose low-sodium white bread.",
     portion_guidance: "1 slice white bread. Avoid whole wheat, multigrain, and high-phosphate breads.",
@@ -152,6 +174,8 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 0,
     phosphorus_mg: 17,
     fluid_ml: 88,
+    serving_size_g: 65,
+    serving_label: "½ small orange (65g)",
     base_rating: "Yellow",
     explanation: "Oranges are moderately high in potassium. Enjoy only in small amounts.",
     portion_guidance: "½ small orange (65g). Avoid orange juice — it's much higher in potassium per serving.",
@@ -163,6 +187,8 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 1,
     phosphorus_mg: 22,
     fluid_ml: 75,
+    serving_size_g: 118,
+    serving_label: "1 medium banana (118g)",
     base_rating: "Red",
     explanation: "Bananas are very high in potassium and should be avoided or strictly limited in CKD.",
     portion_guidance: "Avoid. If craving fruit, try ½ cup blueberries or 1 small apple instead.",
@@ -174,6 +200,8 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 10,
     phosphorus_mg: 57,
     fluid_ml: 79,
+    serving_size_g: 150,
+    serving_label: "1 medium potato (150g)",
     base_rating: "Red",
     explanation: "Potatoes are extremely high in potassium. Leaching can reduce potassium by ~50%.",
     portion_guidance: "Avoid. If needed, leach: peel, dice, soak in water 4hrs, drain, then boil in fresh water.",
@@ -185,6 +213,8 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 5,
     phosphorus_mg: 24,
     fluid_ml: 94,
+    serving_size_g: 123,
+    serving_label: "1 medium tomato (123g)",
     base_rating: "Red",
     explanation: "Tomatoes are high in potassium. Avoid tomato sauces, paste, and juices especially.",
     portion_guidance: "Limit to 2 cherry tomatoes (30g) max. Avoid tomato products entirely.",
@@ -196,6 +226,8 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 79,
     phosphorus_mg: 49,
     fluid_ml: 92,
+    serving_size_g: 30,
+    serving_label: "1 cup raw (30g)",
     base_rating: "Red",
     explanation: "Spinach is very high in potassium and phosphorus — limit or avoid in CKD diets.",
     portion_guidance: "Avoid. Use cabbage, cauliflower, or lettuce as kidney-friendly alternatives.",
@@ -207,9 +239,11 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 7,
     phosphorus_mg: 52,
     fluid_ml: 73,
+    serving_size_g: 50,
+    serving_label: "¼ avocado (50g)",
     base_rating: "Red",
     explanation: "Avocados are extremely high in potassium — avoid or limit to very small portions.",
-    portion_guidance: "Avoid. If needed, limit to 1/8 of an avocado (20g).",
+    portion_guidance: "Avoid. If needed, limit to ¼ avocado (50g) and count toward daily potassium.",
   },
   processed_cheese: {
     calories: 371,
@@ -218,6 +252,8 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 1242,
     phosphorus_mg: 1089,
     fluid_ml: 39,
+    serving_size_g: 21,
+    serving_label: "1 slice (21g)",
     base_rating: "Red",
     explanation: "Processed cheese is very high in sodium and phosphorus — not recommended for CKD patients.",
     portion_guidance: "Avoid processed cheese. If needed, use a small amount of fresh mozzarella (low in phosphorus).",
@@ -229,14 +265,16 @@ const FOOD_DATABASE: Record<string, FoodEntry> = {
     sodium_mg: 43,
     phosphorus_mg: 84,
     fluid_ml: 88,
+    serving_size_g: 120,
+    serving_label: "½ cup (120ml)",
     base_rating: "Red",
     explanation: "Whole milk is high in phosphorus and counts toward fluid limits. Use only in small amounts.",
-    portion_guidance: "Limit to 4 oz (120ml) per day. Count toward fluid intake if on fluid restriction.",
+    portion_guidance: "Limit to ½ cup (120ml) per day. Count toward fluid intake if on fluid restriction.",
   },
 };
 
-function scaleNutrients(entry: FoodEntry, quantity_g: number): FoodEntry {
-  const scale = quantity_g / 100;
+function scaleNutrients(entry: FoodEntry, servings: number): FoodEntry {
+  const scale = (servings * entry.serving_size_g) / 100;
   return {
     ...entry,
     calories: Math.round(entry.calories * scale * 10) / 10,
@@ -334,7 +372,7 @@ router.post("/food/check", async (req, res) => {
     return;
   }
 
-  const { food_name, quantity_g, meal_type } = parse.data;
+  const { food_name, servings, meal_type } = parse.data;
 
   let excludedFoods: string[] = [];
   let thresholds: { potassium_mg_max?: number | null; sodium_mg_max?: number | null; protein_g_max?: number | null; phosphorus_mg_max?: number | null } = {};
@@ -363,6 +401,8 @@ router.post("/food/check", async (req, res) => {
       food_name,
       safety_rating: "Red",
       nutrient_breakdown: null,
+      serving_label: null,
+      servings,
       portion_guidance: "This food is on your personal exclusion list.",
       explanation: `"${food_name}" is excluded from your diet. Please check your food exclusions list.`,
       personalized: true,
@@ -383,6 +423,8 @@ router.post("/food/check", async (req, res) => {
         food_name,
         safety_rating: "Yellow",
         nutrient_breakdown: null,
+        serving_label: null,
+        servings,
         portion_guidance: "Consult your renal dietitian before consuming unfamiliar foods.",
         explanation: `"${food_name}" is not in our database. Stick to known kidney-friendly options when in doubt.`,
         personalized: false,
@@ -393,13 +435,12 @@ router.post("/food/check", async (req, res) => {
     }
 
     try {
-      const aiResult = await checkFoodWithAI(food_name, quantity_g, aiContext);
-      const scale = quantity_g / 100;
+      const aiResult = await checkFoodWithAI(food_name, servings, aiContext);
       const scaledNutrients = {
-        protein_g: Math.round(aiResult.protein_g_per_100g * scale * 10) / 10,
-        potassium_mg: Math.round(aiResult.potassium_mg_per_100g * scale * 10) / 10,
-        sodium_mg: Math.round(aiResult.sodium_mg_per_100g * scale * 10) / 10,
-        phosphorus_mg: Math.round(aiResult.phosphorus_mg_per_100g * scale * 10) / 10,
+        protein_g: Math.round(aiResult.protein_g_per_serving * servings * 10) / 10,
+        potassium_mg: Math.round(aiResult.potassium_mg_per_serving * servings * 10) / 10,
+        sodium_mg: Math.round(aiResult.sodium_mg_per_serving * servings * 10) / 10,
+        phosphorus_mg: Math.round(aiResult.phosphorus_mg_per_serving * servings * 10) / 10,
       };
 
       const checked = await makerCheckerFoodCheck(
@@ -414,15 +455,16 @@ router.post("/food/check", async (req, res) => {
       res.json({
         food_name,
         safety_rating: checked.rating,
-        quantity_g,
+        servings,
+        serving_label: aiResult.serving_label,
         meal_type: meal_type ?? null,
         nutrient_breakdown: {
-          calories: Math.round(aiResult.calories_per_100g * scale * 10) / 10,
+          calories: Math.round(aiResult.calories_per_serving * servings * 10) / 10,
           protein_g: scaledNutrients.protein_g,
           potassium_mg: scaledNutrients.potassium_mg,
           sodium_mg: scaledNutrients.sodium_mg,
           phosphorus_mg: scaledNutrients.phosphorus_mg,
-          fluid_ml: Math.round(aiResult.fluid_ml_per_100g * scale * 10) / 10,
+          fluid_ml: Math.round(aiResult.fluid_ml_per_serving * servings * 10) / 10,
         },
         portion_guidance: aiResult.portion_guidance,
         explanation: aiResult.explanation,
@@ -435,6 +477,8 @@ router.post("/food/check", async (req, res) => {
         food_name,
         safety_rating: "Yellow",
         nutrient_breakdown: null,
+        serving_label: null,
+        servings,
         portion_guidance: "Consult your renal dietitian before consuming unfamiliar foods.",
         explanation: `We couldn't retrieve data for "${food_name}" right now. When in doubt, consult your dietitian.`,
         personalized: !!userId,
@@ -445,7 +489,7 @@ router.post("/food/check", async (req, res) => {
     return;
   }
 
-  const scaledEntry = scaleNutrients(rawEntry, quantity_g);
+  const scaledEntry = scaleNutrients(rawEntry, servings);
   let finalRating: SafetyRating = rawEntry.base_rating;
   let warnings: string[] = [];
 
@@ -470,7 +514,8 @@ router.post("/food/check", async (req, res) => {
   res.json({
     food_name,
     safety_rating: finalRating,
-    quantity_g,
+    servings,
+    serving_label: rawEntry.serving_label,
     meal_type: meal_type ?? null,
     nutrient_breakdown: {
       calories: scaledEntry.calories,

@@ -6,11 +6,11 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export type RestaurantCheckResultNutrientBreakdown = {
+export interface NutrientBreakdown {
   calories?: number;
   protein_g?: number;
   potassium_mg?: number;
   sodium_mg?: number;
   phosphorus_mg?: number;
   fluid_ml?: number;
-} | null;
+}

@@ -9,6 +9,111 @@ export interface HealthStatus {
   status: string;
 }
 
+export interface NutrientBreakdown {
+  calories?: number;
+  protein_g?: number;
+  potassium_mg?: number;
+  sodium_mg?: number;
+  phosphorus_mg?: number;
+  fluid_ml?: number;
+}
+
+export type FoodCheckRequestMealType =
+  | (typeof FoodCheckRequestMealType)[keyof typeof FoodCheckRequestMealType]
+  | null;
+
+export const FoodCheckRequestMealType = {
+  breakfast: "breakfast",
+  lunch: "lunch",
+  dinner: "dinner",
+  snack: "snack",
+} as const;
+
+export interface FoodCheckRequest {
+  /**
+   * Name of the food to check
+   * @minLength 1
+   */
+  food_name: string;
+  /**
+   * Number of servings (e.g. 1, 0.5, 2)
+   * @minimum 0.1
+   */
+  servings?: number;
+  meal_type?: FoodCheckRequestMealType;
+}
+
+export type FoodCheckResultSafetyRating =
+  (typeof FoodCheckResultSafetyRating)[keyof typeof FoodCheckResultSafetyRating];
+
+export const FoodCheckResultSafetyRating = {
+  Green: "Green",
+  Yellow: "Yellow",
+  Red: "Red",
+} as const;
+
+export interface FoodCheckResult {
+  food_name: string;
+  safety_rating: FoodCheckResultSafetyRating;
+  /** Number of servings checked */
+  servings?: number;
+  /** Human-readable serving size description (e.g. "1 cup (240ml)") */
+  serving_label?: string | null;
+  meal_type?: string | null;
+  nutrient_breakdown?: NutrientBreakdown | null;
+  portion_guidance: string;
+  explanation: string;
+  personalized?: boolean;
+  warnings: string[];
+  ai_generated?: boolean;
+}
+
+export type LoggedFoodInputMealType =
+  (typeof LoggedFoodInputMealType)[keyof typeof LoggedFoodInputMealType];
+
+export const LoggedFoodInputMealType = {
+  breakfast: "breakfast",
+  lunch: "lunch",
+  dinner: "dinner",
+  snack: "snack",
+} as const;
+
+export interface LoggedFoodInput {
+  meal_type: LoggedFoodInputMealType;
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
+  food_name: string;
+  /**
+   * Number of servings logged
+   * @minimum 0
+   */
+  servings?: number;
+  /** @minimum 0 */
+  calories?: number;
+  /** @minimum 0 */
+  protein_g?: number;
+  /** @minimum 0 */
+  potassium_mg?: number;
+  /** @minimum 0 */
+  sodium_mg?: number;
+  /** @minimum 0 */
+  phosphorus_mg?: number;
+  /** @minimum 0 */
+  fluid_ml?: number;
+}
+
+export interface CreateDailyLogRequest {
+  /**
+   * Date in YYYY-MM-DD format
+   * @pattern ^\d{4}-\d{2}-\d{2}$
+   */
+  log_date: string;
+  /** @minItems 1 */
+  foods: LoggedFoodInput[];
+}
+
 export interface RestaurantCheckRequest {
   /**
    * Name of the restaurant (e.g. "Chick-fil-A")
@@ -41,20 +146,11 @@ export const RestaurantCheckResultSafetyRating = {
   Red: "Red",
 } as const;
 
-export type RestaurantCheckResultNutrientBreakdown = {
-  calories?: number;
-  protein_g?: number;
-  potassium_mg?: number;
-  sodium_mg?: number;
-  phosphorus_mg?: number;
-  fluid_ml?: number;
-} | null;
-
 export interface RestaurantCheckResult {
   food_name: string;
   restaurant_name: string;
   safety_rating: RestaurantCheckResultSafetyRating;
-  nutrient_breakdown?: RestaurantCheckResultNutrientBreakdown;
+  nutrient_breakdown?: NutrientBreakdown | null;
   portion_guidance: string;
   explanation: string;
   personalized: boolean;

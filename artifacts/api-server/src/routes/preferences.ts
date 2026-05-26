@@ -148,7 +148,7 @@ router.post("/preferences/exclusions", requireAuth, async (req, res) => {
 
 router.delete("/preferences/exclusions/:exclusion_id", requireAuth, async (req, res) => {
   const user_id = req.user!.user_id;
-  const { exclusion_id } = req.params;
+  const exclusion_id = req.params.exclusion_id as string;
 
   const [existing] = await db
     .select()

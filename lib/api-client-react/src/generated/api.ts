@@ -17,6 +17,9 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  CreateDailyLogRequest,
+  FoodCheckRequest,
+  FoodCheckResult,
   HealthStatus,
   RestaurantCheckRequest,
   RestaurantCheckResult,
@@ -108,6 +111,93 @@ export function useHealthCheck<
 }
 
 /**
+ * Returns a traffic-light safety rating, nutrient breakdown, and serving guidance for the given food. Auth optional — personalized when logged in.
+ * @summary Check if a food is safe for CKD
+ */
+export const getFoodCheckUrl = () => {
+  return `/api/food/check`;
+};
+
+export const foodCheck = async (
+  foodCheckRequest: FoodCheckRequest,
+  options?: RequestInit,
+): Promise<FoodCheckResult> => {
+  return customFetch<FoodCheckResult>(getFoodCheckUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(foodCheckRequest),
+  });
+};
+
+export const getFoodCheckMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof foodCheck>>,
+    TError,
+    { data: BodyType<FoodCheckRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof foodCheck>>,
+  TError,
+  { data: BodyType<FoodCheckRequest> },
+  TContext
+> => {
+  const mutationKey = ["foodCheck"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof foodCheck>>,
+    { data: BodyType<FoodCheckRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return foodCheck(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type FoodCheckMutationResult = NonNullable<
+  Awaited<ReturnType<typeof foodCheck>>
+>;
+export type FoodCheckMutationBody = BodyType<FoodCheckRequest>;
+export type FoodCheckMutationError = ErrorType<void>;
+
+/**
+ * @summary Check if a food is safe for CKD
+ */
+export const useFoodCheck = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof foodCheck>>,
+    TError,
+    { data: BodyType<FoodCheckRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof foodCheck>>,
+  TError,
+  { data: BodyType<FoodCheckRequest> },
+  TContext
+> => {
+  return useMutation(getFoodCheckMutationOptions(options));
+};
+
+/**
  * Checks if a specific restaurant menu item is safe for a CKD patient, and provides the best kidney-friendly alternative if it is not.
  * @summary Check a restaurant menu item
  */
@@ -192,4 +282,91 @@ export const useRestaurantCheck = <
   TContext
 > => {
   return useMutation(getRestaurantCheckMutationOptions(options));
+};
+
+/**
+ * Logs one or more foods for the authenticated user for a given date.
+ * @summary Log foods eaten today
+ */
+export const getCreateDailyLogUrl = () => {
+  return `/api/logs/daily`;
+};
+
+export const createDailyLog = async (
+  createDailyLogRequest: CreateDailyLogRequest,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getCreateDailyLogUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createDailyLogRequest),
+  });
+};
+
+export const getCreateDailyLogMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createDailyLog>>,
+    TError,
+    { data: BodyType<CreateDailyLogRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createDailyLog>>,
+  TError,
+  { data: BodyType<CreateDailyLogRequest> },
+  TContext
+> => {
+  const mutationKey = ["createDailyLog"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createDailyLog>>,
+    { data: BodyType<CreateDailyLogRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createDailyLog(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateDailyLogMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createDailyLog>>
+>;
+export type CreateDailyLogMutationBody = BodyType<CreateDailyLogRequest>;
+export type CreateDailyLogMutationError = ErrorType<void>;
+
+/**
+ * @summary Log foods eaten today
+ */
+export const useCreateDailyLog = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createDailyLog>>,
+    TError,
+    { data: BodyType<CreateDailyLogRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createDailyLog>>,
+  TError,
+  { data: BodyType<CreateDailyLogRequest> },
+  TContext
+> => {
+  return useMutation(getCreateDailyLogMutationOptions(options));
 };

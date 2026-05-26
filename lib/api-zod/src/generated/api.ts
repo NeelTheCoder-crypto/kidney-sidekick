@@ -16,6 +16,52 @@ export const HealthCheckResponse = zod.object({
 });
 
 /**
+ * Returns a traffic-light safety rating, nutrient breakdown, and serving guidance for the given food. Auth optional — personalized when logged in.
+ * @summary Check if a food is safe for CKD
+ */
+
+export const foodCheckBodyServingsDefault = 1;
+export const foodCheckBodyServingsMin = 0.1;
+
+export const FoodCheckBody = zod.object({
+  food_name: zod.string().min(1).describe("Name of the food to check"),
+  servings: zod
+    .number()
+    .min(foodCheckBodyServingsMin)
+    .default(foodCheckBodyServingsDefault)
+    .describe("Number of servings (e.g. 1, 0.5, 2)"),
+  meal_type: zod.enum(["breakfast", "lunch", "dinner", "snack"]).nullish(),
+});
+
+export const FoodCheckResponse = zod.object({
+  food_name: zod.string(),
+  safety_rating: zod.enum(["Green", "Yellow", "Red"]),
+  servings: zod.number().optional().describe("Number of servings checked"),
+  serving_label: zod
+    .string()
+    .nullish()
+    .describe(
+      'Human-readable serving size description (e.g. \"1 cup (240ml)\")',
+    ),
+  meal_type: zod.string().nullish(),
+  nutrient_breakdown: zod
+    .object({
+      calories: zod.number().optional(),
+      protein_g: zod.number().optional(),
+      potassium_mg: zod.number().optional(),
+      sodium_mg: zod.number().optional(),
+      phosphorus_mg: zod.number().optional(),
+      fluid_ml: zod.number().optional(),
+    })
+    .nullish(),
+  portion_guidance: zod.string(),
+  explanation: zod.string(),
+  personalized: zod.boolean().optional(),
+  warnings: zod.array(zod.string()),
+  ai_generated: zod.boolean().optional(),
+});
+
+/**
  * Checks if a specific restaurant menu item is safe for a CKD patient, and provides the best kidney-friendly alternative if it is not.
  * @summary Check a restaurant menu item
  */
@@ -61,4 +107,74 @@ export const RestaurantCheckResponse = zod.object({
       calories: zod.number().nullish(),
     })
     .nullish(),
+});
+
+/**
+ * Logs one or more foods for the authenticated user for a given date.
+ * @summary Log foods eaten today
+ */
+export const createDailyLogBodyLogDateRegExp = new RegExp(
+  "^\\d{4}-\\d{2}-\\d{2}$",
+);
+export const createDailyLogBodyFoodsItemFoodNameMax = 100;
+
+export const createDailyLogBodyFoodsItemServingsMin = 0;
+
+export const createDailyLogBodyFoodsItemCaloriesMin = 0;
+
+export const createDailyLogBodyFoodsItemProteinGMin = 0;
+
+export const createDailyLogBodyFoodsItemPotassiumMgMin = 0;
+
+export const createDailyLogBodyFoodsItemSodiumMgMin = 0;
+
+export const createDailyLogBodyFoodsItemPhosphorusMgMin = 0;
+
+export const createDailyLogBodyFoodsItemFluidMlMin = 0;
+
+export const CreateDailyLogBody = zod.object({
+  log_date: zod
+    .string()
+    .regex(createDailyLogBodyLogDateRegExp)
+    .describe("Date in YYYY-MM-DD format"),
+  foods: zod
+    .array(
+      zod.object({
+        meal_type: zod.enum(["breakfast", "lunch", "dinner", "snack"]),
+        food_name: zod
+          .string()
+          .min(1)
+          .max(createDailyLogBodyFoodsItemFoodNameMax),
+        servings: zod
+          .number()
+          .min(createDailyLogBodyFoodsItemServingsMin)
+          .optional()
+          .describe("Number of servings logged"),
+        calories: zod
+          .number()
+          .min(createDailyLogBodyFoodsItemCaloriesMin)
+          .optional(),
+        protein_g: zod
+          .number()
+          .min(createDailyLogBodyFoodsItemProteinGMin)
+          .optional(),
+        potassium_mg: zod
+          .number()
+          .min(createDailyLogBodyFoodsItemPotassiumMgMin)
+          .optional(),
+        sodium_mg: zod
+          .number()
+          .min(createDailyLogBodyFoodsItemSodiumMgMin)
+          .optional(),
+        phosphorus_mg: zod
+          .number()
+          .min(createDailyLogBodyFoodsItemPhosphorusMgMin)
+          .optional(),
+        fluid_ml: zod
+          .number()
+          .min(createDailyLogBodyFoodsItemFluidMlMin)
+          .optional(),
+      }),
+    )
+    .min(1),
 });

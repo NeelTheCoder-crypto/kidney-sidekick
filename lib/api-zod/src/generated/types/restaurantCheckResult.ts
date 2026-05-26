@@ -6,14 +6,14 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { BestAlternative } from "./bestAlternative";
-import type { RestaurantCheckResultNutrientBreakdown } from "./restaurantCheckResultNutrientBreakdown";
+import type { NutrientBreakdown } from "./nutrientBreakdown";
 import type { RestaurantCheckResultSafetyRating } from "./restaurantCheckResultSafetyRating";
 
 export interface RestaurantCheckResult {
   food_name: string;
   restaurant_name: string;
   safety_rating: RestaurantCheckResultSafetyRating;
-  nutrient_breakdown?: RestaurantCheckResultNutrientBreakdown;
+  nutrient_breakdown?: NutrientBreakdown | null;
   portion_guidance: string;
   explanation: string;
   personalized: boolean;

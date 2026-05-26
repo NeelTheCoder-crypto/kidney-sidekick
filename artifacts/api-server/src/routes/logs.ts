@@ -10,7 +10,7 @@ const router: IRouter = Router();
 const LoggedFoodSchema = z.object({
   meal_type: z.enum(["breakfast", "lunch", "dinner", "snack"]),
   food_name: z.string().min(1).max(100),
-  quantity: z.number().positive().optional(),
+  servings: z.number().positive().optional(),
   calories: z.number().min(0).optional(),
   protein_g: z.number().min(0).optional(),
   potassium_mg: z.number().min(0).optional(),
@@ -157,7 +157,7 @@ router.post("/logs/daily", requireAuth, async (req, res) => {
 
 router.delete("/logs/daily/food/:logged_food_id", requireAuth, async (req, res) => {
   const user_id = req.user!.user_id;
-  const { logged_food_id } = req.params;
+  const logged_food_id = req.params.logged_food_id as string;
 
   const [food] = await db
     .select()

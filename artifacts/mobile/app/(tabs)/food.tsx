@@ -74,7 +74,7 @@ export default function FoodCheckerScreen() {
   const [mode, setMode] = useState<Mode>("food");
 
   const [foodInput, setFoodInput] = useState("");
-  const [quantityInput, setQuantityInput] = useState("100");
+  const [servings, setServings] = useState(1);
 
   const [restaurantInput, setRestaurantInput] = useState("");
   const [menuItemInput, setMenuItemInput] = useState("");
@@ -86,12 +86,12 @@ export default function FoodCheckerScreen() {
     setFoodInput(text);
     if (text.trim()) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      handleFoodCheck(text, Number(quantityInput) || 100);
+      handleFoodCheck(text, servings);
     }
   });
 
   const checkMutation = useMutation({
-    mutationFn: (params: { food_name: string; quantity_g: number }) =>
+    mutationFn: (params: { food_name: string; servings: number }) =>
       apiFetch<FoodCheckResult>("/api/food/check", {
         method: "POST",
         body: JSON.stringify(params),
@@ -128,11 +128,11 @@ export default function FoodCheckerScreen() {
     },
   });
 
-  function handleFoodCheck(food?: string, qty?: number) {
+  function handleFoodCheck(food?: string, srv?: number) {
     const name = (food ?? foodInput).trim();
-    const quantity = qty ?? (Number(quantityInput) || 100);
+    const srv_ = srv ?? servings;
     if (!name) return;
-    checkMutation.mutate({ food_name: name, quantity_g: quantity });
+    checkMutation.mutate({ food_name: name, servings: srv_ });
   }
 
   function handleRestaurantCheck(restaurant?: string, item?: string) {
@@ -144,7 +144,7 @@ export default function FoodCheckerScreen() {
 
   function handleSuggestion(food: string) {
     setFoodInput(food);
-    handleFoodCheck(food, Number(quantityInput) || 100);
+    handleFoodCheck(food, servings);
   }
 
   function handleRestaurantSuggestion(restaurant: string, item: string) {
@@ -223,16 +223,23 @@ export default function FoodCheckerScreen() {
             </View>
 
             <View style={styles.qtyRow}>
-              <Text style={[styles.qtyLabel, { color: colors.mutedForeground }]}>Portion (g):</Text>
-              <View style={[styles.qtyInput, { borderColor: colors.border }]}>
-                <TextInput
-                  style={[styles.qtyText, { color: colors.foreground }]}
-                  value={quantityInput}
-                  onChangeText={setQuantityInput}
-                  keyboardType="numeric"
-                  selectTextOnFocus
-                  editable={!isBusy}
-                />
+              <Text style={[styles.qtyLabel, { color: colors.mutedForeground }]}>Servings:</Text>
+              <View style={[styles.stepperRow, { borderColor: colors.border }]}>
+                <TouchableOpacity
+                  onPress={() => setServings((s) => Math.max(0.5, Math.round((s - 0.5) * 10) / 10))}
+                  disabled={isBusy || servings <= 0.5}
+                  style={styles.stepBtn}
+                >
+                  <Feather name="minus" size={15} color={servings <= 0.5 ? colors.border : colors.primary} />
+                </TouchableOpacity>
+                <Text style={[styles.stepperVal, { color: colors.foreground }]}>{servings}</Text>
+                <TouchableOpacity
+                  onPress={() => setServings((s) => Math.round((s + 0.5) * 10) / 10)}
+                  disabled={isBusy}
+                  style={styles.stepBtn}
+                >
+                  <Feather name="plus" size={15} color={colors.primary} />
+                </TouchableOpacity>
               </View>
 
               {voiceInput.isSupported && (
@@ -426,7 +433,7 @@ export default function FoodCheckerScreen() {
                   pathname: "/(tabs)/log",
                   params: {
                     prefill_food: result.food_name,
-                    prefill_qty: String(result.quantity_g ?? 100),
+                    prefill_servings: String(result.servings ?? 1),
                     prefill_cal: nb?.calories != null ? String(nb.calories) : "",
                     prefill_k: nb?.potassium_mg != null ? String(nb.potassium_mg) : "",
                     prefill_na: nb?.sodium_mg != null ? String(nb.sodium_mg) : "",
@@ -474,8 +481,9 @@ const styles = StyleSheet.create({
   input: { flex: 1, fontSize: 16, fontFamily: "Rubik_400Regular" },
   qtyRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 12 },
   qtyLabel: { fontSize: 13, fontFamily: "Rubik_400Regular" },
-  qtyInput: { borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 10, height: 40, minWidth: 64, alignItems: "center", justifyContent: "center" },
-  qtyText: { fontSize: 14, fontFamily: "Rubik_500Medium", textAlign: "center" },
+  stepperRow: { flexDirection: "row", alignItems: "center", borderWidth: 1.5, borderRadius: 10, height: 40, overflow: "hidden" },
+  stepBtn: { width: 36, height: 40, alignItems: "center", justifyContent: "center" },
+  stepperVal: { minWidth: 28, textAlign: "center", fontSize: 14, fontFamily: "Rubik_500Medium" },
   micBtn: { width: 40, height: 40, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   checkBtn: { flex: 1, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   restaurantCheckBtn: { height: 48, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },

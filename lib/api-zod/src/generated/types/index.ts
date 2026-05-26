@@ -7,8 +7,15 @@
  */
 
 export * from "./bestAlternative";
+export * from "./createDailyLogRequest";
+export * from "./foodCheckRequest";
+export * from "./foodCheckRequestMealType";
+export * from "./foodCheckResult";
+export * from "./foodCheckResultSafetyRating";
 export * from "./healthStatus";
+export * from "./loggedFoodInput";
+export * from "./loggedFoodInputMealType";
+export * from "./nutrientBreakdown";
 export * from "./restaurantCheckRequest";
 export * from "./restaurantCheckResult";
-export * from "./restaurantCheckResultNutrientBreakdown";
 export * from "./restaurantCheckResultSafetyRating";

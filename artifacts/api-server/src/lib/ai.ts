@@ -202,12 +202,14 @@ Respond ONLY with valid JSON. No markdown, no explanation outside the JSON.`;
 
 export interface FoodCheckAIResult {
   safety_rating: "Green" | "Yellow" | "Red";
-  calories_per_100g: number;
-  protein_g_per_100g: number;
-  potassium_mg_per_100g: number;
-  sodium_mg_per_100g: number;
-  phosphorus_mg_per_100g: number;
-  fluid_ml_per_100g: number;
+  serving_size_g: number;
+  serving_label: string;
+  calories_per_serving: number;
+  protein_g_per_serving: number;
+  potassium_mg_per_serving: number;
+  sodium_mg_per_serving: number;
+  phosphorus_mg_per_serving: number;
+  fluid_ml_per_serving: number;
   explanation: string;
   portion_guidance: string;
 }
@@ -252,7 +254,7 @@ export interface UserAIContext {
 
 export async function checkFoodWithAI(
   foodName: string,
-  quantityG: number,
+  servings: number,
   context: UserAIContext
 ): Promise<FoodCheckAIResult> {
   const comorbStr = context.comorbidities.length > 0 ? context.comorbidities.join(", ") : "none";
@@ -270,22 +272,27 @@ export async function checkFoodWithAI(
   const prompt = `Assess the following food for a CKD patient:
 
 Food: ${foodName}
-Quantity requested: ${quantityG}g
+Servings requested: ${servings}
 CKD Stage: ${context.ckd_stage}${context.dialysis_type && context.dialysis_type !== "none" ? ` (on ${context.dialysis_type} dialysis)` : ""}
 Comorbidities: ${comorbStr}
 Daily nutrient limits: ${threshStr || "standard NKF/KDOQI guidelines"}
 Already consumed today: ${todayStr}
 Patient weight: ${context.weight_kg}kg
 
+First, determine the standard serving size for this food (e.g. "1 cup (240ml)", "1 medium piece (130g)", "3 oz cooked (85g)").
+Then provide nutrients for exactly 1 serving of that size.
+
 Return JSON with this exact structure:
 {
   "safety_rating": "Green" | "Yellow" | "Red",
-  "calories_per_100g": <number>,
-  "protein_g_per_100g": <number>,
-  "potassium_mg_per_100g": <number>,
-  "sodium_mg_per_100g": <number>,
-  "phosphorus_mg_per_100g": <number>,
-  "fluid_ml_per_100g": <number>,
+  "serving_size_g": <grams per 1 serving as a number>,
+  "serving_label": "<human-readable serving description, e.g. '1 cup (240ml)' or '3 oz cooked (85g)'>",
+  "calories_per_serving": <number>,
+  "protein_g_per_serving": <number>,
+  "potassium_mg_per_serving": <number>,
+  "sodium_mg_per_serving": <number>,
+  "phosphorus_mg_per_serving": <number>,
+  "fluid_ml_per_serving": <number>,
   "explanation": "<1-2 sentence clinical explanation>",
   "portion_guidance": "<specific serving size recommendation for CKD>"
 }`;

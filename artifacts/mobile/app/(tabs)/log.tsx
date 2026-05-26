@@ -45,7 +45,7 @@ interface LoggedFood {
   log_id: string;
   food_name: string;
   meal_type: MealType;
-  quantity?: number | null;
+  servings?: number | null;
   calories?: number | null;
   protein_g?: number | null;
   potassium_mg?: number | null;
@@ -80,7 +80,7 @@ interface QueryData {
   thresholds: Thresholds | null;
 }
 
-function parseVoicePhrase(text: string): Partial<{ food_name: string; quantity: string; meal_type: MealType }> {
+function parseVoicePhrase(text: string): Partial<{ food_name: string; servings: string; meal_type: MealType }> {
   const lower = text.toLowerCase();
   let meal_type: MealType | undefined;
   if (lower.includes("breakfast")) meal_type = "breakfast";
@@ -88,31 +88,38 @@ function parseVoicePhrase(text: string): Partial<{ food_name: string; quantity: 
   else if (lower.includes("dinner")) meal_type = "dinner";
   else if (lower.includes("snack")) meal_type = "snack";
 
-  const qtyMatch = lower.match(/(\d+)\s*(?:gram|grams|g)\b/);
-  const quantity = qtyMatch ? qtyMatch[1] : undefined;
+  const servingsMatch = lower.match(/(\d+(?:\.\d+)?)\s*(?:serving|servings|portion|portions)\b/);
+  const halfMatch = lower.match(/\bhalf\s+(?:a\s+)?serving\b/);
+  let servings: string | undefined;
+  if (servingsMatch) {
+    servings = servingsMatch[1];
+  } else if (halfMatch) {
+    servings = "0.5";
+  }
 
-  const forMatch = text.match(/(?:of|had|ate|eating|eaten)\s+(?:some\s+)?(\d+\s*g\s+of\s+)?(.+?)(?:\s+for\s+|\s+at\s+|$)/i);
-  let food_name = forMatch ? forMatch[2].trim() : undefined;
+  const forMatch = text.match(/(?:of|had|ate|eating|eaten)\s+(?:some\s+)?(?:\d+(?:\.\d+)?\s+(?:serving|servings|portion|portions)\s+of\s+)?(.+?)(?:\s+for\s+|\s+at\s+|$)/i);
+  let food_name = forMatch ? forMatch[1].trim() : undefined;
   if (food_name) {
     food_name = food_name.replace(/\s*for\s+(breakfast|lunch|dinner|snack).*$/i, "").trim();
     food_name = food_name.replace(/\s*at\s+(breakfast|lunch|dinner|snack).*$/i, "").trim();
+    food_name = food_name.replace(/^\d+(?:\.\d+)?\s+(?:serving|servings|portion|portions)\s+of\s+/i, "").trim();
     if (!food_name) food_name = undefined;
   }
 
-  return { food_name, quantity, meal_type };
+  return { food_name, servings, meal_type };
 }
 
 interface AddFoodFormProps {
   onClose: () => void;
   onSubmit: (data: AddFoodData) => void;
   isLoading: boolean;
-  prefill?: Partial<{ food_name: string; quantity: string; meal_type: MealType; checkedNutrients: Partial<AddFoodData> }>;
+  prefill?: Partial<{ food_name: string; servings: string; meal_type: MealType; checkedNutrients: Partial<AddFoodData> }>;
   colors: ReturnType<typeof useColors>;
 }
 
 interface AddFoodData {
   food_name: string;
-  quantity: number;
+  servings: number;
   meal_type: MealType;
   calories?: number;
   protein_g?: number;
@@ -124,7 +131,7 @@ interface AddFoodData {
 
 function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodFormProps) {
   const [foodName, setFoodName] = useState(prefill?.food_name ?? "");
-  const [quantity, setQuantity] = useState(prefill?.quantity ?? "100");
+  const [servings, setServings] = useState(Number(prefill?.servings) || 1);
   const [mealType, setMealType] = useState<MealType>(prefill?.meal_type ?? "lunch");
   const [checking, setChecking] = useState(false);
   const [checkedNutrients, setCheckedNutrients] = useState<Partial<AddFoodData> | null>(
@@ -148,7 +155,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
         } | null;
       }>("/api/food/check", {
         method: "POST",
-        body: JSON.stringify({ food_name: foodName.trim(), quantity_g: Number(quantity) || 100 }),
+        body: JSON.stringify({ food_name: foodName.trim(), servings }),
       });
       if (result.nutrient_breakdown) {
         setCheckedNutrients(result.nutrient_breakdown);
@@ -166,7 +173,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
     if (!foodName.trim()) return;
     onSubmit({
       food_name: foodName.trim(),
-      quantity: Number(quantity) || 100,
+      servings,
       meal_type: mealType,
       ...(checkedNutrients ?? {}),
     });
@@ -220,21 +227,28 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
       </View>
 
       <View style={addStyles.qtyRow}>
-        <View style={[addStyles.inputWrap, addStyles.qtyInputWrap, { borderColor: colors.border }]}>
-          <Feather name="layers" size={15} color={colors.mutedForeground} style={{ marginRight: 8 }} />
-          <TextInput
-            style={[addStyles.input, { color: colors.foreground }]}
-            value={quantity}
-            onChangeText={(v) => {
-              setQuantity(v);
+        <View style={[addStyles.stepperWrap, { borderColor: colors.border }]}>
+          <Text style={[addStyles.stepperLabel, { color: colors.mutedForeground }]}>Servings</Text>
+          <TouchableOpacity
+            onPress={() => {
+              setServings((s) => Math.max(0.5, Math.round((s - 0.5) * 10) / 10));
               setCheckedNutrients(null);
-              setCheckError(null);
             }}
-            keyboardType="numeric"
-            placeholder="Grams"
-            placeholderTextColor={colors.mutedForeground}
-          />
-          <Text style={[addStyles.unitLabel, { color: colors.mutedForeground }]}>g</Text>
+            disabled={servings <= 0.5}
+            style={addStyles.stepBtn}
+          >
+            <Feather name="minus" size={15} color={servings <= 0.5 ? colors.border : colors.primary} />
+          </TouchableOpacity>
+          <Text style={[addStyles.stepperVal, { color: colors.foreground }]}>{servings}</Text>
+          <TouchableOpacity
+            onPress={() => {
+              setServings((s) => Math.round((s + 0.5) * 10) / 10);
+              setCheckedNutrients(null);
+            }}
+            style={addStyles.stepBtn}
+          >
+            <Feather name="plus" size={15} color={colors.primary} />
+          </TouchableOpacity>
         </View>
         <TouchableOpacity
           style={[addStyles.lookupBtn, { borderColor: colors.primary, backgroundColor: colors.secondary }]}
@@ -313,10 +327,20 @@ const addStyles = StyleSheet.create({
     height: 50,
     marginBottom: 12,
   },
-  qtyInputWrap: { flex: 1, marginBottom: 0 },
   input: { flex: 1, fontSize: 15, fontFamily: "Rubik_400Regular" },
-  unitLabel: { fontSize: 14, fontFamily: "Rubik_500Medium" },
   qtyRow: { flexDirection: "row", gap: 10, alignItems: "center", marginBottom: 12 },
+  stepperWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1.5,
+    borderRadius: 12,
+    height: 50,
+    paddingHorizontal: 4,
+    gap: 2,
+  },
+  stepperLabel: { fontSize: 13, fontFamily: "Rubik_400Regular", paddingHorizontal: 6 },
+  stepBtn: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
+  stepperVal: { minWidth: 28, textAlign: "center", fontSize: 15, fontFamily: "Rubik_600SemiBold" },
   lookupBtn: {
     borderWidth: 1.5,
     borderRadius: 12,
@@ -362,7 +386,7 @@ export default function LogScreen() {
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{
     prefill_food?: string;
-    prefill_qty?: string;
+    prefill_servings?: string;
     prefill_cal?: string;
     prefill_k?: string;
     prefill_na?: string;
@@ -375,7 +399,7 @@ export default function LogScreen() {
   const [showAddForm, setShowAddForm] = useState(false);
   const [formOpenCount, setFormOpenCount] = useState(0);
   const [addPrefill, setAddPrefill] = useState<
-    Partial<{ food_name: string; quantity: string; meal_type: MealType; checkedNutrients: Partial<AddFoodData> }> | undefined
+    Partial<{ food_name: string; servings: string; meal_type: MealType; checkedNutrients: Partial<AddFoodData> }> | undefined
   >();
   const [dismissedWarnings, setDismissedWarnings] = useState<Set<string>>(new Set());
 
@@ -395,7 +419,7 @@ export default function LogScreen() {
       if (params.prefill_fluid) nutrients.fluid_ml = parseFloat(params.prefill_fluid);
       openAddForm({
         food_name: params.prefill_food,
-        quantity: params.prefill_qty ?? "100",
+        servings: params.prefill_servings ?? "1",
         checkedNutrients: Object.keys(nutrients).length > 0 ? nutrients : undefined,
       });
     }
@@ -428,7 +452,7 @@ export default function LogScreen() {
             {
               meal_type: data.meal_type,
               food_name: data.food_name,
-              quantity: data.quantity,
+              servings: data.servings,
               calories: data.calories,
               protein_g: data.protein_g,
               potassium_mg: data.potassium_mg,
@@ -449,7 +473,7 @@ export default function LogScreen() {
           log_id: old?.logs[0]?.log_id ?? "pending",
           food_name: data.food_name,
           meal_type: data.meal_type,
-          quantity: data.quantity,
+          servings: data.servings,
           calories: data.calories ?? null,
           protein_g: data.protein_g ?? null,
           potassium_mg: data.potassium_mg ?? null,
@@ -722,7 +746,7 @@ export default function LogScreen() {
           <View style={[styles.listeningBanner, { backgroundColor: "#fef2f2" }]}>
             <Feather name="mic" size={14} color="#ef4444" />
             <Text style={[styles.listeningText, { color: "#dc2626" }]}>
-              Listening… say "I had 150g of chicken for lunch"
+              Listening… say "I had 2 servings of chicken for lunch"
             </Text>
           </View>
         )}
@@ -821,9 +845,9 @@ export default function LogScreen() {
                         {food.food_name}
                       </Text>
                       <View style={styles.foodMeta}>
-                        {food.quantity != null && (
+                        {food.servings != null && (
                           <Text style={[styles.foodQty, { color: colors.mutedForeground }]}>
-                            {food.quantity}g
+                            {food.servings} {food.servings === 1 ? "serving" : "servings"}
                           </Text>
                         )}
                         {food.potassium_mg != null && food.potassium_mg > 0 && (

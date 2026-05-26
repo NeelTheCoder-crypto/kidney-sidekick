@@ -24,6 +24,27 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /food/check:
+    post:
+      operationId: foodCheck
+      tags: [food]
+      summary: Check if a food is safe for CKD
+      description: Returns a traffic-light safety rating, nutrient breakdown, and serving guidance for the given food. Auth optional — personalized when logged in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FoodCheckRequest"
+      responses:
+        "200":
+          description: Food check result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FoodCheckResult"
+        "400":
+          description: Invalid request
   /food/restaurant-check:
     post:
       operationId: restaurantCheck
@@ -47,6 +68,23 @@ paths:
           description: Invalid request
         "500":
           description: Server error
+  /logs/daily:
+    post:
+      operationId: createDailyLog
+      tags: [logs]
+      summary: Log foods eaten today
+      description: Logs one or more foods for the authenticated user for a given date.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDailyLogRequest"
+      responses:
+        "201":
+          description: Foods logged successfully
+        "400":
+          description: Invalid request
 components:
   schemas:
     HealthStatus:
@@ -56,6 +94,128 @@ components:
           type: string
       required:
         - status
+    NutrientBreakdown:
+      type: object
+      properties:
+        calories:
+          type: number
+        protein_g:
+          type: number
+        potassium_mg:
+          type: number
+        sodium_mg:
+          type: number
+        phosphorus_mg:
+          type: number
+        fluid_ml:
+          type: number
+    FoodCheckRequest:
+      type: object
+      properties:
+        food_name:
+          type: string
+          minLength: 1
+          description: Name of the food to check
+        servings:
+          type: number
+          minimum: 0.1
+          default: 1
+          description: Number of servings (e.g. 1, 0.5, 2)
+        meal_type:
+          type: string
+          enum: [breakfast, lunch, dinner, snack]
+          nullable: true
+      required:
+        - food_name
+    FoodCheckResult:
+      type: object
+      properties:
+        food_name:
+          type: string
+        safety_rating:
+          type: string
+          enum: [Green, Yellow, Red]
+        servings:
+          type: number
+          description: Number of servings checked
+        serving_label:
+          type: string
+          nullable: true
+          description: Human-readable serving size description (e.g. "1 cup (240ml)")
+        meal_type:
+          type: string
+          nullable: true
+        nutrient_breakdown:
+          $ref: "#/components/schemas/NutrientBreakdown"
+          nullable: true
+        portion_guidance:
+          type: string
+        explanation:
+          type: string
+        personalized:
+          type: boolean
+        warnings:
+          type: array
+          items:
+            type: string
+        ai_generated:
+          type: boolean
+      required:
+        - food_name
+        - safety_rating
+        - portion_guidance
+        - explanation
+        - warnings
+    LoggedFoodInput:
+      type: object
+      properties:
+        meal_type:
+          type: string
+          enum: [breakfast, lunch, dinner, snack]
+        food_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        servings:
+          type: number
+          minimum: 0
+          description: Number of servings logged
+        calories:
+          type: number
+          minimum: 0
+        protein_g:
+          type: number
+          minimum: 0
+        potassium_mg:
+          type: number
+          minimum: 0
+        sodium_mg:
+          type: number
+          minimum: 0
+        phosphorus_mg:
+          type: number
+          minimum: 0
+        fluid_ml:
+          type: number
+          minimum: 0
+      required:
+        - meal_type
+        - food_name
+    CreateDailyLogRequest:
+      type: object
+      properties:
+        log_date:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: Date in YYYY-MM-DD format
+        foods:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoggedFoodInput"
+          minItems: 1
+      required:
+        - log_date
+        - foods
     RestaurantCheckRequest:
       type: object
       properties:
@@ -106,21 +266,8 @@ components:
           type: string
           enum: [Green, Yellow, Red]
         nutrient_breakdown:
-          type: object
+          $ref: "#/components/schemas/NutrientBreakdown"
           nullable: true
-          properties:
-            calories:
-              type: number
-            protein_g:
-              type: number
-            potassium_mg:
-              type: number
-            sodium_mg:
-              type: number
-            phosphorus_mg:
-              type: number
-            fluid_ml:
-              type: number
         portion_guidance:
           type: string
         explanation:
@@ -145,4 +292,3 @@ components:
         - warnings
         - ai_generated
         - personalized
-
