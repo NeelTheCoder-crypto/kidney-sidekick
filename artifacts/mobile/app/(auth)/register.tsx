@@ -201,6 +201,24 @@ export default function RegisterScreen() {
     return null;
   }
 
+  function applyStageDefaults(stage: number) {
+    const map: Record<number, {
+      calories_level: NutrientLevel;
+      potassium_level: NutrientLevel;
+      phosphorus_level: NutrientLevel;
+      sodium_level: NutrientLevel;
+      fluid_level: NutrientLevel;
+    }> = {
+      1: { calories_level: "high",     potassium_level: "high",     phosphorus_level: "high",     sodium_level: "high",     fluid_level: "high"     },
+      2: { calories_level: "high",     potassium_level: "high",     phosphorus_level: "high",     sodium_level: "standard", fluid_level: "high"     },
+      3: { calories_level: "standard", potassium_level: "standard", phosphorus_level: "standard", sodium_level: "standard", fluid_level: "standard" },
+      4: { calories_level: "standard", potassium_level: "low",      phosphorus_level: "low",      sodium_level: "low",      fluid_level: "standard" },
+      5: { calories_level: "low",      potassium_level: "low",      phosphorus_level: "low",      sodium_level: "low",      fluid_level: "low"      },
+    };
+    const defaults = map[stage] ?? map[3];
+    setForm((prev) => ({ ...prev, ...defaults }));
+  }
+
   function validateStep5(): string | null {
     if (form.top_cuisines.length < 1) return "Please select at least 1 cuisine preference";
     if (form.top_cuisines.length > 3) return "Please select up to 3 cuisines";
@@ -217,6 +235,7 @@ export default function RegisterScreen() {
       if (err) { Alert.alert("Invalid Input", err); return; }
       setStep(3);
     } else if (step === 3) {
+      applyStageDefaults(form.ckd_stage);
       setStep(4);
     } else if (step === 4) {
       setStep(5);
@@ -604,6 +623,13 @@ function Step4({
       <Text style={[styles.stepTitle, { color: colors.foreground }]}>Dietary Goals & Restrictions</Text>
       <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>Personalize your nutrient targets and food exclusions</Text>
 
+      <View style={[styles.stageBanner, { backgroundColor: colors.secondary, borderColor: colors.primary }]}>
+        <Feather name="info" size={14} color={colors.primary} />
+        <Text style={[styles.stageBannerText, { color: colors.primary }]}>
+          Pre-filled for CKD Stage {form.ckd_stage} — adjust any target to fit your needs
+        </Text>
+      </View>
+
       <Text style={[styles.sectionLabel, { color: colors.foreground }]}>Nutrient Goals</Text>
       <Text style={[styles.sectionHint, { color: colors.mutedForeground }]}>Adjust each nutrient target to match your needs. Standard follows NKF/KDOQI guidelines.</Text>
 
@@ -850,6 +876,8 @@ const styles = StyleSheet.create({
   exclusionBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
   exclusionBadgeText: { fontSize: 11, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
   exclusionGroup: { marginBottom: 16 },
+  stageBanner: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 16 },
+  stageBannerText: { flex: 1, fontSize: 13, fontFamily: "Rubik_500Medium", lineHeight: 18 },
   categoryRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
   categoryLabel: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
   categoryToggle: { width: 18, height: 18, borderRadius: 4, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
