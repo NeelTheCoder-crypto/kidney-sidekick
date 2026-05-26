@@ -24,7 +24,7 @@ export const loggedFoodsTable = pgTable("logged_foods", {
   log_id: uuid("log_id").notNull().references(() => dailyLogsTable.log_id, { onDelete: "cascade" }),
   meal_type: mealTypeEnum("meal_type").notNull(),
   food_name: varchar("food_name", { length: 100 }).notNull(),
-  quantity: real("quantity"),
+  servings: real("servings"),
   calories: real("calories"),
   protein_g: real("protein_g"),
   potassium_mg: real("potassium_mg"),

@@ -50,8 +50,7 @@ router.get("/logs/daily", requireAuth, async (req, res) => {
         .select()
         .from(loggedFoodsTable)
         .where(eq(loggedFoodsTable.log_id, log.log_id));
-      const mappedFoods = foods.map(({ quantity, ...rest }) => ({ ...rest, servings: quantity }));
-      return { ...log, foods: mappedFoods };
+      return { ...log, foods };
     })
   );
 
@@ -146,7 +145,7 @@ router.post("/logs/daily", requireAuth, async (req, res) => {
         log_id: log.log_id,
         meal_type: f.meal_type,
         food_name: f.food_name,
-        quantity: f.servings ?? null,
+        servings: f.servings ?? null,
         calories: f.calories ?? null,
         protein_g: f.protein_g ?? null,
         potassium_mg: f.potassium_mg ?? null,
@@ -156,7 +155,6 @@ router.post("/logs/daily", requireAuth, async (req, res) => {
       }))
     )
     .returning();
-  const mappedFoods = loggedFoods.map(({ quantity, ...rest }) => ({ ...rest, servings: quantity }));
 
   const [thresholds] = await db
     .select()
@@ -183,7 +181,7 @@ router.post("/logs/daily", requireAuth, async (req, res) => {
   res.status(201).json({
     message: "Food logged successfully",
     log,
-    foods: mappedFoods,
+    foods: loggedFoods,
     warnings,
     thresholds: thresholds ?? null,
   });
