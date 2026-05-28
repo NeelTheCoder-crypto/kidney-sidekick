@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useRef } from "react";
 import {
   View,
   Text,
@@ -8,7 +8,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
-  Modal,
+  ScrollView,
   Animated as RNAnimated,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -71,16 +71,15 @@ export default function FoodCheckerScreen() {
   const topPad = isWeb ? 67 : insets.top;
   const bottomPad = isWeb ? 34 + 84 : insets.bottom + 84;
 
-  const [mode, setMode] = useState<Mode>("food");
+  const [mode, setMode] = React.useState<Mode>("food");
 
-  const [foodInput, setFoodInput] = useState("");
-  const [servings, setServings] = useState(1);
+  const [foodInput, setFoodInput] = React.useState("");
+  const [servings, setServings] = React.useState(1);
 
-  const [restaurantInput, setRestaurantInput] = useState("");
-  const [menuItemInput, setMenuItemInput] = useState("");
+  const [restaurantInput, setRestaurantInput] = React.useState("");
+  const [menuItemInput, setMenuItemInput] = React.useState("");
 
-  const [result, setResult] = useState<FoodCheckResult | null>(null);
-  const [showResult, setShowResult] = useState(false);
+  const [result, setResult] = React.useState<FoodCheckResult | null>(null);
 
   const voiceInput = useVoiceInput((text) => {
     setFoodInput(text);
@@ -98,7 +97,6 @@ export default function FoodCheckerScreen() {
       }),
     onSuccess: (data) => {
       setResult(data);
-      setShowResult(true);
       Haptics.notificationAsync(
         data.safety_rating === "Green"
           ? Haptics.NotificationFeedbackType.Success
@@ -117,7 +115,6 @@ export default function FoodCheckerScreen() {
       }),
     onSuccess: (data) => {
       setResult(data);
-      setShowResult(true);
       Haptics.notificationAsync(
         data.safety_rating === "Green"
           ? Haptics.NotificationFeedbackType.Success
@@ -132,6 +129,7 @@ export default function FoodCheckerScreen() {
     const name = (food ?? foodInput).trim();
     const srv_ = srv ?? servings;
     if (!name) return;
+    setResult(null);
     checkMutation.mutate({ food_name: name, servings: srv_ });
   }
 
@@ -139,6 +137,7 @@ export default function FoodCheckerScreen() {
     const rName = (restaurant ?? restaurantInput).trim();
     const mItem = (item ?? menuItemInput).trim();
     if (!rName || !mItem) return;
+    setResult(null);
     restaurantMutation.mutate({ restaurant_name: rName, menu_item: mItem });
   }
 
@@ -150,7 +149,14 @@ export default function FoodCheckerScreen() {
   function handleRestaurantSuggestion(restaurant: string, item: string) {
     setRestaurantInput(restaurant);
     setMenuItemInput(item);
+    setResult(null);
     restaurantMutation.mutate({ restaurant_name: restaurant, menu_item: item });
+  }
+
+  function handleDismiss() {
+    setResult(null);
+    checkMutation.reset();
+    restaurantMutation.reset();
   }
 
   const isBusy = checkMutation.isPending || restaurantMutation.isPending;
@@ -162,6 +168,7 @@ export default function FoodCheckerScreen() {
 
   function switchMode(newMode: Mode) {
     setMode(newMode);
+    setResult(null);
     checkMutation.reset();
     restaurantMutation.reset();
   }
@@ -171,7 +178,12 @@ export default function FoodCheckerScreen() {
       style={[styles.outer, { backgroundColor: colors.background }]}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
-      <View style={[styles.container, { paddingTop: topPad + 16, paddingBottom: bottomPad }]}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={[styles.container, { paddingTop: topPad + 16, paddingBottom: bottomPad }]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.headerRow}>
           <View>
             <Text style={[styles.title, { color: colors.foreground }]}>Food Checker</Text>
@@ -209,7 +221,7 @@ export default function FoodCheckerScreen() {
                 style={[styles.input, { color: colors.foreground }]}
                 value={foodInput}
                 onChangeText={setFoodInput}
-                placeholder="Enter a food name..."
+                placeholder="Enter any food name..."
                 placeholderTextColor={colors.mutedForeground}
                 returnKeyType="search"
                 onSubmitEditing={() => handleFoodCheck()}
@@ -221,6 +233,10 @@ export default function FoodCheckerScreen() {
                 </TouchableOpacity>
               )}
             </View>
+
+            <Text style={[styles.inputHint, { color: colors.mutedForeground }]}>
+              Type any food — we'll look it up
+            </Text>
 
             <View style={styles.qtyRow}>
               <Text style={[styles.qtyLabel, { color: colors.mutedForeground }]}>Servings:</Text>
@@ -360,7 +376,7 @@ export default function FoodCheckerScreen() {
           </View>
         )}
 
-        {isBusy ? (
+        {isBusy && (
           <View style={[styles.skeletonCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             {mode === "restaurant" && (
               <View style={[styles.skeletonAiNote, { backgroundColor: colors.secondary }]}>
@@ -375,58 +391,20 @@ export default function FoodCheckerScreen() {
             <SkeletonBlock height={12} color={colors.border} />
             <SkeletonBlock height={12} widthPct={80} color={colors.border} />
           </View>
-        ) : isError ? (
+        )}
+
+        {isError && !isBusy && (
           <View style={[styles.errorCard, { backgroundColor: "#fef2f2", borderColor: "#fecaca" }]}>
             <Feather name="alert-circle" size={20} color="#ef4444" />
             <Text style={styles.errorCardText}>{errorMessage}</Text>
           </View>
-        ) : mode === "food" ? (
-          <View style={styles.suggestionsSection}>
-            <Text style={[styles.suggestionsLabel, { color: colors.mutedForeground }]}>Try these foods:</Text>
-            <View style={styles.suggestions}>
-              {RECENT_SUGGESTIONS.map((s) => (
-                <TouchableOpacity
-                  key={s}
-                  style={[styles.suggestionChip, { backgroundColor: colors.card, borderColor: colors.border }]}
-                  onPress={() => handleSuggestion(s)}
-                >
-                  <Text style={[styles.suggestionText, { color: colors.foreground }]}>{s}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
-        ) : (
-          <View style={styles.suggestionsSection}>
-            <Text style={[styles.suggestionsLabel, { color: colors.mutedForeground }]}>Try these examples:</Text>
-            <View style={styles.restaurantSuggestions}>
-              {RESTAURANT_SUGGESTIONS.map((s) => (
-                <TouchableOpacity
-                  key={`${s.restaurant}-${s.item}`}
-                  style={[styles.restaurantChip, { backgroundColor: colors.card, borderColor: colors.border }]}
-                  onPress={() => handleRestaurantSuggestion(s.restaurant, s.item)}
-                >
-                  <View style={styles.restaurantChipInner}>
-                    <Text style={[styles.restaurantChipName, { color: colors.primary }]}>{s.restaurant}</Text>
-                    <Text style={[styles.restaurantChipItem, { color: colors.mutedForeground }]}>{s.item}</Text>
-                  </View>
-                  <Feather name="chevron-right" size={14} color={colors.mutedForeground} />
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
         )}
-      </View>
 
-      <Modal visible={showResult} animationType="slide" presentationStyle="pageSheet">
-        {result && (
+        {result && !isBusy && (
           <FoodResultCard
             result={result}
-            onDismiss={() => {
-              setShowResult(false);
-              if (mode === "food") setFoodInput("");
-            }}
+            onDismiss={handleDismiss}
             onLogFood={() => {
-              setShowResult(false);
               if (result) {
                 const nb = result.nutrient_breakdown;
                 router.push({
@@ -448,14 +426,86 @@ export default function FoodCheckerScreen() {
             }}
           />
         )}
-      </Modal>
+
+        {result && !isBusy && mode === "food" && (
+          <View style={styles.compactSuggestions}>
+            <Text style={[styles.compactSuggestionsLabel, { color: colors.mutedForeground }]}>Or try:</Text>
+            <View style={styles.compactChips}>
+              {RECENT_SUGGESTIONS.slice(0, 4).map((s) => (
+                <TouchableOpacity
+                  key={s}
+                  style={[styles.suggestionChip, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => handleSuggestion(s)}
+                >
+                  <Text style={[styles.suggestionText, { color: colors.foreground }]}>{s}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {result && !isBusy && mode === "restaurant" && (
+          <View style={styles.compactSuggestions}>
+            <Text style={[styles.compactSuggestionsLabel, { color: colors.mutedForeground }]}>Or try:</Text>
+            <View style={styles.compactChips}>
+              {RESTAURANT_SUGGESTIONS.slice(0, 3).map((s) => (
+                <TouchableOpacity
+                  key={`${s.restaurant}-${s.item}`}
+                  style={[styles.suggestionChip, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => handleRestaurantSuggestion(s.restaurant, s.item)}
+                >
+                  <Text style={[styles.suggestionText, { color: colors.foreground }]}>{s.restaurant}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {!result && !isBusy && !isError && mode === "food" && (
+          <View style={styles.suggestionsSection}>
+            <Text style={[styles.suggestionsLabel, { color: colors.mutedForeground }]}>Try these foods:</Text>
+            <View style={styles.suggestions}>
+              {RECENT_SUGGESTIONS.map((s) => (
+                <TouchableOpacity
+                  key={s}
+                  style={[styles.suggestionChip, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => handleSuggestion(s)}
+                >
+                  <Text style={[styles.suggestionText, { color: colors.foreground }]}>{s}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {!result && !isBusy && !isError && mode === "restaurant" && (
+          <View style={styles.suggestionsSection}>
+            <Text style={[styles.suggestionsLabel, { color: colors.mutedForeground }]}>Try these examples:</Text>
+            <View style={styles.restaurantSuggestions}>
+              {RESTAURANT_SUGGESTIONS.map((s) => (
+                <TouchableOpacity
+                  key={`${s.restaurant}-${s.item}`}
+                  style={[styles.restaurantChip, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  onPress={() => handleRestaurantSuggestion(s.restaurant, s.item)}
+                >
+                  <View style={styles.restaurantChipInner}>
+                    <Text style={[styles.restaurantChipName, { color: colors.primary }]}>{s.restaurant}</Text>
+                    <Text style={[styles.restaurantChipItem, { color: colors.mutedForeground }]}>{s.item}</Text>
+                  </View>
+                  <Feather name="chevron-right" size={14} color={colors.mutedForeground} />
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        )}
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   outer: { flex: 1 },
-  container: { flex: 1, paddingHorizontal: 20 },
+  container: { paddingHorizontal: 20 },
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 },
   title: { fontSize: 26, fontFamily: "Rubik_700Bold" },
   subtitle: { fontSize: 14, fontFamily: "Rubik_400Regular", marginTop: 2 },
@@ -479,7 +529,8 @@ const styles = StyleSheet.create({
   restaurantHintText: { flex: 1, fontSize: 12, fontFamily: "Rubik_400Regular", lineHeight: 17 },
   inputRow: { flexDirection: "row", alignItems: "center", borderWidth: 1.5, borderRadius: 14, paddingHorizontal: 14, height: 52 },
   input: { flex: 1, fontSize: 16, fontFamily: "Rubik_400Regular" },
-  qtyRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 12 },
+  inputHint: { fontSize: 12, fontFamily: "Rubik_400Regular", marginTop: 6, marginLeft: 4, marginBottom: 2 },
+  qtyRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10 },
   qtyLabel: { fontSize: 13, fontFamily: "Rubik_400Regular" },
   stepperRow: { flexDirection: "row", alignItems: "center", borderWidth: 1.5, borderRadius: 10, height: 40, overflow: "hidden" },
   stepBtn: { width: 36, height: 40, alignItems: "center", justifyContent: "center" },
@@ -491,12 +542,12 @@ const styles = StyleSheet.create({
   listeningBanner: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10, padding: 8, borderRadius: 8 },
   listeningText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
   errorHint: { fontSize: 12, fontFamily: "Rubik_400Regular", marginTop: 8, textAlign: "center" },
-  skeletonCard: { borderRadius: 20, borderWidth: 1, padding: 20 },
+  skeletonCard: { borderRadius: 20, borderWidth: 1, padding: 20, marginBottom: 16 },
   skeletonAiNote: { flexDirection: "row", alignItems: "center", gap: 6, padding: 10, borderRadius: 10, marginBottom: 14 },
   skeletonAiText: { fontSize: 12, fontFamily: "Rubik_400Regular", flex: 1 },
-  errorCard: { flexDirection: "row", gap: 10, alignItems: "center", borderRadius: 14, borderWidth: 1, padding: 16 },
+  errorCard: { flexDirection: "row", gap: 10, alignItems: "center", borderRadius: 14, borderWidth: 1, padding: 16, marginBottom: 16 },
   errorCardText: { flex: 1, fontSize: 14, fontFamily: "Rubik_400Regular", color: "#dc2626", lineHeight: 20 },
-  suggestionsSection: { flex: 1 },
+  suggestionsSection: {},
   suggestionsLabel: { fontSize: 13, fontFamily: "Rubik_500Medium", marginBottom: 10 },
   suggestions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   suggestionChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
@@ -506,4 +557,7 @@ const styles = StyleSheet.create({
   restaurantChipInner: { flex: 1 },
   restaurantChipName: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
   restaurantChipItem: { fontSize: 12, fontFamily: "Rubik_400Regular", marginTop: 1 },
+  compactSuggestions: { marginBottom: 8 },
+  compactSuggestionsLabel: { fontSize: 12, fontFamily: "Rubik_500Medium", marginBottom: 8 },
+  compactChips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

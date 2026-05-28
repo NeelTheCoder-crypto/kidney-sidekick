@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  ScrollView,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
@@ -128,14 +127,15 @@ export function FoodResultCard({ result, onDismiss, onLogFood }: FoodResultCardP
   const nb = result.nutrient_breakdown;
 
   return (
-    <View style={[styles.wrapper, { backgroundColor: colors.background }]}>
+    <View style={styles.wrapper}>
       <View style={[styles.hero, { backgroundColor: cfg.bg }]}>
-        <TouchableOpacity style={styles.closeBtn} onPress={onDismiss}>
-          <Feather name="x" size={22} color="rgba(255,255,255,0.8)" />
-        </TouchableOpacity>
-        <Feather name={cfg.icon} size={48} color={cfg.fg} />
-        <Text style={[styles.heroLabel, { color: cfg.fg }]}>{cfg.label}</Text>
-        <Text style={[styles.heroDesc, { color: cfg.fg }]}>{cfg.desc}</Text>
+        <View style={styles.heroTop}>
+          <Feather name={cfg.icon} size={28} color={cfg.fg} />
+          <View style={styles.heroTextGroup}>
+            <Text style={[styles.heroLabel, { color: cfg.fg }]}>{cfg.label}</Text>
+            <Text style={[styles.heroDesc, { color: cfg.fg }]}>{cfg.desc}</Text>
+          </View>
+        </View>
         {result.restaurant_name && (
           <Text style={[styles.heroRestaurant, { color: `${cfg.fg}cc` }]}>{result.restaurant_name}</Text>
         )}
@@ -152,7 +152,7 @@ export function FoodResultCard({ result, onDismiss, onLogFood }: FoodResultCardP
         )}
       </View>
 
-      <ScrollView style={styles.body} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 24 }}>
+      <View style={styles.body}>
         {result.warnings.length > 0 && (
           <View style={[styles.warningBanner, { backgroundColor: "#fef3c7", borderColor: "#fde68a" }]}>
             <Feather name="alert-triangle" size={14} color="#b45309" />
@@ -230,14 +230,14 @@ export function FoodResultCard({ result, onDismiss, onLogFood }: FoodResultCardP
 
         <View style={styles.actionRow}>
           <TouchableOpacity
-            style={[styles.dismissBtn, { borderColor: colors.border }]}
+            style={[styles.dismissBtn, { borderColor: "#cbd5e1" }]}
             onPress={onDismiss}
           >
-            <Text style={[styles.dismissBtnText, { color: colors.mutedForeground }]}>Check Another</Text>
+            <Text style={[styles.dismissBtnText, { color: "#64748b" }]}>Clear</Text>
           </TouchableOpacity>
           {onLogFood && (
             <TouchableOpacity
-              style={[styles.logBtn, { backgroundColor: colors.primary }]}
+              style={[styles.logBtn, { backgroundColor: cfg.bg }]}
               onPress={onLogFood}
             >
               <Feather name="plus-circle" size={16} color="#ffffff" />
@@ -245,44 +245,73 @@ export function FoodResultCard({ result, onDismiss, onLogFood }: FoodResultCardP
             </TouchableOpacity>
           )}
         </View>
-      </ScrollView>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: { flex: 1 },
-  hero: { paddingTop: 48, paddingBottom: 28, paddingHorizontal: 24, alignItems: "center", gap: 6 },
-  closeBtn: { position: "absolute", top: 16, right: 16, width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  heroLabel: { fontSize: 22, fontFamily: "Rubik_700Bold", marginTop: 8 },
-  heroDesc: { fontSize: 14, fontFamily: "Rubik_400Regular", opacity: 0.85 },
-  heroRestaurant: { fontSize: 12, fontFamily: "Rubik_500Medium", marginTop: 10, letterSpacing: 0.5, textTransform: "uppercase" },
-  heroFood: { fontSize: 18, fontFamily: "Rubik_600SemiBold", marginTop: 4, textAlign: "center" },
-  heroQty: { fontSize: 13, fontFamily: "Rubik_400Regular" },
-  body: { flex: 1, paddingHorizontal: 20, paddingTop: 16 },
+  wrapper: {
+    borderRadius: 20,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    marginBottom: 16,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  hero: {
+    paddingTop: 20,
+    paddingBottom: 18,
+    paddingHorizontal: 18,
+    gap: 4,
+  },
+  heroTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 6,
+  },
+  heroTextGroup: { flex: 1 },
+  heroLabel: { fontSize: 18, fontFamily: "Rubik_700Bold" },
+  heroDesc: { fontSize: 13, fontFamily: "Rubik_400Regular", opacity: 0.85 },
+  heroRestaurant: { fontSize: 11, fontFamily: "Rubik_500Medium", letterSpacing: 0.5, textTransform: "uppercase" },
+  heroFood: { fontSize: 17, fontFamily: "Rubik_600SemiBold" },
+  heroQty: { fontSize: 12, fontFamily: "Rubik_400Regular" },
+  body: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4, backgroundColor: "#ffffff" },
   card: {
-    borderRadius: 16, borderWidth: 1, padding: 16, marginBottom: 12,
-    shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 1,
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 14,
+    marginBottom: 10,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
   },
-  sectionTitle: { fontSize: 15, fontFamily: "Rubik_600SemiBold", marginBottom: 10 },
-  explanation: { fontSize: 14, fontFamily: "Rubik_400Regular", lineHeight: 22 },
-  divider: { height: 1, marginVertical: 12 },
+  sectionTitle: { fontSize: 14, fontFamily: "Rubik_600SemiBold", marginBottom: 8 },
+  explanation: { fontSize: 13, fontFamily: "Rubik_400Regular", lineHeight: 20 },
+  divider: { height: 1, marginVertical: 10 },
   portionRow: { flexDirection: "row", gap: 8, alignItems: "flex-start", padding: 10, borderRadius: 8 },
-  portionText: { fontSize: 13, fontFamily: "Rubik_400Regular", flex: 1, lineHeight: 19 },
+  portionText: { fontSize: 12, fontFamily: "Rubik_400Regular", flex: 1, lineHeight: 18 },
   warningBanner: {
-    flexDirection: "row", gap: 8, alignItems: "flex-start", padding: 12, borderRadius: 12, borderWidth: 1, marginBottom: 12,
+    flexDirection: "row", gap: 8, alignItems: "flex-start", padding: 10, borderRadius: 10, borderWidth: 1, marginBottom: 10,
   },
-  warningText: { fontSize: 13, fontFamily: "Rubik_400Regular", color: "#92400e", lineHeight: 18 },
-  aiNote: { fontSize: 11, fontFamily: "Rubik_400Regular", color: "#94a3b8", marginTop: 8, fontStyle: "italic" },
-  actionRow: { flexDirection: "row", gap: 12, marginTop: 4 },
-  dismissBtn: { flex: 1, height: 48, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
-  dismissBtnText: { fontSize: 14, fontFamily: "Rubik_500Medium" },
-  logBtn: { flex: 1, height: 48, borderRadius: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
+  warningText: { fontSize: 12, fontFamily: "Rubik_400Regular", color: "#92400e", lineHeight: 17 },
+  aiNote: { fontSize: 11, fontFamily: "Rubik_400Regular", color: "#94a3b8", marginTop: 6, fontStyle: "italic" },
+  actionRow: { flexDirection: "row", gap: 10, marginBottom: 14 },
+  dismissBtn: { height: 42, paddingHorizontal: 18, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  dismissBtnText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
+  logBtn: { flex: 1, height: 42, borderRadius: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
   logBtnText: { fontSize: 14, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
   altCard: { gap: 0 },
-  altHeader: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 10 },
-  altItemName: { fontSize: 16, fontFamily: "Rubik_600SemiBold", color: "#15803d", marginBottom: 6 },
-  altReason: { fontSize: 13, fontFamily: "Rubik_400Regular", color: "#166534", lineHeight: 19, marginBottom: 10 },
+  altHeader: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 },
+  altItemName: { fontSize: 15, fontFamily: "Rubik_600SemiBold", color: "#15803d", marginBottom: 4 },
+  altReason: { fontSize: 12, fontFamily: "Rubik_400Regular", color: "#166534", lineHeight: 18, marginBottom: 8 },
   altNutrients: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   altNutrientChip: { backgroundColor: "#dcfce7", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, alignItems: "center" },
   altNutrientLabel: { fontSize: 10, fontFamily: "Rubik_500Medium", color: "#15803d", textTransform: "uppercase" },
