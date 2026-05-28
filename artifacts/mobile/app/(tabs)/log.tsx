@@ -25,6 +25,7 @@ import { apiFetch } from "@/lib/apiClient";
 import { NutrientBar } from "@/components/NutrientBar";
 import { NutrientRing } from "@/components/NutrientRing";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
+import { formatServingDisplay } from "@/lib/servingLabel";
 
 type MealType = "breakfast" | "lunch" | "dinner" | "snack";
 
@@ -46,6 +47,7 @@ interface LoggedFood {
   food_name: string;
   meal_type: MealType;
   servings?: number | null;
+  serving_label?: string | null;
   calories?: number | null;
   protein_g?: number | null;
   potassium_mg?: number | null;
@@ -848,7 +850,9 @@ export default function LogScreen() {
                       <View style={styles.foodMeta}>
                         {food.servings != null && (
                           <Text style={[styles.foodQty, { color: colors.mutedForeground }]}>
-                            {food.servings} {food.servings === 1 ? "serving" : "servings"}
+                            {food.serving_label
+                              ? formatServingDisplay(food.servings, food.serving_label)
+                              : `${food.servings} ${food.servings === 1 ? "serving" : "servings"}`}
                           </Text>
                         )}
                         {food.potassium_mg != null && food.potassium_mg > 0 && (

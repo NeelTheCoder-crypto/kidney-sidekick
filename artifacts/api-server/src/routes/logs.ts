@@ -50,7 +50,11 @@ router.get("/logs/daily", requireAuth, async (req, res) => {
         .select()
         .from(loggedFoodsTable)
         .where(eq(loggedFoodsTable.log_id, log.log_id));
-      return { ...log, foods };
+      const foodsWithLabel = foods.map((f) => {
+        const entry = findFood(f.food_name);
+        return { ...f, serving_label: entry?.serving_label ?? null };
+      });
+      return { ...log, foods: foodsWithLabel };
     })
   );
 
