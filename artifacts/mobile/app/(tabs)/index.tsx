@@ -17,39 +17,28 @@ import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/contexts/AuthContext";
 import { NutrientRing } from "@/components/NutrientRing";
 import { apiFetch } from "@/lib/apiClient";
-
-interface DailyLog {
-  log_id: string;
-  log_date: string;
-  total_calories?: number;
-  total_protein_g?: number;
-  total_potassium_mg?: number;
-  total_sodium_mg?: number;
-  total_phosphorus_mg?: number;
-  total_fluid_ml?: number;
-}
-
-interface Thresholds {
-  protein_g_max?: number;
-  potassium_mg_max?: number;
-  sodium_mg_max?: number;
-  phosphorus_mg_max?: number;
-  fluid_ml_max?: number;
-  calories_max?: number;
-}
+import {
+  useGetDailyLogs,
+  getGetDailyLogsQueryKey,
+  type NutrientThresholds,
+} from "@workspace/api-client-react";
 
 function useTodayData() {
   const { token } = useAuth();
   const today = new Date().toISOString().split("T")[0];
 
-  const logsQuery = useQuery<{ logs: DailyLog[]; thresholds: Thresholds | null }>({
-    queryKey: ["daily-log", today],
-    queryFn: () => apiFetch(`/api/logs/daily?date=${today}`),
-    enabled: !!token,
-    staleTime: 30_000,
-  });
+  const logsQuery = useGetDailyLogs(
+    { date: today },
+    {
+      query: {
+        queryKey: getGetDailyLogsQueryKey({ date: today }),
+        enabled: !!token,
+        staleTime: 30_000,
+      },
+    },
+  );
 
-  const prefsQuery = useQuery<{ thresholds: Thresholds | null }>({
+  const prefsQuery = useQuery<{ thresholds: NutrientThresholds | null }>({
     queryKey: ["preferences"],
     queryFn: () => apiFetch("/api/preferences"),
     enabled: !!token,

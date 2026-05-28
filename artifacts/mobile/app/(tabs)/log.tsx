@@ -16,7 +16,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { useLocalSearchParams, router } from "expo-router";
 import { useColors } from "@/hooks/useColors";
@@ -25,7 +25,17 @@ import { apiFetch } from "@/lib/apiClient";
 import { NutrientBar } from "@/components/NutrientBar";
 import { NutrientRing } from "@/components/NutrientRing";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
-import { formatServingDisplay } from "@/lib/servingLabel";
+import {
+  useGetDailyLogs,
+  useCreateDailyLog,
+  useDeleteLoggedFood,
+  getGetDailyLogsQueryKey,
+  type GetDailyLogsResponse,
+  type DailyLog,
+  type LoggedFood,
+  type NutrientThresholds,
+  type LoggedFoodMealType,
+} from "@workspace/api-client-react";
 
 type MealType = "breakfast" | "lunch" | "dinner" | "snack";
 
@@ -41,46 +51,6 @@ const MEAL_TYPES: {
   { value: "snack", label: "Snack", icon: "coffee", color: "#0891b2" },
 ];
 
-interface LoggedFood {
-  logged_food_id: string;
-  log_id: string;
-  food_name: string;
-  meal_type: MealType;
-  servings?: number | null;
-  serving_label?: string | null;
-  calories?: number | null;
-  protein_g?: number | null;
-  potassium_mg?: number | null;
-  sodium_mg?: number | null;
-  phosphorus_mg?: number | null;
-  fluid_ml?: number | null;
-}
-
-interface DailyLog {
-  log_id: string;
-  log_date: string;
-  total_calories?: number | null;
-  total_protein_g?: number | null;
-  total_potassium_mg?: number | null;
-  total_sodium_mg?: number | null;
-  total_phosphorus_mg?: number | null;
-  total_fluid_ml?: number | null;
-  foods: LoggedFood[];
-}
-
-interface Thresholds {
-  protein_g_max?: number | null;
-  potassium_mg_max?: number | null;
-  sodium_mg_max?: number | null;
-  phosphorus_mg_max?: number | null;
-  fluid_ml_max?: number | null;
-  calories_max?: number | null;
-}
-
-interface QueryData {
-  logs: DailyLog[];
-  thresholds: Thresholds | null;
-}
 
 function parseVoicePhrase(text: string): Partial<{ food_name: string; servings: string; meal_type: MealType }> {
   const lower = text.toLowerCase();
@@ -428,14 +398,20 @@ export default function LogScreen() {
     }
   }, [params.prefill_food]);
 
-  const logsQuery = useQuery<QueryData>({
-    queryKey: ["daily-log", today],
-    queryFn: () => apiFetch(`/api/logs/daily?date=${today}`),
-    enabled: !!token,
-    staleTime: 30_000,
-  });
+  const logsQueryKey = getGetDailyLogsQueryKey({ date: today });
 
-  const prefsQuery = useQuery<{ thresholds: Thresholds | null }>({
+  const logsQuery = useGetDailyLogs(
+    { date: today },
+    {
+      query: {
+        queryKey: logsQueryKey,
+        enabled: !!token,
+        staleTime: 30_000,
+      },
+    },
+  );
+
+  const prefsQuery = useQuery<{ thresholds: NutrientThresholds | null }>({
     queryKey: ["preferences"],
     queryFn: () => apiFetch("/api/preferences"),
     enabled: !!token,
@@ -445,160 +421,131 @@ export default function LogScreen() {
   const todayLog = logsQuery.data?.logs[0] ?? null;
   const thresholds = prefsQuery.data?.thresholds ?? logsQuery.data?.thresholds ?? null;
 
-  const addFoodMutation = useMutation({
-    mutationFn: (data: AddFoodData) =>
-      apiFetch<{ log: DailyLog; foods: LoggedFood[]; warnings: string[] }>("/api/logs/daily", {
-        method: "POST",
-        body: JSON.stringify({
-          log_date: today,
-          foods: [
-            {
-              meal_type: data.meal_type,
-              food_name: data.food_name,
-              servings: data.servings,
-              calories: data.calories,
-              protein_g: data.protein_g,
-              potassium_mg: data.potassium_mg,
-              sodium_mg: data.sodium_mg,
-              phosphorus_mg: data.phosphorus_mg,
-              fluid_ml: data.fluid_ml,
-            },
-          ],
-        }),
-      }),
-    onMutate: async (data: AddFoodData) => {
-      await queryClient.cancelQueries({ queryKey: ["daily-log", today] });
-      const previous = queryClient.getQueryData<QueryData>(["daily-log", today]);
+  const addFoodMutation = useCreateDailyLog({
+    mutation: {
+      onMutate: async ({ data }) => {
+        await queryClient.cancelQueries({ queryKey: logsQueryKey });
+        const previous = queryClient.getQueryData<GetDailyLogsResponse>(logsQueryKey);
+        const food = data.foods[0];
+        const now = new Date().toISOString();
 
-      queryClient.setQueryData<QueryData>(["daily-log", today], (old) => {
-        const optimisticFood: LoggedFood = {
-          logged_food_id: `optimistic-${Date.now()}`,
-          log_id: old?.logs[0]?.log_id ?? "pending",
-          food_name: data.food_name,
-          meal_type: data.meal_type,
-          servings: data.servings,
-          calories: data.calories ?? null,
-          protein_g: data.protein_g ?? null,
-          potassium_mg: data.potassium_mg ?? null,
-          sodium_mg: data.sodium_mg ?? null,
-          phosphorus_mg: data.phosphorus_mg ?? null,
-          fluid_ml: data.fluid_ml ?? null,
-        };
-
-        if (!old) {
-          return {
-            logs: [
-              {
-                log_id: "pending",
-                log_date: today,
-                total_calories: data.calories ?? 0,
-                total_protein_g: data.protein_g ?? 0,
-                total_potassium_mg: data.potassium_mg ?? 0,
-                total_sodium_mg: data.sodium_mg ?? 0,
-                total_phosphorus_mg: data.phosphorus_mg ?? 0,
-                total_fluid_ml: data.fluid_ml ?? 0,
-                foods: [optimisticFood],
-              },
-            ],
-            thresholds: null,
+        queryClient.setQueryData<GetDailyLogsResponse>(logsQueryKey, (old) => {
+          const optimisticFood: LoggedFood = {
+            logged_food_id: `optimistic-${Date.now()}`,
+            log_id: old?.logs[0]?.log_id ?? "pending",
+            food_name: food.food_name,
+            meal_type: food.meal_type as LoggedFoodMealType,
+            servings: food.servings ?? null,
+            calories: food.calories ?? null,
+            protein_g: food.protein_g ?? null,
+            potassium_mg: food.potassium_mg ?? null,
+            sodium_mg: food.sodium_mg ?? null,
+            phosphorus_mg: food.phosphorus_mg ?? null,
+            fluid_ml: food.fluid_ml ?? null,
+            created_at: now,
+            updated_at: now,
           };
-        }
 
-        const existingLog = old.logs[0];
-        if (!existingLog) {
+          const optimisticLog: DailyLog = {
+            log_id: "pending",
+            user_id: "pending",
+            log_date: today,
+            total_calories: food.calories ?? 0,
+            total_protein_g: food.protein_g ?? 0,
+            total_potassium_mg: food.potassium_mg ?? 0,
+            total_sodium_mg: food.sodium_mg ?? 0,
+            total_phosphorus_mg: food.phosphorus_mg ?? 0,
+            total_fluid_ml: food.fluid_ml ?? 0,
+            foods: [optimisticFood],
+            created_at: now,
+            updated_at: now,
+          };
+
+          if (!old) {
+            return { logs: [optimisticLog], thresholds: null };
+          }
+
+          const existingLog = old.logs[0];
+          if (!existingLog) {
+            return { ...old, logs: [optimisticLog] };
+          }
+
           return {
             ...old,
             logs: [
               {
-                log_id: "pending",
-                log_date: today,
-                total_calories: data.calories ?? 0,
-                total_protein_g: data.protein_g ?? 0,
-                total_potassium_mg: data.potassium_mg ?? 0,
-                total_sodium_mg: data.sodium_mg ?? 0,
-                total_phosphorus_mg: data.phosphorus_mg ?? 0,
-                total_fluid_ml: data.fluid_ml ?? 0,
-                foods: [optimisticFood],
+                ...existingLog,
+                total_calories: (existingLog.total_calories ?? 0) + (food.calories ?? 0),
+                total_protein_g: (existingLog.total_protein_g ?? 0) + (food.protein_g ?? 0),
+                total_potassium_mg: (existingLog.total_potassium_mg ?? 0) + (food.potassium_mg ?? 0),
+                total_sodium_mg: (existingLog.total_sodium_mg ?? 0) + (food.sodium_mg ?? 0),
+                total_phosphorus_mg: (existingLog.total_phosphorus_mg ?? 0) + (food.phosphorus_mg ?? 0),
+                total_fluid_ml: (existingLog.total_fluid_ml ?? 0) + (food.fluid_ml ?? 0),
+                foods: [...(existingLog.foods ?? []), optimisticFood],
               },
             ],
           };
+        });
+
+        return { previous };
+      },
+      onError: (_err, _vars, context) => {
+        if (context?.previous) {
+          queryClient.setQueryData(logsQueryKey, context.previous);
         }
-
-        return {
-          ...old,
-          logs: [
-            {
-              ...existingLog,
-              total_calories: (existingLog.total_calories ?? 0) + (data.calories ?? 0),
-              total_protein_g: (existingLog.total_protein_g ?? 0) + (data.protein_g ?? 0),
-              total_potassium_mg: (existingLog.total_potassium_mg ?? 0) + (data.potassium_mg ?? 0),
-              total_sodium_mg: (existingLog.total_sodium_mg ?? 0) + (data.sodium_mg ?? 0),
-              total_phosphorus_mg: (existingLog.total_phosphorus_mg ?? 0) + (data.phosphorus_mg ?? 0),
-              total_fluid_ml: (existingLog.total_fluid_ml ?? 0) + (data.fluid_ml ?? 0),
-              foods: [...existingLog.foods, optimisticFood],
-            },
-          ],
-        };
-      });
-
-      return { previous };
-    },
-    onError: (_err, _data, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(["daily-log", today], context.previous);
-      }
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Alert.alert("Error", "Could not log food. Please try again.");
-    },
-    onSuccess: (response) => {
-      setShowAddForm(false);
-      setAddPrefill(undefined);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      if (response.warnings.length > 0) {
-        Alert.alert("Nutrient Warning", response.warnings.join("\n"));
-      }
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["daily-log", today] });
-      queryClient.invalidateQueries({ queryKey: ["daily-log"] });
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        Alert.alert("Error", "Could not log food. Please try again.");
+      },
+      onSuccess: (response) => {
+        setShowAddForm(false);
+        setAddPrefill(undefined);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        if (response.warnings.length > 0) {
+          Alert.alert("Nutrient Warning", response.warnings.join("\n"));
+        }
+      },
+      onSettled: () => {
+        queryClient.invalidateQueries({ queryKey: logsQueryKey });
+        queryClient.invalidateQueries({ queryKey: ["/api/logs/daily"] });
+      },
     },
   });
 
-  const deleteFoodMutation = useMutation({
-    mutationFn: (logged_food_id: string) =>
-      apiFetch(`/api/logs/daily/food/${logged_food_id}`, { method: "DELETE" }),
-    onMutate: async (logged_food_id) => {
-      await queryClient.cancelQueries({ queryKey: ["daily-log", today] });
-      const previous = queryClient.getQueryData<QueryData>(["daily-log", today]);
-      queryClient.setQueryData<QueryData>(["daily-log", today], (old) => {
-        if (!old) return old;
-        const removed = old.logs[0]?.foods.find((f) => f.logged_food_id === logged_food_id);
-        return {
-          ...old,
-          logs: old.logs.map((log, i) =>
-            i === 0
-              ? {
-                  ...log,
-                  total_calories: Math.max(0, (log.total_calories ?? 0) - (removed?.calories ?? 0)),
-                  total_protein_g: Math.max(0, (log.total_protein_g ?? 0) - (removed?.protein_g ?? 0)),
-                  total_potassium_mg: Math.max(0, (log.total_potassium_mg ?? 0) - (removed?.potassium_mg ?? 0)),
-                  total_sodium_mg: Math.max(0, (log.total_sodium_mg ?? 0) - (removed?.sodium_mg ?? 0)),
-                  total_phosphorus_mg: Math.max(0, (log.total_phosphorus_mg ?? 0) - (removed?.phosphorus_mg ?? 0)),
-                  total_fluid_ml: Math.max(0, (log.total_fluid_ml ?? 0) - (removed?.fluid_ml ?? 0)),
-                  foods: log.foods.filter((f) => f.logged_food_id !== logged_food_id),
-                }
-              : log
-          ),
-        };
-      });
-      return { previous };
-    },
-    onError: (_err, _id, context) => {
-      if (context?.previous) queryClient.setQueryData(["daily-log", today], context.previous);
-      Alert.alert("Error", "Could not remove food entry.");
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["daily-log", today] });
+  const deleteFoodMutation = useDeleteLoggedFood({
+    mutation: {
+      onMutate: async ({ loggedFoodId }) => {
+        await queryClient.cancelQueries({ queryKey: logsQueryKey });
+        const previous = queryClient.getQueryData<GetDailyLogsResponse>(logsQueryKey);
+        queryClient.setQueryData<GetDailyLogsResponse>(logsQueryKey, (old) => {
+          if (!old) return old;
+          const removed = old.logs[0]?.foods?.find((f) => f.logged_food_id === loggedFoodId);
+          return {
+            ...old,
+            logs: old.logs.map((log, i) =>
+              i === 0
+                ? {
+                    ...log,
+                    total_calories: Math.max(0, (log.total_calories ?? 0) - (removed?.calories ?? 0)),
+                    total_protein_g: Math.max(0, (log.total_protein_g ?? 0) - (removed?.protein_g ?? 0)),
+                    total_potassium_mg: Math.max(0, (log.total_potassium_mg ?? 0) - (removed?.potassium_mg ?? 0)),
+                    total_sodium_mg: Math.max(0, (log.total_sodium_mg ?? 0) - (removed?.sodium_mg ?? 0)),
+                    total_phosphorus_mg: Math.max(0, (log.total_phosphorus_mg ?? 0) - (removed?.phosphorus_mg ?? 0)),
+                    total_fluid_ml: Math.max(0, (log.total_fluid_ml ?? 0) - (removed?.fluid_ml ?? 0)),
+                    foods: (log.foods ?? []).filter((f) => f.logged_food_id !== loggedFoodId),
+                  }
+                : log
+            ),
+          };
+        });
+        return { previous };
+      },
+      onError: (_err, _vars, context) => {
+        if (context?.previous) queryClient.setQueryData(logsQueryKey, context.previous);
+        Alert.alert("Error", "Could not remove food entry.");
+      },
+      onSettled: () => {
+        queryClient.invalidateQueries({ queryKey: logsQueryKey });
+      },
     },
   });
 
@@ -613,7 +560,7 @@ export default function LogScreen() {
           style: "destructive",
           onPress: () => {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-            deleteFoodMutation.mutate(food.logged_food_id);
+            deleteFoodMutation.mutate({ loggedFoodId: food.logged_food_id });
           },
         },
       ]
@@ -670,7 +617,7 @@ export default function LogScreen() {
 
   const foodsByMeal = MEAL_TYPES.reduce(
     (acc, m) => {
-      acc[m.value] = todayLog?.foods.filter((f) => f.meal_type === m.value) ?? [];
+      acc[m.value] = todayLog?.foods?.filter((f) => f.meal_type === m.value) ?? [];
       return acc;
     },
     {} as Record<MealType, LoggedFood[]>
@@ -850,9 +797,7 @@ export default function LogScreen() {
                       <View style={styles.foodMeta}>
                         {food.servings != null && (
                           <Text style={[styles.foodQty, { color: colors.mutedForeground }]}>
-                            {food.serving_label
-                              ? formatServingDisplay(food.servings, food.serving_label)
-                              : `${food.servings} ${food.servings === 1 ? "serving" : "servings"}`}
+                            {`${food.servings} ${food.servings === 1 ? "serving" : "servings"}`}
                           </Text>
                         )}
                         {food.potassium_mg != null && food.potassium_mg > 0 && (
@@ -915,7 +860,26 @@ export default function LogScreen() {
             setShowAddForm(false);
             setAddPrefill(undefined);
           }}
-          onSubmit={(data) => addFoodMutation.mutate(data)}
+          onSubmit={(data) =>
+            addFoodMutation.mutate({
+              data: {
+                log_date: today,
+                foods: [
+                  {
+                    meal_type: data.meal_type,
+                    food_name: data.food_name,
+                    servings: data.servings,
+                    calories: data.calories,
+                    protein_g: data.protein_g,
+                    potassium_mg: data.potassium_mg,
+                    sodium_mg: data.sodium_mg,
+                    phosphorus_mg: data.phosphorus_mg,
+                    fluid_ml: data.fluid_ml,
+                  },
+                ],
+              },
+            })
+          }
           isLoading={addFoodMutation.isPending}
           prefill={addPrefill}
           colors={colors}
