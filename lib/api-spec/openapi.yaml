@@ -69,6 +69,28 @@ paths:
         "500":
           description: Server error
   /logs/daily:
+    get:
+      operationId: getDailyLogs
+      tags: [logs]
+      summary: Get daily food logs
+      description: Returns the authenticated user's daily food logs, optionally filtered by date.
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: Date in YYYY-MM-DD format to filter logs
+      responses:
+        "200":
+          description: Daily logs with nutrient thresholds
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetDailyLogsResponse"
+        "401":
+          description: Unauthorized
     post:
       operationId: createDailyLog
       tags: [logs]
@@ -83,8 +105,36 @@ paths:
       responses:
         "201":
           description: Foods logged successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateDailyLogResponse"
         "400":
           description: Invalid request
+        "401":
+          description: Unauthorized
+  /logs/daily/food/{logged_food_id}:
+    delete:
+      operationId: deleteLoggedFood
+      tags: [logs]
+      summary: Remove a logged food entry
+      description: Removes a specific logged food entry and adjusts the daily totals.
+      parameters:
+        - name: logged_food_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Food entry removed
+        "401":
+          description: Unauthorized
+        "403":
+          description: Not authorized
+        "404":
+          description: Logged food not found
 components:
   schemas:
     HealthStatus:
@@ -292,3 +342,166 @@ components:
         - warnings
         - ai_generated
         - personalized
+    LoggedFood:
+      type: object
+      description: A food entry that has been logged to a daily log
+      properties:
+        logged_food_id:
+          type: string
+          format: uuid
+        log_id:
+          type: string
+          format: uuid
+        meal_type:
+          type: string
+          enum: [breakfast, lunch, dinner, snack]
+        food_name:
+          type: string
+        servings:
+          type: number
+          nullable: true
+          description: Number of servings logged
+        calories:
+          type: number
+          nullable: true
+        protein_g:
+          type: number
+          nullable: true
+        potassium_mg:
+          type: number
+          nullable: true
+        sodium_mg:
+          type: number
+          nullable: true
+        phosphorus_mg:
+          type: number
+          nullable: true
+        fluid_ml:
+          type: number
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - logged_food_id
+        - log_id
+        - meal_type
+        - food_name
+        - created_at
+        - updated_at
+    DailyLog:
+      type: object
+      description: A daily nutrient totals record for a user
+      properties:
+        log_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        log_date:
+          type: string
+          description: Date in YYYY-MM-DD format
+        total_calories:
+          type: number
+          nullable: true
+        total_protein_g:
+          type: number
+          nullable: true
+        total_potassium_mg:
+          type: number
+          nullable: true
+        total_sodium_mg:
+          type: number
+          nullable: true
+        total_phosphorus_mg:
+          type: number
+          nullable: true
+        total_fluid_ml:
+          type: number
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        foods:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoggedFood"
+      required:
+        - log_id
+        - user_id
+        - log_date
+        - created_at
+        - updated_at
+    NutrientThresholds:
+      type: object
+      description: Per-user daily nutrient limits
+      properties:
+        threshold_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        potassium_mg_max:
+          type: number
+          nullable: true
+        sodium_mg_max:
+          type: number
+          nullable: true
+        phosphorus_mg_max:
+          type: number
+          nullable: true
+        protein_g_max:
+          type: number
+          nullable: true
+        fluid_ml_max:
+          type: number
+          nullable: true
+        calories_max:
+          type: number
+          nullable: true
+      required:
+        - threshold_id
+        - user_id
+    GetDailyLogsResponse:
+      type: object
+      properties:
+        logs:
+          type: array
+          items:
+            $ref: "#/components/schemas/DailyLog"
+        thresholds:
+          $ref: "#/components/schemas/NutrientThresholds"
+          nullable: true
+      required:
+        - logs
+    CreateDailyLogResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        log:
+          $ref: "#/components/schemas/DailyLog"
+        foods:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoggedFood"
+        warnings:
+          type: array
+          items:
+            type: string
+        thresholds:
+          $ref: "#/components/schemas/NutrientThresholds"
+          nullable: true
+      required:
+        - message
+        - log
+        - foods
+        - warnings

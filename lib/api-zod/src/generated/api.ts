@@ -110,6 +110,77 @@ export const RestaurantCheckResponse = zod.object({
 });
 
 /**
+ * Returns the authenticated user's daily food logs, optionally filtered by date.
+ * @summary Get daily food logs
+ */
+export const getDailyLogsQueryDateRegExp = new RegExp("^\\d{4}-\\d{2}-\\d{2}$");
+
+export const GetDailyLogsQueryParams = zod.object({
+  date: zod.coerce
+    .string()
+    .regex(getDailyLogsQueryDateRegExp)
+    .optional()
+    .describe("Date in YYYY-MM-DD format to filter logs"),
+});
+
+export const GetDailyLogsResponse = zod.object({
+  logs: zod.array(
+    zod
+      .object({
+        log_id: zod.string().uuid(),
+        user_id: zod.string().uuid(),
+        log_date: zod.string().describe("Date in YYYY-MM-DD format"),
+        total_calories: zod.number().nullish(),
+        total_protein_g: zod.number().nullish(),
+        total_potassium_mg: zod.number().nullish(),
+        total_sodium_mg: zod.number().nullish(),
+        total_phosphorus_mg: zod.number().nullish(),
+        total_fluid_ml: zod.number().nullish(),
+        created_at: zod.coerce.date(),
+        updated_at: zod.coerce.date(),
+        foods: zod
+          .array(
+            zod
+              .object({
+                logged_food_id: zod.string().uuid(),
+                log_id: zod.string().uuid(),
+                meal_type: zod.enum(["breakfast", "lunch", "dinner", "snack"]),
+                food_name: zod.string(),
+                servings: zod
+                  .number()
+                  .nullish()
+                  .describe("Number of servings logged"),
+                calories: zod.number().nullish(),
+                protein_g: zod.number().nullish(),
+                potassium_mg: zod.number().nullish(),
+                sodium_mg: zod.number().nullish(),
+                phosphorus_mg: zod.number().nullish(),
+                fluid_ml: zod.number().nullish(),
+                created_at: zod.coerce.date(),
+                updated_at: zod.coerce.date(),
+              })
+              .describe("A food entry that has been logged to a daily log"),
+          )
+          .optional(),
+      })
+      .describe("A daily nutrient totals record for a user"),
+  ),
+  thresholds: zod
+    .object({
+      threshold_id: zod.string().uuid(),
+      user_id: zod.string().uuid(),
+      potassium_mg_max: zod.number().nullish(),
+      sodium_mg_max: zod.number().nullish(),
+      phosphorus_mg_max: zod.number().nullish(),
+      protein_g_max: zod.number().nullish(),
+      fluid_ml_max: zod.number().nullish(),
+      calories_max: zod.number().nullish(),
+    })
+    .nullish()
+    .describe("Per-user daily nutrient limits"),
+});
+
+/**
  * Logs one or more foods for the authenticated user for a given date.
  * @summary Log foods eaten today
  */
@@ -177,4 +248,12 @@ export const CreateDailyLogBody = zod.object({
       }),
     )
     .min(1),
+});
+
+/**
+ * Removes a specific logged food entry and adjusts the daily totals.
+ * @summary Remove a logged food entry
+ */
+export const DeleteLoggedFoodParams = zod.object({
+  logged_food_id: zod.coerce.string().uuid(),
 });

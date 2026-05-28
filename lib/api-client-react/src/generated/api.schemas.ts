@@ -158,3 +158,87 @@ export interface RestaurantCheckResult {
   ai_generated: boolean;
   best_alternative?: BestAlternative | null;
 }
+
+export type LoggedFoodMealType =
+  (typeof LoggedFoodMealType)[keyof typeof LoggedFoodMealType];
+
+export const LoggedFoodMealType = {
+  breakfast: "breakfast",
+  lunch: "lunch",
+  dinner: "dinner",
+  snack: "snack",
+} as const;
+
+/**
+ * A food entry that has been logged to a daily log
+ */
+export interface LoggedFood {
+  logged_food_id: string;
+  log_id: string;
+  meal_type: LoggedFoodMealType;
+  food_name: string;
+  /** Number of servings logged */
+  servings?: number | null;
+  calories?: number | null;
+  protein_g?: number | null;
+  potassium_mg?: number | null;
+  sodium_mg?: number | null;
+  phosphorus_mg?: number | null;
+  fluid_ml?: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * A daily nutrient totals record for a user
+ */
+export interface DailyLog {
+  log_id: string;
+  user_id: string;
+  /** Date in YYYY-MM-DD format */
+  log_date: string;
+  total_calories?: number | null;
+  total_protein_g?: number | null;
+  total_potassium_mg?: number | null;
+  total_sodium_mg?: number | null;
+  total_phosphorus_mg?: number | null;
+  total_fluid_ml?: number | null;
+  created_at: string;
+  updated_at: string;
+  foods?: LoggedFood[];
+}
+
+/**
+ * Per-user daily nutrient limits
+ */
+export interface NutrientThresholds {
+  threshold_id: string;
+  user_id: string;
+  potassium_mg_max?: number | null;
+  sodium_mg_max?: number | null;
+  phosphorus_mg_max?: number | null;
+  protein_g_max?: number | null;
+  fluid_ml_max?: number | null;
+  calories_max?: number | null;
+}
+
+export interface GetDailyLogsResponse {
+  logs: DailyLog[];
+  thresholds?: NutrientThresholds | null;
+}
+
+export interface CreateDailyLogResponse {
+  message: string;
+  log: DailyLog;
+  foods: LoggedFood[];
+  warnings: string[];
+  thresholds?: NutrientThresholds | null;
+}
+
+export type GetDailyLogsParams = {
+  /**
+   * Date in YYYY-MM-DD format to filter logs
+   * @pattern ^\d{4}-\d{2}-\d{2}$
+   */
+  date?: string;
+};

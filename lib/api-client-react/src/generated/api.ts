@@ -18,8 +18,11 @@ import type {
 
 import type {
   CreateDailyLogRequest,
+  CreateDailyLogResponse,
   FoodCheckRequest,
   FoodCheckResult,
+  GetDailyLogsParams,
+  GetDailyLogsResponse,
   HealthStatus,
   RestaurantCheckRequest,
   RestaurantCheckResult,
@@ -285,6 +288,101 @@ export const useRestaurantCheck = <
 };
 
 /**
+ * Returns the authenticated user's daily food logs, optionally filtered by date.
+ * @summary Get daily food logs
+ */
+export const getGetDailyLogsUrl = (params?: GetDailyLogsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/logs/daily?${stringifiedParams}`
+    : `/api/logs/daily`;
+};
+
+export const getDailyLogs = async (
+  params?: GetDailyLogsParams,
+  options?: RequestInit,
+): Promise<GetDailyLogsResponse> => {
+  return customFetch<GetDailyLogsResponse>(getGetDailyLogsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetDailyLogsQueryKey = (params?: GetDailyLogsParams) => {
+  return [`/api/logs/daily`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetDailyLogsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getDailyLogs>>,
+  TError = ErrorType<void>,
+>(
+  params?: GetDailyLogsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getDailyLogs>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetDailyLogsQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getDailyLogs>>> = ({
+    signal,
+  }) => getDailyLogs(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getDailyLogs>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetDailyLogsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getDailyLogs>>
+>;
+export type GetDailyLogsQueryError = ErrorType<void>;
+
+/**
+ * @summary Get daily food logs
+ */
+
+export function useGetDailyLogs<
+  TData = Awaited<ReturnType<typeof getDailyLogs>>,
+  TError = ErrorType<void>,
+>(
+  params?: GetDailyLogsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getDailyLogs>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetDailyLogsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
  * Logs one or more foods for the authenticated user for a given date.
  * @summary Log foods eaten today
  */
@@ -295,8 +393,8 @@ export const getCreateDailyLogUrl = () => {
 export const createDailyLog = async (
   createDailyLogRequest: CreateDailyLogRequest,
   options?: RequestInit,
-): Promise<void> => {
-  return customFetch<void>(getCreateDailyLogUrl(), {
+): Promise<CreateDailyLogResponse> => {
+  return customFetch<CreateDailyLogResponse>(getCreateDailyLogUrl(), {
     ...options,
     method: "POST",
     headers: { "Content-Type": "application/json", ...options?.headers },
@@ -369,4 +467,89 @@ export const useCreateDailyLog = <
   TContext
 > => {
   return useMutation(getCreateDailyLogMutationOptions(options));
+};
+
+/**
+ * Removes a specific logged food entry and adjusts the daily totals.
+ * @summary Remove a logged food entry
+ */
+export const getDeleteLoggedFoodUrl = (loggedFoodId: string) => {
+  return `/api/logs/daily/food/${loggedFoodId}`;
+};
+
+export const deleteLoggedFood = async (
+  loggedFoodId: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteLoggedFoodUrl(loggedFoodId), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteLoggedFoodMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteLoggedFood>>,
+    TError,
+    { loggedFoodId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteLoggedFood>>,
+  TError,
+  { loggedFoodId: string },
+  TContext
+> => {
+  const mutationKey = ["deleteLoggedFood"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteLoggedFood>>,
+    { loggedFoodId: string }
+  > = (props) => {
+    const { loggedFoodId } = props ?? {};
+
+    return deleteLoggedFood(loggedFoodId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteLoggedFoodMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteLoggedFood>>
+>;
+
+export type DeleteLoggedFoodMutationError = ErrorType<void>;
+
+/**
+ * @summary Remove a logged food entry
+ */
+export const useDeleteLoggedFood = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteLoggedFood>>,
+    TError,
+    { loggedFoodId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteLoggedFood>>,
+  TError,
+  { loggedFoodId: string },
+  TContext
+> => {
+  return useMutation(getDeleteLoggedFoodMutationOptions(options));
 };
