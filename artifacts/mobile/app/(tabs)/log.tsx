@@ -150,14 +150,49 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
     }
   }
 
-  function handleSubmit() {
+  async function handleSubmit() {
     if (!foodName.trim()) return;
+
+    let nutrients = checkedNutrients;
+    let label = servingLabel;
+
+    if (!nutrients) {
+      setChecking(true);
+      setCheckError(null);
+      try {
+        const result = await apiFetch<{
+          serving_label?: string | null;
+          nutrient_breakdown?: {
+            calories?: number;
+            protein_g?: number;
+            potassium_mg?: number;
+            sodium_mg?: number;
+            phosphorus_mg?: number;
+            fluid_ml?: number;
+          } | null;
+        }>("/api/food/check", {
+          method: "POST",
+          body: JSON.stringify({ food_name: foodName.trim(), servings }),
+        });
+        if (result.nutrient_breakdown) {
+          nutrients = result.nutrient_breakdown;
+          label = result.serving_label ?? null;
+          setCheckedNutrients(nutrients);
+          setServingLabel(label);
+        }
+      } catch {
+        // Submit without nutrients if lookup fails
+      } finally {
+        setChecking(false);
+      }
+    }
+
     onSubmit({
       food_name: foodName.trim(),
       servings,
       meal_type: mealType,
-      serving_label: servingLabel,
-      ...(checkedNutrients ?? {}),
+      serving_label: label,
+      ...(nutrients ?? {}),
     });
   }
 
@@ -274,12 +309,12 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
       )}
 
       <TouchableOpacity
-        style={[addStyles.submitBtn, { backgroundColor: colors.primary, opacity: isLoading ? 0.7 : 1 }]}
+        style={[addStyles.submitBtn, { backgroundColor: colors.primary, opacity: (isLoading || checking) ? 0.7 : 1 }]}
         onPress={handleSubmit}
-        disabled={isLoading || !foodName.trim()}
+        disabled={isLoading || checking || !foodName.trim()}
         testID="add-food-submit"
       >
-        {isLoading ? (
+        {(isLoading || checking) ? (
           <ActivityIndicator color="#ffffff" />
         ) : (
           <>
