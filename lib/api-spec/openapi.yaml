@@ -357,6 +357,10 @@ components:
           enum: [breakfast, lunch, dinner, snack]
         food_name:
           type: string
+        serving_label:
+          type: string
+          nullable: true
+          description: Human-readable serving size description (e.g. "1 cup (240ml)")
         servings:
           type: number
           nullable: true

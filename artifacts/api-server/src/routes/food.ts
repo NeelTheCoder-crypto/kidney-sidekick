@@ -11,6 +11,7 @@ import { verifyToken } from "../middlewares/auth";
 import { checkFoodWithAI, checkRestaurantItemWithAI, getRestaurantAlternativeWithAI } from "../lib/ai";
 import { getUserAIContext } from "../lib/userContext";
 import { makerCheckerFoodCheck } from "../lib/makerChecker";
+import { validateAndRespond, FoodCheckResponseSchema, RestaurantCheckResponseSchema } from "../lib/responseValidation";
 
 import { FOOD_DATABASE, FoodEntry, SafetyRating, scaleNutrients, findFood } from "../lib/foodDatabase";
 
@@ -123,7 +124,7 @@ router.post("/food/check", async (req, res) => {
   );
 
   if (isExcluded) {
-    res.json({
+    validateAndRespond(req, res, FoodCheckResponseSchema, {
       food_name,
       safety_rating: "Red",
       nutrient_breakdown: null,
@@ -145,7 +146,7 @@ router.post("/food/check", async (req, res) => {
       : null;
 
     if (!aiContext) {
-      res.json({
+      validateAndRespond(req, res, FoodCheckResponseSchema, {
         food_name,
         safety_rating: "Yellow",
         nutrient_breakdown: null,
@@ -178,7 +179,7 @@ router.post("/food/check", async (req, res) => {
         false
       );
 
-      res.json({
+      validateAndRespond(req, res, FoodCheckResponseSchema, {
         food_name,
         safety_rating: checked.rating,
         servings,
@@ -199,7 +200,7 @@ router.post("/food/check", async (req, res) => {
         ai_generated: true,
       });
     } catch {
-      res.json({
+      validateAndRespond(req, res, FoodCheckResponseSchema, {
         food_name,
         safety_rating: "Yellow",
         nutrient_breakdown: null,
@@ -237,7 +238,7 @@ router.post("/food/check", async (req, res) => {
     warnings = checkerResult.warnings;
   }
 
-  res.json({
+  validateAndRespond(req, res, FoodCheckResponseSchema, {
     food_name,
     safety_rating: finalRating,
     servings,
@@ -305,7 +306,7 @@ router.post("/food/restaurant-check", async (req, res) => {
   );
 
   if (isExcluded) {
-    res.json({
+    validateAndRespond(req, res, RestaurantCheckResponseSchema, {
       food_name: menu_item,
       restaurant_name,
       safety_rating: "Red",
@@ -387,7 +388,7 @@ router.post("/food/restaurant-check", async (req, res) => {
       }
     }
 
-    res.json({
+    validateAndRespond(req, res, RestaurantCheckResponseSchema, {
       food_name: menu_item,
       restaurant_name,
       safety_rating: finalRating,

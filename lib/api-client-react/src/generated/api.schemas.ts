@@ -177,6 +177,8 @@ export interface LoggedFood {
   log_id: string;
   meal_type: LoggedFoodMealType;
   food_name: string;
+  /** Human-readable serving size description (e.g. "1 cup (240ml)") */
+  serving_label?: string | null;
   /** Number of servings logged */
   servings?: number | null;
   calories?: number | null;

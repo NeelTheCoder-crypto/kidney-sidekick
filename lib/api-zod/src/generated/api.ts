@@ -146,6 +146,12 @@ export const GetDailyLogsResponse = zod.object({
                 log_id: zod.string().uuid(),
                 meal_type: zod.enum(["breakfast", "lunch", "dinner", "snack"]),
                 food_name: zod.string(),
+                serving_label: zod
+                  .string()
+                  .nullish()
+                  .describe(
+                    'Human-readable serving size description (e.g. \"1 cup (240ml)\")',
+                  ),
                 servings: zod
                   .number()
                   .nullish()

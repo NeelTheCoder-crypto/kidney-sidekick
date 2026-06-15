@@ -5,6 +5,11 @@ import { dailyLogsTable, loggedFoodsTable, nutrientThresholdsTable } from "@work
 import { eq, and, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import { findFood, scaleNutrients } from "../lib/foodDatabase";
+import {
+  validateAndRespond,
+  GetDailyLogsResponseSchema,
+  CreateDailyLogResponseSchema,
+} from "../lib/responseValidation";
 
 const router: IRouter = Router();
 
@@ -64,7 +69,7 @@ router.get("/logs/daily", requireAuth, async (req, res) => {
     .where(eq(nutrientThresholdsTable.user_id, user_id))
     .limit(1);
 
-  res.json({ logs: logsWithFoods, thresholds: thresholds ?? null });
+  validateAndRespond(req, res, GetDailyLogsResponseSchema, { logs: logsWithFoods, thresholds: thresholds ?? null });
 });
 
 router.post("/logs/daily", requireAuth, async (req, res) => {
@@ -182,13 +187,13 @@ router.post("/logs/daily", requireAuth, async (req, res) => {
     }
   }
 
-  res.status(201).json({
+  validateAndRespond(req, res, CreateDailyLogResponseSchema, {
     message: "Food logged successfully",
     log,
     foods: loggedFoods,
     warnings,
     thresholds: thresholds ?? null,
-  });
+  }, 201);
 });
 
 router.delete("/logs/daily/food/:logged_food_id", requireAuth, async (req, res) => {
