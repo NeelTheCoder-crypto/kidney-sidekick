@@ -15,11 +15,36 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useMutation } from "@tanstack/react-query";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useColors } from "@/hooks/useColors";
 import { apiFetch } from "@/lib/apiClient";
 import { FoodResultCard, type FoodCheckResult } from "@/components/FoodResultCard";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { router } from "expo-router";
+
+const RECENTS_KEY = "@food_recents";
+const MAX_RECENTS = 10;
+
+async function loadRecents(): Promise<string[]> {
+  try {
+    const raw = await AsyncStorage.getItem(RECENTS_KEY);
+    return raw ? (JSON.parse(raw) as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveRecent(food: string): Promise<string[]> {
+  try {
+    const existing = await loadRecents();
+    const deduped = [food, ...existing.filter((f) => f.toLowerCase() !== food.toLowerCase())];
+    const trimmed = deduped.slice(0, MAX_RECENTS);
+    await AsyncStorage.setItem(RECENTS_KEY, JSON.stringify(trimmed));
+    return trimmed;
+  } catch {
+    return [];
+  }
+}
 
 type Mode = "food" | "restaurant";
 
@@ -75,6 +100,11 @@ export default function FoodCheckerScreen() {
 
   const [foodInput, setFoodInput] = React.useState("");
   const [servings, setServings] = React.useState(1);
+  const [recentFoods, setRecentFoods] = React.useState<string[]>([]);
+
+  React.useEffect(() => {
+    loadRecents().then(setRecentFoods);
+  }, []);
 
   const [restaurantInput, setRestaurantInput] = React.useState("");
   const [menuItemInput, setMenuItemInput] = React.useState("");
@@ -95,7 +125,7 @@ export default function FoodCheckerScreen() {
         method: "POST",
         body: JSON.stringify(params),
       }),
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
       setResult(data);
       Haptics.notificationAsync(
         data.safety_rating === "Green"
@@ -104,6 +134,7 @@ export default function FoodCheckerScreen() {
           ? Haptics.NotificationFeedbackType.Warning
           : Haptics.NotificationFeedbackType.Error
       );
+      saveRecent(variables.food_name).then(setRecentFoods);
     },
   });
 
@@ -464,6 +495,26 @@ export default function FoodCheckerScreen() {
 
         {!result && !isBusy && !isError && mode === "food" && (
           <View style={styles.suggestionsSection}>
+            {recentFoods.length > 0 && (
+              <View style={{ marginBottom: 16 }}>
+                <View style={styles.recentHeader}>
+                  <Feather name="clock" size={13} color={colors.mutedForeground} />
+                  <Text style={[styles.suggestionsLabel, { color: colors.mutedForeground, marginBottom: 0 }]}>Recent:</Text>
+                </View>
+                <View style={[styles.suggestions, { marginTop: 8 }]}>
+                  {recentFoods.map((f) => (
+                    <TouchableOpacity
+                      key={f}
+                      style={[styles.recentChip, { backgroundColor: colors.secondary, borderColor: colors.border }]}
+                      onPress={() => handleSuggestion(f)}
+                    >
+                      <Feather name="rotate-ccw" size={11} color={colors.primary} />
+                      <Text style={[styles.suggestionText, { color: colors.foreground }]}>{f}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            )}
             <Text style={[styles.suggestionsLabel, { color: colors.mutedForeground }]}>Try these foods:</Text>
             <View style={styles.suggestions}>
               {RECENT_SUGGESTIONS.map((s) => (
@@ -561,4 +612,6 @@ const styles = StyleSheet.create({
   compactSuggestions: { marginBottom: 8 },
   compactSuggestionsLabel: { fontSize: 12, fontFamily: "Rubik_500Medium", marginBottom: 8 },
   compactChips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  recentHeader: { flexDirection: "row", alignItems: "center", gap: 5 },
+  recentChip: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
 });
