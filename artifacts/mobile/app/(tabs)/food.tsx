@@ -412,6 +412,7 @@ export default function FoodCheckerScreen() {
                   params: {
                     prefill_food: result.food_name,
                     prefill_servings: String(result.servings ?? 1),
+                    prefill_serving_label: result.serving_label ?? "",
                     prefill_cal: nb?.calories != null ? String(nb.calories) : "",
                     prefill_k: nb?.potassium_mg != null ? String(nb.potassium_mg) : "",
                     prefill_na: nb?.sodium_mg != null ? String(nb.sodium_mg) : "",

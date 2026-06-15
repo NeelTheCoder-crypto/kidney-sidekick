@@ -16,6 +16,7 @@ const router: IRouter = Router();
 const LoggedFoodSchema = z.object({
   meal_type: z.enum(["breakfast", "lunch", "dinner", "snack"]),
   food_name: z.string().min(1).max(100),
+  serving_label: z.string().max(200).nullable().optional(),
   servings: z.number().positive().optional(),
   calories: z.number().min(0).optional(),
   protein_g: z.number().min(0).optional(),
@@ -56,8 +57,8 @@ router.get("/logs/daily", requireAuth, async (req, res) => {
         .from(loggedFoodsTable)
         .where(eq(loggedFoodsTable.log_id, log.log_id));
       const foodsWithLabel = foods.map((f) => {
-        const entry = findFood(f.food_name);
-        return { ...f, serving_label: entry?.serving_label ?? null };
+        const label = f.serving_label ?? findFood(f.food_name)?.serving_label ?? null;
+        return { ...f, serving_label: label };
       });
       return { ...log, foods: foodsWithLabel };
     })
@@ -90,14 +91,14 @@ router.post("/logs/daily", requireAuth, async (req, res) => {
       f.sodium_mg == null &&
       f.phosphorus_mg == null;
 
-    if (needsNutrients && f.servings != null) {
-      const entry = findFood(f.food_name);
-      if (entry) {
-        const scaled = scaleNutrients(entry, f.servings);
-        return { ...f, ...scaled };
-      }
+    const entry = findFood(f.food_name);
+    const resolvedServingLabel = f.serving_label ?? entry?.serving_label ?? null;
+
+    if (needsNutrients && f.servings != null && entry) {
+      const scaled = scaleNutrients(entry, f.servings);
+      return { ...f, ...scaled, serving_label: resolvedServingLabel };
     }
-    return f;
+    return { ...f, serving_label: resolvedServingLabel };
   });
 
   const totals = resolvedFoods.reduce(
@@ -154,6 +155,7 @@ router.post("/logs/daily", requireAuth, async (req, res) => {
         log_id: log.log_id,
         meal_type: f.meal_type,
         food_name: f.food_name,
+        serving_label: f.serving_label ?? null,
         servings: f.servings ?? null,
         calories: f.calories ?? null,
         protein_g: f.protein_g ?? null,

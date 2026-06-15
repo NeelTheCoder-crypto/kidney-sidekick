@@ -226,6 +226,10 @@ components:
           type: string
           minLength: 1
           maxLength: 100
+        serving_label:
+          type: string
+          nullable: true
+          description: Human-readable serving size description (e.g. "1 cup (240ml)")
         servings:
           type: number
           minimum: 0

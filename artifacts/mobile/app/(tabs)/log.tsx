@@ -94,6 +94,7 @@ interface AddFoodData {
   food_name: string;
   servings: number;
   meal_type: MealType;
+  serving_label?: string | null;
   calories?: number;
   protein_g?: number;
   potassium_mg?: number;
@@ -110,6 +111,9 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
   const [checkedNutrients, setCheckedNutrients] = useState<Partial<AddFoodData> | null>(
     prefill?.checkedNutrients ?? null
   );
+  const [servingLabel, setServingLabel] = useState<string | null>(
+    prefill?.checkedNutrients?.serving_label ?? null
+  );
   const [checkError, setCheckError] = useState<string | null>(null);
 
   async function lookupNutrients() {
@@ -118,6 +122,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
     setCheckError(null);
     try {
       const result = await apiFetch<{
+        serving_label?: string | null;
         nutrient_breakdown?: {
           calories?: number;
           protein_g?: number;
@@ -132,6 +137,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
       });
       if (result.nutrient_breakdown) {
         setCheckedNutrients(result.nutrient_breakdown);
+        setServingLabel(result.serving_label ?? null);
       } else {
         setCheckError("Nutrient data not available — you can still log it.");
       }
@@ -148,6 +154,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
       food_name: foodName.trim(),
       servings,
       meal_type: mealType,
+      serving_label: servingLabel,
       ...(checkedNutrients ?? {}),
     });
   }
@@ -191,6 +198,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
           onChangeText={(v) => {
             setFoodName(v);
             setCheckedNutrients(null);
+            setServingLabel(null);
             setCheckError(null);
           }}
           placeholder="Food name (e.g. chicken)"
@@ -360,6 +368,7 @@ export default function LogScreen() {
   const params = useLocalSearchParams<{
     prefill_food?: string;
     prefill_servings?: string;
+    prefill_serving_label?: string;
     prefill_cal?: string;
     prefill_k?: string;
     prefill_na?: string;
@@ -384,6 +393,7 @@ export default function LogScreen() {
     if (key && key !== handledParamRef.current) {
       handledParamRef.current = key;
       const nutrients: Partial<AddFoodData> = {};
+      if (params.prefill_serving_label) nutrients.serving_label = params.prefill_serving_label;
       if (params.prefill_cal) nutrients.calories = parseFloat(params.prefill_cal);
       if (params.prefill_k) nutrients.potassium_mg = parseFloat(params.prefill_k);
       if (params.prefill_na) nutrients.sodium_mg = parseFloat(params.prefill_na);
@@ -435,6 +445,7 @@ export default function LogScreen() {
             log_id: old?.logs[0]?.log_id ?? "pending",
             food_name: food.food_name,
             meal_type: food.meal_type as LoggedFoodMealType,
+            serving_label: food.serving_label ?? null,
             servings: food.servings ?? null,
             calories: food.calories ?? null,
             protein_g: food.protein_g ?? null,
@@ -795,9 +806,13 @@ export default function LogScreen() {
                         {food.food_name}
                       </Text>
                       <View style={styles.foodMeta}>
-                        {food.servings != null && (
+                        {(food.serving_label || food.servings != null) && (
                           <Text style={[styles.foodQty, { color: colors.mutedForeground }]}>
-                            {`${food.servings} ${food.servings === 1 ? "serving" : "servings"}`}
+                            {food.serving_label
+                              ? food.servings != null && food.servings !== 1
+                                ? `${food.servings}× ${food.serving_label}`
+                                : food.serving_label
+                              : `${food.servings} ${food.servings === 1 ? "serving" : "servings"}`}
                           </Text>
                         )}
                         {food.potassium_mg != null && food.potassium_mg > 0 && (
@@ -868,6 +883,7 @@ export default function LogScreen() {
                   {
                     meal_type: data.meal_type,
                     food_name: data.food_name,
+                    serving_label: data.serving_label,
                     servings: data.servings,
                     calories: data.calories,
                     protein_g: data.protein_g,

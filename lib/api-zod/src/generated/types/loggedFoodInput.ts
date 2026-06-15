@@ -14,6 +14,8 @@ export interface LoggedFoodInput {
    * @maxLength 100
    */
   food_name: string;
+  /** Human-readable serving size description (e.g. "1 cup (240ml)") */
+  serving_label?: string | null;
   /**
    * Number of servings logged
    * @minimum 0

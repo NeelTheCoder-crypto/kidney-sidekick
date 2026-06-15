@@ -222,6 +222,12 @@ export const CreateDailyLogBody = zod.object({
           .string()
           .min(1)
           .max(createDailyLogBodyFoodsItemFoodNameMax),
+        serving_label: zod
+          .string()
+          .nullish()
+          .describe(
+            'Human-readable serving size description (e.g. \"1 cup (240ml)\")',
+          ),
         servings: zod
           .number()
           .min(createDailyLogBodyFoodsItemServingsMin)
