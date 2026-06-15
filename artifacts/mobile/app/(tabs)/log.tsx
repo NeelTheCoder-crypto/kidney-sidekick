@@ -25,6 +25,7 @@ import { apiFetch } from "@/lib/apiClient";
 import { NutrientBar } from "@/components/NutrientBar";
 import { NutrientRing } from "@/components/NutrientRing";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
+import { formatServingDisplay } from "@/lib/servingLabel";
 import {
   useGetDailyLogs,
   useCreateDailyLog,
@@ -808,11 +809,11 @@ export default function LogScreen() {
                       <View style={styles.foodMeta}>
                         {(food.serving_label || food.servings != null) && (
                           <Text style={[styles.foodQty, { color: colors.mutedForeground }]}>
-                            {food.serving_label
-                              ? food.servings != null && food.servings !== 1
-                                ? `${food.servings}× ${food.serving_label}`
-                                : food.serving_label
-                              : `${food.servings} ${food.servings === 1 ? "serving" : "servings"}`}
+                            {food.serving_label != null && food.servings != null
+                              ? formatServingDisplay(food.servings, food.serving_label)
+                              : food.serving_label
+                                ? food.serving_label
+                                : `${food.servings} ${food.servings === 1 ? "serving" : "servings"}`}
                           </Text>
                         )}
                         {food.potassium_mg != null && food.potassium_mg > 0 && (
