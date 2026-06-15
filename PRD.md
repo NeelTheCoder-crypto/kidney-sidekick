@@ -1,1657 +1,766 @@
-Kidney Sidekick – Product Requirements Document (PRD)
-Slogan: Kidney-safe meals, wherever you eat.
- Format: Technical / Markdown (developer friendly)
- Platforms: iOS + Android
- Business Model: Free
- Tone: Simple, friendly, medically trustworthy
+# Kidney Sidekick — Product Requirements Document
 
-1. Executive Summary
-Kidney Sidekick is a mobile application that helps Chronic Kidney Disease (CKD) patients make safer food choices using AI-powered food evaluations, personalized nutrient thresholds, meal planning, restaurant menu analysis, and simplified lab report interpretation.
-The app adapts recommendations based on CKD stage, dialysis type, comorbidities, age, preferences, exclusions, and user-specific nutrient thresholds.
+**Version:** 2.0  
+**Last Updated:** June 15, 2026  
+**Platform:** iOS / Android / Web (Expo React Native)  
+**Backend:** Express 5 + PostgreSQL (Drizzle ORM)
 
-2. Product Goals & Success Metrics
-Goals
-Provide personalized CKD-safe guidance for everyday food decisions.
+---
 
+## 1. Overview
 
-Reduce dietary confusion among patients and caregivers.
+**Kidney Sidekick** is an AI-powered mobile application for patients living with Chronic Kidney Disease (CKD). The app helps users make safe food decisions, plan kidney-friendly meals, track daily nutrient intake, monitor lab results, and manage a personalized shopping list — all calibrated to their specific CKD stage, dialysis status, comorbidities, and clinical nutrient thresholds.
 
+### 1.1 Target Users
 
-Improve adherence to kidney-friendly nutrition.
+- Adults diagnosed with CKD (Stages 1–5), including dialysis patients
+- Patients who need to closely manage potassium, sodium, phosphorus, protein, and fluid intake
+- Caregivers managing diet for a CKD patient
 
+### 1.2 Core Value Proposition
 
-Provide accessible, senior-friendly, voice-first interactions.
+- Instant, personalized food safety ratings using a traffic light system (Green / Yellow / Red)
+- AI meal planning tuned to each user's CKD stage and dietary restrictions
+- Lab result tracking with automatic threshold adjustment suggestions based on clinical ranges
+- Voice-enabled interactions for accessibility and ease of use
+- An AI safety layer (Maker-Checker) that validates every AI suggestion against the user's hard limits before it is shown
 
+### 1.3 Business Model
 
-Offer simple explanations of lab results.
+Free to use. No in-app purchases or paywalls.
 
+### 1.4 Tone
 
-Success Metrics
-DAU for Food Checker & Meal Planner
+Simple, friendly, and medically trustworthy. Plain language. Not prescriptive — the app advises but does not replace a dietitian or physician.
 
+---
 
-% of users completing onboarding
+## 2. Architecture
 
+### 2.1 Monorepo Structure
 
-AI safety accuracy (clinically validated)
+```
+artifacts-monorepo/
+├── artifacts/
+│   ├── api-server/         Express 5 API (Node.js 24, TypeScript)
+│   └── mobile/             Expo React Native app
+├── lib/
+│   ├── api-spec/           OpenAPI 3.1 spec + Orval codegen
+│   ├── api-client-react/   Generated React Query hooks
+│   ├── api-zod/            Generated Zod schemas
+│   └── db/                 Drizzle ORM schema + PostgreSQL connection
+└── scripts/                Utility scripts
+```
 
+### 2.2 Tech Stack
 
-Reduction in unsafe nutrient overages
+| Layer | Technology |
+|---|---|
+| Mobile | Expo SDK, React Native, Expo Router (file-based navigation) |
+| State / Data fetching | TanStack React Query v5, Orval-generated hooks |
+| UI | Custom `useColors` theme hook, Rubik font family, dark mode support |
+| Tab bar | NativeTabs (iOS 26+ liquid glass) with BlurView fallback |
+| Auth | JWT (`jsonwebtoken`) + `bcryptjs`; token stored in `expo-secure-store` |
+| API | Express 5, Zod validation (`zod`), Pino logging |
+| Database | PostgreSQL + Drizzle ORM |
+| AI | OpenAI GPT-4o (food/meal/labs/insights) + Whisper (voice) |
+| AI safety | Maker-Checker pattern with full audit log trail |
+| API contract | OpenAPI 3.1 spec → Orval codegen (React Query hooks + Zod schemas) |
+| Build | esbuild (ESM bundle for API server) |
 
+### 2.3 API Contract
 
-CSAT ≥ 4.6
+The OpenAPI spec lives in `lib/api-spec`. Running `pnpm --filter @workspace/api-spec run codegen` generates:
+- `lib/api-client-react` — typed React Query hooks used by the mobile app
+- `lib/api-zod` — Zod schemas for request/response validation
 
+All API route handlers use `validateAndRespond()` which validates the outgoing response against the relevant Zod schema at runtime before sending — catching schema drift between AI output and the client contract.
 
+---
 
-3. Target Users
-CKD Stage 1–5 patients
+## 3. Authentication & Onboarding
 
+### 3.1 Registration (`POST /api/auth/register`)
 
-Dialysis patients (hemodialysis, peritoneal, home dialysis)
+Multi-step onboarding flow in `app/(auth)/register.tsx` collects:
 
+| Field | Purpose |
+|---|---|
+| `email` / `password` | Account credentials |
+| `name` | Display name |
+| `ckd_stage` (1–5) | Drives threshold defaults and AI context |
+| `weight_kg` | Used for protein threshold calculation |
+| `gender` | Included in AI context |
+| `dialysis_type` | `hemodialysis`, `peritoneal`, or none |
+| `preferred_cuisines` | Array of cuisine preferences for meal planning |
 
-Older adults needing simplified UI or voice-first access
+**On registration**, the server auto-provisions NKF/KDOQI-compliant default nutrient thresholds:
 
+| Nutrient | Stage 1–3 | Stage 4 | Stage 5 (no dialysis) | Dialysis |
+|---|---|---|---|---|
+| Protein | 0.7 g/kg | 0.6 g/kg | 0.575 g/kg | 1.1 g/kg |
+| Potassium | 3000 mg | 2500 mg | 2500 mg | 2500 mg |
+| Sodium | 2300 mg | 2300 mg | 2300 mg | 2300 mg |
+| Phosphorus | 900 mg | 900 mg | 900 mg | 900 mg |
 
-Patients with comorbidities: diabetes, hypertension, heart disease, gout
+Returns a signed JWT on success.
 
+### 3.2 Login (`POST /api/auth/login`)
 
-Caregivers assisting CKD patients
+Accepts `email` + `password`, returns JWT. The token is stored securely on-device via `expo-secure-store` (polyfilled to `localStorage` on web) and automatically attached as a `Bearer` header to all authenticated API calls via `setAuthTokenGetter`.
 
+### 3.3 Auth Guard
 
+`app/_layout.tsx` uses `useSegments` + `router.replace` to enforce the auth flow: unauthenticated users are redirected to `/(auth)/login`; authenticated users land in the 5-tab `(tabs)` layout. The `AuthContext` provides `login`, `register`, and `logout` actions.
 
-4. User Personas
-Linda – Stage 4 CKD, Age 68
-Unsure what she can eat
+---
 
+## 4. Home Screen (Dashboard)
 
-Eats out often
+**Route:** `app/(tabs)/index.tsx`
 
+### 4.1 Nutrient Rings
 
-Needs voice interaction due to arthritis
+Four animated circular `NutrientRing` progress rings displayed in a 2×2 grid, each showing today's intake vs. the user's personalized daily limit:
 
+| Ring | Nutrient | Default Limit |
+|---|---|---|
+| Potassium | `total_potassium_mg` | 2500 mg |
+| Sodium | `total_sodium_mg` | 2300 mg |
+| Phosphorus | `total_phosphorus_mg` | 900 mg |
+| Protein | `total_protein_g` | Calculated (weight × stage rate) |
 
-Samir – Stage 3b CKD + Diabetes, Age 55
-Tech comfortable
+Data is fetched live from `GET /api/logs/daily` (today's date) and `GET /api/preferences`. Personalized thresholds from preferences override the defaults. Rings animate on load and update in real time as foods are logged.
 
+### 4.2 Quick Actions
 
-Needs structured meal planning
+Shortcut buttons navigate directly to:
+- Food Checker
+- Log Food (opens Log tab with Add Food sheet)
+- Meal Plan
 
+### 4.3 Header
 
-Wants a weekly shopping list
+Displays the user's first name, current day/date, and a logout button. A warning banner appears when any nutrient reaches ≥80% of its daily threshold.
 
+### 4.4 Data Freshness
 
-Carmen – Dialysis, Age 72
-Needs fluid tracking
+Logs query uses `staleTime: 30_000` ms; preferences use `staleTime: 60_000` ms. Pull-to-refresh is available.
 
+---
 
-Wants simple lab-report explanations
+## 5. Food Checker
 
+**Route:** `app/(tabs)/food.tsx`  
+**API:** `POST /api/food/check`, `POST /api/food/restaurant-check`
 
-Raj – Stage 2 CKD, Age 45 (High Potassium Needs Example)
-Needs more potassium due to low serum potassium (hypokalemia)
+The Food Checker is the core feature of the app. It provides instant, personalized safety ratings for any food a user considers eating.
 
+### 5.1 Mode Toggle
 
-Works out regularly and eats higher-potassium foods (bananas, spinach)
+A segmented control switches between two modes:
+- **Food** — check any generic food or ingredient
+- **Restaurant** — check a specific restaurant menu item
 
+### 5.2 Food Mode
 
-Wants alerts if foods are below his daily potassium target
+- Free-text search input for any food name
+- Clear (✕) button when text is present
+- Servings stepper: increments of 0.5, minimum 0.5, no maximum
+- Voice mic button (powered by OpenAI Whisper) — tap to record, tap again to stop; audio transcribed and food name auto-populated + check triggered automatically
+- Recent searches persisted in `AsyncStorage` (key `@food_recents`, up to 10 entries, de-duplicated case-insensitively)
+- Suggestion chips: quick-tap to check common CKD-relevant foods (Apple, Chicken, White Rice, Banana, Spinach, Salmon, Egg White, Potato, Avocado)
 
+### 5.3 Restaurant Mode
 
-Uses the app to ensure CKD-safe potassium intake while meeting his higher dietary needs
+- Dual input: restaurant name + menu item
+- Clear (✕) buttons per field
+- "Check Menu Item" button (disabled until both fields have content)
+- Pre-populated example suggestions: Chick-fil-A, McDonald's, Subway, Panera Bread, Chipotle (with specific menu items)
+- AI uses GPT-4o to estimate nutritional data for the specific menu item at that specific restaurant
+- 10-second timeout; returns 500 on timeout (no silent fallback)
+- When rating is Yellow or Red, a second AI call generates the best kidney-friendly alternative from the same restaurant (`best_alternative` field)
 
+### 5.4 Safety Rating System
 
+| Rating | Meaning |
+|---|---|
+| 🟢 Green | Safe — low in all restricted nutrients |
+| 🟡 Yellow | Caution — moderate levels; watch portion size |
+| 🔴 Red | Avoid — high in one or more restricted nutrients |
 
-5. User Onboarding & Personalization
-5.1 Personalization Inputs (Updated)
-CKD stage (required)
+### 5.5 Personalization Logic (authenticated users)
 
+1. **Exclusion check** — if the food name matches anything in the user's personal exclusion list, it is immediately rated Red and no further checks are performed.
+2. **Local database lookup** — checks the curated `FOOD_DATABASE` for the food. If found, base nutrients are scaled proportionally to the requested serving count. The database entry's `serving_label` (e.g., "1 cup cooked") is included in the result.
+3. **AI fallback** — if the food is not in the local database, GPT-4o generates nutritional estimates with a full user AI context prompt (CKD stage, weight, dialysis type, comorbidities, thresholds, today's running totals). The AI also returns a `serving_label` and `portion_guidance`.
+4. **Maker-Checker validation** — the projected daily total (today's running intake + this food's nutrients) is checked against each threshold:
+   - Projected > 100% of any limit → overrides to Red + warning message
+   - Projected > 80% of any limit → escalates to Yellow (or keeps Red) + warning message
+5. **Audit log** — every check writes the AI's raw rating vs. the checker's final rating to `audit_logs`.
 
-Dialysis type (optional, nullable)
+### 5.6 Unauthenticated Mode
 
+Food checks work without login using the local food database and generic (non-personalized) reference thresholds. AI fallback is disabled for unauthenticated users. Restaurant checks use a generic CKD Stage 3 / 70 kg baseline context.
 
-Comorbidities (array, optional)
+### 5.7 FoodResultCard Component
 
+`components/FoodResultCard.tsx` renders the check result:
+- Large color-coded rating badge (Green / Yellow / Red)
+- Food name and serving label (e.g., "1 cup cooked")
+- Serving count used
+- Full nutrient breakdown: Calories, Protein, Potassium, Sodium, Phosphorus, Fluid
+- Portion guidance and plain-language explanation
+- Personalized warnings (threshold proximity alerts)
+- Best alternative card (restaurant mode only, when Yellow/Red)
+- **"Log This Food" button** — routes to `/(tabs)/log` with all nutrient values, serving count, and serving label pre-filled as route params
+- Dismiss button
 
-Age / gender / height / weight (required)
+### 5.8 Loading State
 
+Animated skeleton shimmer (three pulsing blocks) shown during API calls. Restaurant mode shows an additional "Checking restaurant nutritional data…" indicator.
 
-Top 3 preferred cuisines (optional) → allows AI to suggest tasty CKD-safe meals from user’s favorite cuisines; stored as JSON array with ranking:
+### 5.9 Haptic Feedback
 
+- Green result → `NotificationFeedbackType.Success`
+- Yellow result → `NotificationFeedbackType.Warning`
+- Red result → `NotificationFeedbackType.Error`
+- Voice transcription success → `NotificationFeedbackType.Success`
 
-[
- {"cuisine_name": "Italian", "priority_rank": 1},
- {"cuisine_name": "Indian", "priority_rank": 2},
- {"cuisine_name": "Mexican", "priority_rank": 3}
-]
-Diet requirements (high/normal/low, default = normal)
+---
 
+## 6. Meal Planner
 
-Nutrient thresholds (defaults from NKF/KDOQI guidelines, user-adjustable)
+**Route:** `app/(tabs)/meals.tsx`  
+**API:** `GET/POST /api/meals`, `POST /api/meals/:id/swap`, `POST /api/meals/:id/regenerate`, `POST /api/meals/preference`, `GET /api/meals/favorites`, `GET/POST /api/shopping`
 
+### 6.1 Tabs
 
-Food exclusions (array, optional)
+| Tab | Content |
+|---|---|
+| Plan | AI-generated daily/weekly meal cards |
+| Favorites | Meals the user has liked |
+| Shopping | Auto-generated shopping list from the current plan |
 
+### 6.2 Weekly Calendar Strip
 
-Username (required)
+A horizontally scrollable day strip spanning yesterday through 5 days ahead (7 total days). Tapping a date loads that date's meal plan. Today is highlighted with a distinct style.
 
+### 6.3 Meal Plan Generation (`GET /api/meals?generate=true&date=YYYY-MM-DD`)
 
+- Generates all four meal types (Breakfast, Lunch, Dinner, Snack) for the selected date
+- Meals are generated sequentially per meal type to maximise AI quality
+- Full user AI context injected: CKD stage, dialysis type, weight, cuisine preferences, comorbidities, nutrient thresholds
+- Each generated meal passes through `makerCheckerMeal` before being persisted:
+  - Potassium >40% of daily limit in one meal → flagged
+  - Sodium >50% of daily limit in one meal → flagged
+  - Phosphorus >40% of daily limit in one meal → flagged
+  - Protein >40% of daily limit in one meal → flagged
+- Meals stored in the `meals` table and returned; subsequent `GET /api/meals?date=` reads from DB (no re-generation)
 
-6. Core Features
-6.1 Food Checker (Flagship)
-Users ask “Can I eat ___?”
+### 6.4 Meal Data Model
 
+Each meal record contains:
+- `meal_name`, `meal_type`, `cuisine_type`
+- `calories`, `protein_g`, `potassium_mg`, `sodium_mg`, `phosphorus_mg`, `fluid_ml`
+- `ingredients` — array of `{ name, quantity, unit }`
+- `recipe_steps` — ordered array of instruction strings
+- `plan_date`, `user_id`, `created_at`
 
-AI evaluates nutrients, exclusions, CKD stage rules, comorbidities
+### 6.5 Meal Card (`MealCard` component)
 
+Each card displays:
+- Meal type badge (color-coded: Breakfast=amber, Lunch=green, Dinner=indigo, Snack=pink) with icon
+- Heart (♥) icon if the meal has been liked by the user
+- Nutrient chips: K, Na, P, Prot (color-coded)
+- Calorie count
+- Regenerate button (↻) — immediately regenerates this meal type
+- Swap button — opens Swap Modal
+- "View Recipe →" — opens Recipe Detail Modal
 
-Traffic-light system: Green / Yellow / Red
+### 6.6 Recipe Detail Modal
 
+Full-screen slide-up `pageSheet` modal:
+- Drag handle
+- Meal name and close button
+- **Like (♥) / Dislike (👎) buttons** — records preference via `POST /api/meals/preference`; liked meals appear in Favorites
+- Nutrient grid: Calories, Protein, Potassium, Sodium, Phosphorus, Fluid
+- Full ingredients list (name + quantity + unit per row)
+- Numbered recipe steps
+- **Recipe Q&A panel** (collapsible, see §6.7)
 
-Portion guidance + reasoning
+### 6.7 Recipe Q&A (`POST /api/recipe/qa`)
 
+Interactive AI chat embedded within the Recipe Detail Modal. Users can ask about:
+- Ingredient substitutions
+- Portion adjustments
+- Preparation and cooking tips
+- CKD-specific guidance about the recipe
 
-Restaurant Mode: Evaluates entire menu automatically
+The `makerCheckerRecipeQA` layer scans every AI answer for ingredients matching the user's food exclusion list. If a match is found:
+- A dietary review warning is appended to the answer
+- The interaction is audit-logged with action `"flagged"`
 
+Voice input is supported for Q&A questions via the same `useVoiceInput` hook.
 
-6.2 Meal Planner (Updated)
-Daily / weekly CKD-safe meals
+Conversation history for the session is kept in component state (messages visible while modal is open). Q&A interactions are stored in `recipe_qa_logs`.
 
+### 6.8 Swap Modal (`POST /api/meals/:meal_id/swap`)
 
-3 meals + snacks
+Opens as a slide-up sheet with two options:
+1. **Generate New Alternative** — calls the AI for a fresh meal of the same type; deletes and replaces the existing meal
+2. **Pick from Favorites** — lists liked meals of the same meal type; selecting one swaps the current meal for the favorite
 
+### 6.9 Regenerate (`POST /api/meals/:meal_id/regenerate`)
 
-Ingredient lists
+The ↻ button on a meal card triggers a new AI generation for the same meal type on the same date. The old meal is deleted and the new meal is returned. The meal list view refreshes automatically.
 
+### 6.10 Favorites (`GET /api/meals/favorites`)
 
-Meal swap feature
+The server queries `meal_preference_logs` joined with `meals`, de-duplicates by meal ID (keeping the most recent preference), and returns only meals where the latest preference is `liked: true`.
 
+The Favorites tab lists these meals. From Favorites, a user can also open the Recipe Detail Modal.
 
-Auto-generated shopping list
+### 6.11 Shopping List
 
+**API:** `GET /api/shopping?date=YYYY-MM-DD`, `POST /api/shopping`
 
-Interactive Recipe Q&A:
-Users can ask questions about any recipe via typing or voice, including:
+- Auto-generated from all ingredients across the selected day's meal plan
+- Items are categorized: Produce, Proteins, Grains, Dairy, Pantry, Beverages, Manual, Other
+- Users can add custom items with a name, quantity, unit, and category
+- Items can be checked off / unchecked while shopping
+- The Shopping tab shows items grouped by category with a completion progress indicator
+- Stored in `shopping_lists` table with JSONB `items` array
 
+---
 
-How to make the recipe
+## 7. Diet Logger
 
+**Route:** `app/(tabs)/log.tsx`  
+**API:** `GET /api/logs/daily`, `POST /api/logs/daily`, `DELETE /api/logs/daily/food/:id`
 
-Ingredient substitutions
+### 7.1 Daily Summary View
 
+- Header showing today's date and total calories consumed
+- Four `NutrientBar` progress bars: Potassium, Sodium, Phosphorus, Protein — showing `current / max` with percentage
+- Color coding: green (<60%), yellow (60–80%), orange (80–100%), red (>100%)
+- Warning banner when any nutrient reaches ≥80% of its daily limit
+- Logged food list grouped by meal type (Breakfast / Lunch / Dinner / Snack)
+- Each entry shows: food name, serving label, serving count, and a compact nutrient breakdown
+- Swipe-to-delete or delete button removes the entry and immediately subtracts nutrients from daily totals
 
-How to lower spice, sodium, or other nutrients
+### 7.2 Add Food Sheet
 
+Opened via:
+- "Log Food" quick action on Home screen
+- "Add Food" button on the Log screen
+- **"Log This Food" button in FoodResultCard** — pre-fills all fields automatically
 
-AI provides CKD-safe, personalized guidance based on nutrient thresholds, dietary restrictions, and comorbidities
+Pre-fill route params (when coming from Food Checker):
+- `prefill_food` — food name
+- `prefill_servings` — serving count
+- `prefill_serving_label` — serving label (e.g., "1 cup cooked")
+- `prefill_cal`, `prefill_k`, `prefill_na`, `prefill_p`, `prefill_protein`, `prefill_fluid` — nutrient values
 
+Manual form fields:
+- Food name
+- Meal type (Breakfast / Lunch / Dinner / Snack)
+- Servings
+- Calories, Potassium (mg), Sodium (mg), Phosphorus (mg), Protein (g), Fluid (ml)
 
-Responses include step-by-step instructions, safe substitutions, or recipe modifications
+### 7.3 Voice Logging
 
+Tapping the voice mic button opens the recorder. The user speaks a natural-language phrase (e.g., "I had two servings of grilled chicken for lunch"). The phrase is transcribed via Whisper and the server parses it into a structured log entry.
 
-Notes: meal_id can be nullable for generic recipe questions
+### 7.4 Serving Label
 
+The logger stores a human-readable `serving_label` alongside each food entry. On fetch (`GET /api/logs/daily`), if a logged food has no stored label, the server looks it up from the local food database by name, ensuring older entries show a label where possible.
 
-Meal Preference Features:
-Users can like or dislike meals
+### 7.5 Nutrient Auto-Resolution
 
+When logging a food by name only (without explicit nutrient values), the server looks up the food in the local `FOOD_DATABASE` and automatically scales all nutrients to the requested serving count via `scaleNutrients()`.
 
-Liked meals saved in Favorites / Liked Meals history
+### 7.6 Accumulation Logic
 
+Daily log totals accumulate via upsert: `POST /api/logs/daily` adds to the existing `daily_logs` row for that date. Deleting a food entry subtracts its nutrients using:
 
-AI uses liked meals to learn preferences and recommend similar meals
+```sql
+GREATEST(0, COALESCE(total_potassium_mg, 0) - COALESCE(food.potassium_mg, 0))
+```
 
+This prevents totals from going negative.
 
-Users can regenerate a meal:
+### 7.7 Threshold Warnings
 
+After every `POST /api/logs/daily`, the response includes a `warnings` array for any nutrient at ≥80% of the user's daily limit (e.g., `"Potassium at 84% of daily limit"`).
 
-Same meal type with new variation of recipe steps
+---
 
+## 8. Lab Tracker
 
-Optional: maintain cuisine type or allow cuisine swap
+**Route:** `app/(tabs)/labs.tsx`  
+**API:** `POST /api/labs/upload`, `GET /api/labs/trends`, `GET /api/labs/interpretation`, `DELETE /api/labs/:id`
 
+### 8.1 Lab Upload — OCR (`POST /api/labs/upload` with image file)
 
-Cuisine-Based Recommendations:
-Meal Planner leverages Top 3 preferred cuisines to prioritize recipes that are both tasty and CKD-safe
+- Accepts: JPEG, PNG, WebP, HEIC images (up to 10 MB)
+- Image is base64-encoded and sent to GPT-4o (vision) which extracts:
+  - Lab test name (standardised to lowercase: `potassium`, `creatinine`, `gfr`, etc.)
+  - Numeric value
+  - Unit (e.g., `mmol/L`, `mg/dL`, `mL/min/1.73m²`)
+  - Reference range from the printed report
+  - Lab date from the report header (falls back to today if not found)
+  - Per-entry confidence level
+- Returns `ocr_status`: `success`, `low_confidence`, or `failed`
+- `low_confidence` → UI warning to verify values
+- `failed` / no extractable entries → 422 with message to use manual entry
 
+### 8.2 Lab Entry — Manual
 
-Offline & Performance Considerations:
-Cache last used meals / recommendations for offline mode
+Same `POST /api/labs/upload` endpoint with JSON body (no file). Required fields:
+- `lab_date` (YYYY-MM-DD)
+- `lab_type` (e.g., `potassium`)
+- `value` (positive number)
 
+Optional: `unit`, `reference_range`.
 
-Meal preference & cuisine updates scale to 50k concurrent users with <1s latency
+### 8.3 Supported Lab Types & Reference Ranges
 
+| Lab | Normal Range | Unit |
+|---|---|---|
+| Potassium | 3.5–5.0 | mmol/L |
+| Sodium | 136–145 | mmol/L |
+| Creatinine | 0.6–1.2 | mg/dL |
+| Phosphorus | 2.5–4.5 | mg/dL |
+| Albumin | 3.5–5.0 | g/dL |
+| Hemoglobin | 12.0–17.5 | g/dL |
+| BUN | 7–20 | mg/dL |
+| Calcium | 8.5–10.2 | mg/dL |
+| GFR | 60–120 | mL/min/1.73m² |
 
-6.3 Diet Logger
-Log food, snacks, and fluids
+### 8.4 Alert Levels
 
+| Level | Condition |
+|---|---|
+| `normal` | Value within reference range |
+| `warning` | Outside range but within 20% of bounds |
+| `critical` | More than 20% outside bounds |
 
-Voice logging
+### 8.5 Trend Analysis
 
+For each lab type, the server computes a trend across all stored values:
+- `increasing` — latest >5% above previous
+- `decreasing` — latest >5% below previous
+- `stable` — delta within ±5%
 
-Calculates daily totals
+Stored in JSONB (`trend_analysis` column) and returned in `GET /api/labs/trends`.
 
+### 8.6 Automatic Threshold Adjustment Suggestions
 
-Warnings when approaching limits
+When a lab result is `warning` or `critical`, the server suggests a dietary intake reduction for mapped nutrients:
 
+| Lab | Mapped Nutrient | Warning | Critical |
+|---|---|---|---|
+| Potassium | `potassium_mg_max` | –10% | –20% |
+| Sodium | `sodium_mg_max` | –10% | –20% |
+| Phosphorus | `phosphorus_mg_max` | –10% | –20% |
 
-6.4 Shopping List
-Auto-generated from Meal Planner
+- Rounded to nearest 50 mg
+- Clamped within a safe dietary range (per-nutrient min/max)
+- Returned as `threshold_suggestion` / `threshold_suggestions` in the response
+- **Not auto-applied** — the UI shows the suggestion and the user must confirm
 
+### 8.7 AI Interpretation (`GET /api/labs/interpretation?lab_type=X`)
 
-Manual additions
+GPT-4o generates a plain-language explanation of the user's most recent result for a given lab type, including:
+- What the value means in the context of CKD
+- The observed trend over the last 5 measurements
+- General guidance (not medical advice)
 
+### 8.8 Lab Deletion (`DELETE /api/labs/:lab_report_id`)
 
-“Check-off” mode
+Users can delete individual lab entries. Server validates ownership before deletion.
 
+### 8.9 Labs Screen (Mobile)
 
-Organized by category
+- Camera / gallery picker to upload a lab photo
+- Manual entry form as an alternative
+- List view of all lab types with most recent value + unit
+- Per-type sparkline trend charts with historical data points
+- Alert level color coding per entry
+- Trend badge (Increasing ↑ / Decreasing ↓ / Stable →)
+- "Interpret with AI" button per lab type — fetches and displays the GPT-4o interpretation
 
+---
 
-6.5 Report Card Analyzer
-OCR extracts labs
+## 9. Preferences & Personalization
 
+**API:** `GET /api/preferences`, `POST /api/preferences`, `POST /api/preferences/thresholds`, `POST /api/preferences/exclusions`, `POST /api/preferences/comorbidities`
 
-Simple explanations
+### 9.1 Returned by `GET /api/preferences`
 
+- User profile (name, CKD stage, weight, dialysis type)
+- Diet preferences (diet type, fluid limit, cuisine preferences)
+- Nutrient thresholds (potassium, sodium, protein, phosphorus)
+- Food exclusions list
+- Comorbidities list
 
-Trend comparisons
+### 9.2 Nutrient Thresholds (`POST /api/preferences/thresholds`)
 
+Users or lab auto-suggestion confirmation can update:
+- `potassium_mg_max`
+- `sodium_mg_max`
+- `protein_g_max`
+- `phosphorus_mg_max`
 
-Optional updates to personalization
+These values are used throughout: home rings, food checker projections, log warnings, and meal validation.
 
+### 9.3 Food Exclusions (`POST /api/preferences/exclusions`)
 
+Adds a food to the user's personal exclusion list. Any food check (regular or restaurant) that matches an exclusion is immediately rated Red. The exclusion list is also scanned in Recipe Q&A answers and AI insights.
 
-7. Descriptive Wireframes (Text-Based)
-Home Screen: Greeting, navigation to core features
+### 9.4 Comorbidities (`POST /api/preferences/comorbidities`)
 
+Linked health conditions (e.g., diabetes, hypertension, heart disease) stored and injected into the AI context to influence food, meal, and restaurant recommendations.
 
-Food Checker: Input + microphone, result card, safety color, portion guidance
+---
 
+## 10. AI Infrastructure
 
-Restaurant Mode: Search restaurant, menu categories, item safety ratings
+### 10.1 Models Used
 
+| Task | Model |
+|---|---|
+| Food safety check (unknown foods) | GPT-4o |
+| Restaurant item nutritional estimate | GPT-4o |
+| Restaurant alternative suggestion | GPT-4o |
+| Meal plan generation | GPT-4o |
+| Recipe Q&A | GPT-4o |
+| Lab result OCR + value extraction | GPT-4o (vision) |
+| Lab trend interpretation | GPT-4o |
+| AI insights generation | GPT-4o |
+| Voice transcription | OpenAI Whisper (`whisper-1`) |
 
-Meal Planner: Weekly calendar, daily meals, recipe details, swap meals, interactive recipe Q&A box, like/dislike buttons, Favorites view, regenerate meal button, cuisine-based suggested recipes
+### 10.2 User AI Context (`lib/userContext.ts`)
 
+Before any personalised AI call, `getUserAIContext()` assembles a context object:
+- CKD stage and dialysis type
+- Weight (kg) and gender
+- Comorbidities list
+- Personalized nutrient thresholds
+- Today's running intake totals (when relevant for food checks)
+- Cuisine preferences (for meal generation)
+- Food exclusions list
 
-Diet Logger: Progress rings, quick-add, voice logging
+This context is injected into every relevant system prompt to ensure AI responses are clinically calibrated to the individual user.
 
+### 10.3 Maker-Checker Safety Layer (`lib/makerChecker.ts`)
 
-Report Card Analyzer: Upload, preview, AI insights, trend chart
+Every AI output passes through a validation step before being shown:
 
+| Checker Function | Input | What It Validates |
+|---|---|---|
+| `makerCheckerFoodCheck` | AI food rating + nutrients | Projected daily totals vs. thresholds; exclusion list |
+| `makerCheckerMeal` | AI-generated meal | Per-meal share of daily nutrient limits |
+| `makerCheckerRecipeQA` | AI Q&A answer | Answer text for exclusion list mentions |
+| `makerCheckerInsights` | AI health observations | Observation text for exclusion list mentions |
 
+The checker can take three actions:
+- **`displayed`** — pass through unchanged
+- **`adjusted`** — add warnings and/or escalate safety rating
+- **`flagged`** — mark `review_needed: true`; may append a dietary caution note to the text
 
-8. Non-Functional Requirements
-8.1 Performance
-AI responses < 2.5 seconds
+Every decision (maker raw output + checker final output + action) is written to `audit_logs`.
 
+### 10.4 Response Validation (`lib/responseValidation.ts`)
 
-OCR < 5 seconds
+All route handlers use `validateAndRespond(req, res, Schema, data, statusCode?)`. This validates the outgoing response body against the Zod schema before sending. Invalid shapes are logged and a sanitized response is returned, preventing schema drift from reaching the client silently.
 
+---
 
-Recipe Q&A responses < 2.5 seconds
+## 11. Voice Input
 
+**API:** `POST /api/voice/transcribe`
 
-Meal preference & cuisine update responses < 1 second
+- Implemented via `useVoiceInput` hook in `hooks/useVoiceInput.ts`
+- Device microphone is used to capture audio
+- Audio is sent to the server which relays to OpenAI Whisper for transcription
+- Transcribed text is returned and auto-populated into the relevant input field
+- Supported surfaces:
+  - Food Checker search (auto-triggers the food check on transcription success)
+  - Diet Logger (natural-language food logging phrases)
+  - Recipe Q&A (voice questions)
 
+**Hook state machine:**
 
-Scaling: 50k concurrent users
+| State | Meaning |
+|---|---|
+| `idle` | Not recording |
+| `listening` | Actively recording |
+| `transcribing` | Audio sent, awaiting response |
+| `error` | Device/browser does not support audio capture |
 
+**Visual indicators:**
+- Red mic button + "Listening… speak clearly" banner during capture
+- If `state === "error"`, mic button is hidden and a text fallback hint is shown
+- `isSupported` flag — mic button is only rendered when the platform supports audio
 
-8.2 Security
-Cloud storage
+---
 
+## 12. Database Schema
 
-Encrypted storage for sensitive data (labs, thresholds)
+| Table | Purpose |
+|---|---|
+| `users` | Account credentials, CKD stage, weight, gender, dialysis type |
+| `preferences` | Diet type, fluid limit, cuisine preferences |
+| `nutrient_thresholds` | Per-user daily nutrient limits (potassium, sodium, protein, phosphorus) |
+| `food_exclusions` | User-specific foods to always avoid |
+| `comorbidities` | Linked health conditions per user |
+| `daily_logs` | Accumulated daily nutrient totals per user per date |
+| `logged_foods` | Individual food entries within a daily log, with serving label |
+| `meals` | Generated/saved meals with full recipe data (ingredients + steps) |
+| `meal_preference_logs` | Liked/disliked meal records with timestamp |
+| `lab_reports` | Individual lab entries with trend analysis and alert level (JSONB) |
+| `shopping_lists` | Shopping list items with category, quantity, unit, checked state |
+| `ai_insights` | Stored AI-generated health observations |
+| `audit_logs` | Full Maker-Checker decision trail for every AI output |
+| `recipe_qa_logs` | Q&A question/answer history per meal |
+| `conversations` / `messages` | AI conversation history |
 
+---
 
-Future HIPAA compliance
+## 13. Complete API Reference
 
+### Auth
 
-8.3 Accessibility
-Large text
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| POST | `/api/auth/register` | No | Create account, auto-provision thresholds, return JWT |
+| POST | `/api/auth/login` | No | Authenticate, return JWT |
 
+### Food
 
-High contrast
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/api/` | No | API info and endpoint directory |
+| POST | `/api/food/check` | Optional | Check food safety; personalized when authenticated |
+| POST | `/api/food/restaurant-check` | Optional | AI restaurant menu item check + best alternative |
 
+### Meals
 
-Voice input/output
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/api/meals` | Yes | List meals for a date; `?generate=true` triggers AI generation |
+| POST | `/api/meals` | Yes | Save a meal manually |
+| GET | `/api/meals/favorites` | Yes | List all liked meals |
+| GET | `/api/meals/:meal_id` | Yes | Get a single meal by ID |
+| POST | `/api/meals/preference` | Yes | Record a like or dislike for a meal |
+| POST | `/api/meals/:meal_id/swap` | Yes | Swap meal with AI alternative or a saved favorite |
+| POST | `/api/meals/:meal_id/regenerate` | Yes | Regenerate a meal with a new AI suggestion |
 
+### Diet Log
 
-Senior-friendly navigation
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/api/logs/daily` | Yes | Get daily logs; optional `?date=YYYY-MM-DD` filter |
+| POST | `/api/logs/daily` | Yes | Log one or more foods; accumulates into day totals |
+| DELETE | `/api/logs/daily/food/:id` | Yes | Remove a logged food and subtract its nutrients |
 
+### Labs
 
-Screen-reader friendly buttons (like/dislike, regenerate, swap)
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| POST | `/api/labs/upload` | Yes | Upload lab image (OCR) or submit a manual lab entry |
+| GET | `/api/labs/trends` | Yes | Get trend data grouped by lab type |
+| GET | `/api/labs/interpretation` | Yes | AI plain-language explanation for a given `?lab_type=` |
+| DELETE | `/api/labs/:lab_report_id` | Yes | Delete a lab entry |
 
+### Preferences
 
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/api/preferences` | Yes | Get all preferences, thresholds, exclusions, comorbidities |
+| POST | `/api/preferences` | Yes | Update diet preferences |
+| POST | `/api/preferences/thresholds` | Yes | Update one or more nutrient threshold values |
+| POST | `/api/preferences/exclusions` | Yes | Add a food to the exclusion list |
+| POST | `/api/preferences/comorbidities` | Yes | Add a comorbidity |
 
-9. Technical Architecture Overview
-9.1 Architecture Components
-Personalization Engine
+### Recipe
 
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| POST | `/api/recipe/qa` | Yes | Ask an AI question about a specific meal; returns checked answer |
 
-Nutrient Evaluator
+### Shopping
 
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/api/shopping` | Yes | Get shopping list for a date |
+| POST | `/api/shopping` | Yes | Create or update shopping list items |
 
-Restaurant Menu Evaluator
+### Voice
 
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| POST | `/api/voice/transcribe` | Yes | Transcribe uploaded audio to text via Whisper |
 
-Meal Planning Engine
+### AI Insights
 
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/api/ai/insights` | Yes | Get AI-generated health observations for the user |
 
-Diet Logging Engine
+### Health
 
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/api/healthz` | No | Server health check |
 
-Lab OCR + Interpretation
+---
 
+## 14. Key Engineering Decisions & Historical Bug Fixes
 
-Voice Interface Layer
+### 14.1 Dynamic JWT Import (Resolved)
+Originally used `await import("jsonwebtoken")` inside the food route handler. In the esbuild ESM bundle this caused silent failure (`jwt.default` was undefined), leaving `userId` null and disabling all personalization. Fixed by exporting `verifyToken()` from `middlewares/auth.ts` and using a top-level static import.
 
+### 14.2 Field Name Mismatch in Food Checker (Resolved)
+`computePersonalizedRating` read `todayTotals.potassium_mg` but the `daily_logs` table stores `total_potassium_mg`. The projected-total check always received `undefined` (treated as 0), so Red ratings were never triggered by running totals. Fixed by aligning all field name references.
 
-Database Layer
+### 14.3 Zod Import Path
+Use `import { z } from "zod"` — not `"zod/v4"`. esbuild cannot resolve the subpath export with the current workspace setup.
 
+### 14.4 Log Entry Deletion Prevents Negative Totals
+Uses `GREATEST(0, COALESCE(total, 0) - COALESCE(food_amount, 0))` to prevent daily nutrient totals from going negative when a food entry is deleted.
 
-Meal Preference Learning Module (weighted by recency)
+### 14.5 Restaurant AI Timeout
+Restaurant checks use a 10-second timeout. On timeout or AI failure, a clear 500 error is returned with a user-friendly message — no silent fallback to mock data.
 
+### 14.6 Serving Label Backfill on Fetch
+When returning logged foods via `GET /api/logs/daily`, the server looks up each food name in the local database to resolve a `serving_label` if one was not stored at log time. This ensures older entries display a readable serving label.
 
-Cuisine Recommendation Engine
+### 14.7 Meal Generation Per Meal Type
+Meals are generated sequentially by meal type (not in one bulk prompt). This improves AI quality per meal and allows partial success — if one meal type fails, the others are still returned rather than the entire plan failing.
 
+### 14.8 Logging Convention
+Never use `console.log` in server code. Use `req.log` in route handlers (Pino request logger) and the singleton `logger` for non-request code.
 
-9.2 High-Level Data Model
-Users
+---
 
+## 15. Future Roadmap
 
-Preferences
-
-
-Nutrient thresholds
-
-
-Exclusions
-
-
-Daily logs
-
-
-Meals / ingredients
-
-
-Restaurant menus
-
-
-Lab reports
-
-
-AI insights
-
-
-Liked / Disliked Meals history
-
-
-Top 3 Cuisines
-
-
-
-10. Database Schema (Complete & Final)
-Changes / clarifications highlighted:
-top_cuisines JSON format includes priority_rank
-
-
-Recipe Q&A Logs.meal_id nullable for generic questions
-
-
-Meal regeneration clarified in notes
-
-
-10.1 Users
-Field
-Type
-Null
-Key
-Description
-user_id
-UUID
-NO
-PK
-Unique user identifier
-username
-VARCHAR(50)
-NO
-
-
-Display name
-email
-VARCHAR(100)
-NO
-
-
-User email
-password_hash
-VARCHAR(256)
-NO
-
-
-Hashed password
-date_of_birth
-DATE
-NO
-
-
-User DOB
-gender
-ENUM('male','female','other')
-NO
-
-
-Gender
-height_cm
-FLOAT
-NO
-
-
-Height in cm
-weight_kg
-FLOAT
-NO
-
-
-Weight in kg
-ckd_stage
-INT
-NO
-
-
-CKD stage 1–5
-dialysis_type
-ENUM('hemodialysis','peritoneal','home','none')
-YES
-
-
-Nullable
-created_at
-TIMESTAMP
-NO
-
-
-Account creation time
-updated_at
-TIMESTAMP
-NO
-
-
-Last updated
-
-
-10.2 Comorbidities
-Field
-Type
-Null
-Key
-Description
-comorbidity_id
-UUID
-NO
-PK
-Unique ID
-user_id
-UUID
-NO
-FK → Users(user_id)
-Owner user
-comorbidity_name
-VARCHAR(50)
-NO
-
-
-e.g., Diabetes, Hypertension
-severity
-ENUM('mild','moderate','severe')
-YES
-
-
-Optional
-created_at
-TIMESTAMP
-NO
-
-
-Record creation
-updated_at
-TIMESTAMP
-NO
-
-
-Last updated
-
-
-10.3 Preferences
-Field
-Type
-Null
-Key
-Description
-preference_id
-UUID
-NO
-PK
-Unique ID
-user_id
-UUID
-NO
-FK → Users(user_id)
-Owner user
-diet_type
-ENUM('high','normal','low')
-NO
-
-
-Protein/calories target
-fluid_limit_ml
-INT
-YES
-
-
-Daily fluid allowance
-top_cuisines
-JSON
-YES
-
-
-Stores top 1–3 cuisine choices (e.g., Italian, Indian)
-created_at
-TIMESTAMP
-NO
-
-
-Record creation
-updated_at
-TIMESTAMP
-NO
-
-
-Last updated
-
-
-10.4 Food Exclusions
-Field
-Type
-Null
-Key
-Description
-exclusion_id
-UUID
-NO
-PK
-Unique ID
-user_id
-UUID
-NO
-FK → Users(user_id)
-Owner user
-food_item
-VARCHAR(100)
-NO
-
-
-Excluded food
-reason
-VARCHAR(255)
-YES
-
-
-Allergy, taste, etc.
-created_at
-TIMESTAMP
-NO
-
-
-Record creation
-updated_at
-TIMESTAMP
-NO
-
-
-Last updated
-
-
-10.5 Daily Logs
-Field
-Type
-Null
-Key
-Description
-log_id
-UUID
-NO
-PK
-Unique log ID
-user_id
-UUID
-NO
-FK → Users(user_id)
-Owner user
-log_date
-DATE
-NO
-
-
-Day of log
-total_calories
-FLOAT
-YES
-
-
-Daily calories
-total_protein_g
-FLOAT
-YES
-
-
-Daily protein
-total_potassium_mg
-FLOAT
-YES
-
-
-Daily potassium
-total_sodium_mg
-FLOAT
-YES
-
-
-Daily sodium
-total_phosphorus_mg
-FLOAT
-YES
-
-
-Daily phosphorus
-total_fluid_ml
-FLOAT
-YES
-
-
-Daily fluid intake
-created_at
-TIMESTAMP
-NO
-
-
-Record creation
-updated_at
-TIMESTAMP
-NO
-
-
-Last updated
-
-
-10.6 Logged Foods
-Field
-Type
-Null
-Key
-Description
-logged_food_id
-UUID
-NO
-PK
-Unique entry ID
-log_id
-UUID
-NO
-FK → Daily Logs(log_id)
-Parent daily log
-meal_type
-ENUM('breakfast','lunch','dinner','snack')
-NO
-
-
-Meal category
-food_name
-VARCHAR(100)
-NO
-
-
-Name of food
-quantity
-FLOAT
-YES
-
-
-Quantity in grams/ml
-calories
-FLOAT
-YES
-
-
-Energy
-protein_g
-FLOAT
-YES
-
-
-Protein
-potassium_mg
-FLOAT
-YES
-
-
-Potassium
-sodium_mg
-FLOAT
-YES
-
-
-Sodium
-phosphorus_mg
-FLOAT
-YES
-
-
-Phosphorus
-fluid_ml
-FLOAT
-YES
-
-
-Fluid content
-created_at
-TIMESTAMP
-NO
-
-
-Record creation
-updated_at
-TIMESTAMP
-NO
-
-
-Last updated
-
-
-10.7 Meals
-Field
-Type
-Null
-Key
-Description
-meal_id
-UUID
-NO
-PK
-Unique meal ID
-meal_name
-VARCHAR(100)
-NO
-
-
-Meal title
-meal_type
-ENUM('breakfast','lunch','dinner','snack')
-NO
-
-
-Meal type
-cuisine_type
-VARCHAR(50)
-YES
-
-
-Cuisine type
-calories
-FLOAT
-YES
-
-
-Total calories
-protein_g
-FLOAT
-YES
-
-
-Total protein
-potassium_mg
-FLOAT
-YES
-
-
-Total potassium
-sodium_mg
-FLOAT
-YES
-
-
-Total sodium
-phosphorus_mg
-FLOAT
-YES
-
-
-Total phosphorus
-fluid_ml
-FLOAT
-YES
-
-
-Fluid
-ingredients
-JSON
-YES
-
-
-Array of ingredients with quantities/nutrients
-recipe_steps
-JSON
-YES
-
-
-Step-by-step instructions
-created_at
-TIMESTAMP
-NO
-
-
-Record creation
-updated_at
-TIMESTAMP
-NO
-
-
-Last updated
-
-
-10.8 Ingredients (Optional Normalized Table)
-Field
-Type
-Null
-Key
-Description
-ingredient_id
-UUID
-NO
-PK
-Unique ID
-meal_id
-UUID
-NO
-FK → Meals(meal_id)
-Parent meal
-ingredient_name
-VARCHAR(100)
-NO
-
-
-Name
-quantity
-FLOAT
-YES
-
-
-Quantity in grams/ml
-unit
-VARCHAR(20)
-YES
-
-
-e.g., grams, tsp
-nutrient_info
-JSON
-YES
-
-
-Nutrient breakdown
-
-
-10.9 Shopping List
-Field
-Type
-Null
-Key
-Description
-shopping_list_id
-UUID
-NO
-PK
-Unique ID
-user_id
-UUID
-NO
-FK → Users(user_id)
-Owner
-list_date
-DATE
-NO
-
-
-Date of list
-items
-JSON
-YES
-
-
-Array of items with name, quantity, category, checked flag
-created_at
-TIMESTAMP
-NO
-
-
-Record creation
-updated_at
-TIMESTAMP
-NO
-
-
-Last updated
-
-
-10.10 Restaurant Menus / Menu Items
-Field
-Type
-Null
-Key
-Description
-restaurant_id
-UUID
-NO
-PK
-Restaurant ID
-restaurant_name
-VARCHAR(100)
-NO
-
-
-Name
-menu_item_id
-UUID
-NO
-PK
-Menu item ID
-menu_item_name
-VARCHAR(100)
-NO
-
-
-Name
-meal_type
-ENUM('breakfast','lunch','dinner','snack')
-YES
-
-
-Category
-nutrient_info
-JSON
-YES
-
-
-Calories, protein, potassium, sodium, phosphorus, fluid
-ckd_safe_rating
-ENUM('Green','Yellow','Red')
-YES
-
-
-Safety rating
-created_at
-TIMESTAMP
-NO
-
-
-Record creation
-updated_at
-TIMESTAMP
-NO
-
-
-Last updated
-
-
-10.11 Lab Reports
-Field
-Type
-Null
-Key
-Description
-lab_report_id
-UUID
-NO
-PK
-Unique ID
-user_id
-UUID
-NO
-FK → Users(user_id)
-Owner
-upload_date
-TIMESTAMP
-NO
-
-
-Upload timestamp
-lab_date
-DATE
-NO
-
-
-Actual lab test date
-lab_type
-VARCHAR(50)
-NO
-
-
-e.g., potassium, creatinine
-value
-FLOAT
-NO
-
-
-Lab value
-unit
-VARCHAR(20)
-YES
-
-
-Unit of measurement
-reference_range
-VARCHAR(50)
-YES
-
-
-Normal range
-trend_analysis
-JSON
-YES
-
-
-Previous values and trend
-ocr_text
-TEXT
-YES
-
-
-OCR extracted raw text
-created_at
-TIMESTAMP
-NO
-
-
-Record creation
-updated_at
-TIMESTAMP
-NO
-
-
-Last updated
-
-
-10.12 AI Insights
-Field
-Type
-Null
-Key
-Description
-insight_id
-UUID
-NO
-PK
-Unique ID
-user_id
-UUID
-NO
-FK → Users(user_id)
-Owner
-insight_type
-ENUM('food_check','meal_plan','lab_analysis','recipe_QA')
-NO
-
-
-Type
-content
-JSON
-NO
-
-
-Detailed AI output
-created_at
-TIMESTAMP
-NO
-
-
-Timestamp
-updated_at
-TIMESTAMP
-NO
-
-
-Last updated
-
-
-10.13 Maker-Checker Audit Logs
-Field
-Type
-Null
-Key
-Description
-audit_id
-UUID
-NO
-PK
-Unique ID
-maker_output
-JSON
-NO
-
-
-AI-generated suggestion
-checker_output
-JSON
-NO
-
-
-Validated result
-action_taken
-ENUM('displayed','adjusted','flagged')
-NO
-
-
-Resolution
-timestamp
-TIMESTAMP
-NO
-
-
-Action time
-user_id
-UUID
-NO
-FK → Users(user_id)
-User owner
-
-
-10.14 Recipe Q&A Logs
-Field
-Type
-Null
-Key
-Description
-qa_id
-UUID
-NO
-PK
-Unique ID
-user_id
-UUID
-NO
-FK → Users(user_id)
-Owner
-meal_id
-UUID
-NO
-FK → Meals(meal_id)
-Linked meal
-question_text
-TEXT
-NO
-
-
-User question
-answer_text
-TEXT
-NO
-
-
-AI answer
-timestamp
-TIMESTAMP
-NO
-
-
-Creation timestamp
-
-
-10.15 Meal Preference Logs
-Field
-Type
-Null
-Key
-Description
-preference_log_id
-UUID
-NO
-PK
-Unique ID
-user_id
-UUID
-NO
-FK → Users(user_id)
-Owner
-meal_id
-UUID
-NO
-FK → Meals(meal_id)
-Liked/Disliked meal
-liked
-BOOLEAN
-NO
-
-
-True = like, False = dislike
-timestamp
-TIMESTAMP
-NO
-
-
-Action timestamp
-
-
-10.16 Cuisine Preferences
-Field
-Type
-Null
-Key
-Description
-cuisine_pref_id
-UUID
-NO
-PK
-Unique ID
-user_id
-UUID
-NO
-FK → Users(user_id)
-Owner
-cuisine_name
-VARCHAR(50)
-NO
-
-
-Cuisine name
-priority_rank
-INT
-NO
-
-
-1 = top, 3 = lowest among top 3
-timestamp
-TIMESTAMP
-NO
-
-
-Creation timestamp
-
-
-
-
-11. NKF/KDOQI Dietary Guideline Logic & Personalization Engine
-11.1 Purpose
-Automatically set default nutrient thresholds based on CKD stage, dialysis type, comorbidities, and weight
-
-
-Allow users to select high / normal / low for protein, calories, potassium, phosphorus, sodium, and fluid
-
-
-Ensure AI Food Checker evaluates foods safely and gives correct traffic-light feedback
-
-
-Leverage cuisine preferences to suggest tasty CKD-safe meals
-
-
-11.2 Protein Guidelines (NKF)
-CKD Stage
-NKF Recommendation
-Daily Protein Level
-1–3
-0.6–0.8 g/kg/day
-Low / Normal / High relative to 0.6–0.8
-4
-~0.6 g/kg/day
-Low / Normal / High relative to 0.6
-5 (no dialysis)
-0.55–0.60 g/kg/day
-Low / Normal / High relative to 0.55–0.60
-Dialysis
-1.0–1.2 g/kg/day
-Low / Normal / High relative to 1.0–1.2
-
-
-App calculates user-specific limit using weight (kg × g/kg/day). Default = median value.
-
-11.3 Sodium Guidelines
-NKF: ≤ 2,300 mg/day for all CKD stages
-
-
-Default tracking relative to 2,300 mg cap
-
-
-11.4 Potassium Guidelines
-Individualized based on labs
-
-
-Hyperkalemia risk → 2,000–3,000 mg/day
-
-
-Normal potassium → 2,000–4,000 mg/day
-
-
-Dialysis → 2,000–3,000 mg/day
-
-
-AI adjusts traffic-light based on daily intake + lab trends
-
-
-11.5 Phosphorus Guidelines
-Non-dialysis CKD → 800–1,000 mg/day
-
-
-Dialysis → individualized, modified by serum PTH and labs
-
-
-11.6 Fluid Guidelines
-CKD (no dialysis): unrestricted unless edema, HF, or labs indicate
-
-
-Hemodialysis: 500–1,000 mL/day + urine output
-
-
-Peritoneal dialysis: more flexible
-
-
-App calculates remaining allowance based on logged intake
-
-
-11.7 Logic Engine Behavior
-Default Assignment: thresholds from NKF guidelines
-
-
-High/Normal/Low Mapping:
-
-
-High = +20% above median NKF value
-
-
-Normal = median
-
-
-Low = –20% below median
-
-
-User Overrides: allowed
-
-
-Comorbidity Adjustments: stricter carb/protein/sodium handling
-
-
-Lab-Driven Adjustments: AI updates thresholds if safe (requires consent)
-
-
-Food Checker Integration: evaluates items against daily intake, thresholds, exclusions, comorbidities
-
-
-Traffic-light logic: Green <80%, Yellow 80–100%, Red >100%
-
-
-Recipe Q&A Integration: AI evaluates recipe questions against nutrient thresholds, dietary restrictions, comorbidities
-
-
-Meal Preference Learning: AI tracks liked/disliked meals, recommends similar CKD-safe meals, and updates Meal Planner suggestions dynamically
-
-
-11.8 Maker-Checker Validation Model
-Purpose: ensures all AI-generated recommendations are verified before display
-
-
-Scope: Food Checker evaluations, Meal Planner recommendations, Lab Analyzer interpretations, Recipe Q&A suggestions
-
-
-Implementation: Maker generates recommendations; Checker validates against thresholds, user-specific settings, lab adjustments, comorbidity modifications; flags unsafe outputs
-
-
-Resolution Workflow: pass → display; flagged → auto-adjust or mark “Review Needed”
-
-
-Integration: embedded in Logic Engine workflow; validation <500ms; audit logs maintained
-
-
-Benefits: minimizes risk, supports safe overrides, adds layer for future HIPAA compliance
-
-
-11.9 Example Scenarios
-CKD Stage 4, weight 70kg, Normal Protein → 0.6 × 70 = 42g/day
-
-
-Logs breakfast → AI tracks remaining protein
-
-
-Orders at restaurant → menu items flagged green/yellow/red
-
-
-Lab potassium slightly high → AI reduces daily potassium limit
-
-
-Raj (Stage 2, high potassium needs) → AI ensures foods meet higher potassium target safely
-
-
-User asks Recipe Q&A: “Can I substitute almond milk for dairy?” → AI provides CKD-safe substitution recommendation
-
-
-User likes a meal → AI remembers preferences and recommends similar meals
-
-
-User regenerates a meal → new CKD-safe variation is provided
-
-
-Additional Notes:
-Meal Preference Learning: weighted by recent likes
-
-
-Food Checker & Recipe Q&A: integrate thresholds, exclusions, comorbidities
-
-
-Maker-Checker ensures AI suggestions are verified
-
-
-Offline caching included for Food Checker & Meal Planner
-
-
-Security: encrypted storage for labs, thresholds
-12. AI Integration Details
-12.1 AI Models & Tasks
-Task
-Model / API
-Notes
-Nutrient Evaluation
-Custom ML classifier / rule-based + AI API
-Evaluates food items against CKD thresholds, exclusions, comorbidities. Outputs safety color, portion guidance.
-Recipe Suggestions
-GPT-like or transformer model
-Generates CKD-safe recipe steps, substitutions, and modifications.
-Lab Trend Analysis
-Time-series ML / regression model
-Evaluates lab OCR results for trends; adjusts nutrient limits.
-
-12.2 Input / Output JSON Schemas
-Food Checker Request
-{
- "user_id": "UUID",
- "food_name": "string",
- "quantity": "float",
- "meal_type": "breakfast|lunch|dinner|snack"
-}
-Food Checker Response
-{
- "food_name": "string",
- "safety_rating": "Green|Yellow|Red",
- "nutrient_breakdown": {
-   "calories": "float",
-   "protein_g": "float",
-   "potassium_mg": "float",
-   "sodium_mg": "float",
-   "phosphorus_mg": "float",
-   "fluid_ml": "float"
- },
- "portion_guidance": "string",
- "explanation": "string"
-}
-Recipe QA Request / Response – similar structure, includes meal_id optional.
-Lab Trend Analysis Response
-{
- "lab_type": "potassium|creatinine|phosphorus|sodium",
- "current_value": "float",
- "unit": "string",
- "trend": "increasing|decreasing|stable",
- "recommendation": "string",
- "alert_level": "normal|warning|critical"
-}
-12.3 On-device vs Cloud
-Food Checker & Meal Planner: Cloud-first for AI model, lightweight caching for offline use.
-
-
-Recipe QA: Cloud AI.
-
-
-Lab OCR: On-device for speed, cloud for verification & trend analysis.
-
-
-
-13. Lab OCR & Trend Analysis
-OCR Pipeline
-Input: uploaded lab report image (PNG, JPEG, PDF).
-
-
-Steps:
-
-
-Preprocess image (grayscale, deskew, denoise).
-
-
-OCR text extraction (Tesseract / ML OCR model).
-
-
-Lab value parsing (regex + ML entity recognition).
-
-
-Unit normalization (mg/dL, mmol/L, mEq/L).
-
-
-Trend computation over previous values.
-
-
-Edge Cases
-Handwritten lab notes → flag low-confidence OCR results.
-
-
-Multiple units → normalize to standard units.
-
-
-Unreadable scans → return ocr_status: "failed" and prompt user to retry.
-
-
-Output JSON Example
-{
- "lab_report_id": "UUID",
- "user_id": "UUID",
- "lab_values": [
-   {"lab_type": "potassium", "value": 4.8, "unit": "mmol/L"},
-   {"lab_type": "creatinine", "value": 1.2, "unit": "mg/dL"}
- ],
- "trend_analysis": [
-   {"lab_type": "potassium", "trend": "increasing", "alert_level": "warning"}
- ],
- "ocr_status": "success|failed",
- "recommendations": "Adjust potassium intake to avoid hyperkalemia."
-}
-
-14. API / Backend Design
-14.1 Core Endpoints
-Endpoint
-Method
-Description
-/auth/register
-POST
-Register new user
-/auth/login
-POST
-Login / JWT token
-/logs/daily
-GET / POST
-Retrieve or submit daily diet log
-/meals
-GET / POST
-Fetch meal planner / save meal
-/food/check
-POST
-Food Checker evaluation
-/recipe/qa
-POST
-Recipe Q&A
-/labs/upload
-POST
-Upload lab report image
-/labs/trends
-GET
-Return lab trend analysis
-/ai/insights
-GET
-Fetch AI-generated insights for user
-/preferences
-GET / POST
-Get or update user preferences
-/shopping/list
-GET / POST
-Fetch / update shopping list
-
-Authentication: JWT tokens, TLS enforced.
- Rate limiting: 100 requests/min per user.
-
-15. Testing & Validation
-15.1 AI Thresholds & Nutrient Calculations
-Verify correct traffic-light evaluation for borderline nutrient values.
-
-
-Validate meal suggestions against NKF/KDOQI thresholds.
-
-
-Ensure user overrides are respected.
-
-
-15.2 Maker-Checker Validation
-Test cases:
-
-
-High potassium user with borderline food → AI flags Yellow, Checker confirms.
-
-
-Dialysis patient with fluid restrictions → AI calculates remaining allowance correctly.
-
-
-Recipe QA substitution does not violate exclusions.
-
-
-15.3 Lab OCR & Trend Analysis
-Test edge cases: unreadable scans, handwritten notes, mixed units.
-
-
-Validate trend computations over multiple lab entries.
-
-
-Confirm alert levels match clinical thresholds.
-
-
-15.4 Performance / Load Testing
-AI responses < 2.5s
-
-
-OCR < 5s
-
-
-Meal planner / preference updates < 1s
-
-
-15.5 Security / Compliance Testing
-Ensure sensitive data encrypted in transit & at rest.
-
-
-Audit logs for Maker-Checker maintained for future HIPAA compliance.
-
-
-
+| Feature | Status |
+|---|---|
+| Smarter serving size parsing — fractions/mixed numbers (e.g. "1/2 cup" → 0.5) | Proposed |
+| Unit tests for serving label scaler | Proposed |
+| AI food suggestions matching CKD stage and restrictions | Proposed |
+| Integration tests with CI validation step | In Progress |
+| Serving size label shown in food nutrient lookup preview | Pending |
+| Scale saved serving label when logging multiple servings | Pending |
+| Clear recent foods list | Pending |
+| Quick summary on re-checking a recent food | Pending |
+| Portion details when re-checking a food from the log | Pending |
+| Running nutrient tally visible on the log screen | Pending |
+| Full OpenAPI spec coverage for preferences endpoints | Pending |
+| Response validation for meal swap and regenerate endpoints | Pending |
+| Wire integration tests into CI as an automatic validation step | Pending |
+| Extend integration test coverage to meals, labs, and preferences | Pending |
