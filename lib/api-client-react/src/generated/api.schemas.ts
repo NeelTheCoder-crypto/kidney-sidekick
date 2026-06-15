@@ -239,6 +239,74 @@ export interface CreateDailyLogResponse {
   thresholds?: NutrientThresholds | null;
 }
 
+export type UserPreferenceDietType =
+  (typeof UserPreferenceDietType)[keyof typeof UserPreferenceDietType];
+
+export const UserPreferenceDietType = {
+  high: "high",
+  normal: "normal",
+  low: "low",
+} as const;
+
+export type UserPreferenceTopCuisinesItem = {
+  cuisine_name: string;
+  priority_rank: number;
+};
+
+/**
+ * User diet preferences
+ */
+export interface UserPreference {
+  preference_id: string;
+  user_id: string;
+  diet_type: UserPreferenceDietType;
+  fluid_limit_ml?: number | null;
+  top_cuisines?: UserPreferenceTopCuisinesItem[] | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * A food item excluded from the user's diet
+ */
+export interface FoodExclusion {
+  exclusion_id: string;
+  user_id: string;
+  food_item: string;
+  reason?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ComorbiditySeverity =
+  | (typeof ComorbiditySeverity)[keyof typeof ComorbiditySeverity]
+  | null;
+
+export const ComorbiditySeverity = {
+  mild: "mild",
+  moderate: "moderate",
+  severe: "severe",
+} as const;
+
+/**
+ * A comorbidity associated with the user
+ */
+export interface Comorbidity {
+  comorbidity_id: string;
+  user_id: string;
+  comorbidity_name: string;
+  severity?: ComorbiditySeverity;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GetPreferencesResponse {
+  preferences?: UserPreference | null;
+  thresholds?: NutrientThresholds | null;
+  exclusions: FoodExclusion[];
+  comorbidities: Comorbidity[];
+}
+
 export type GetDailyLogsParams = {
   /**
    * Date in YYYY-MM-DD format to filter logs

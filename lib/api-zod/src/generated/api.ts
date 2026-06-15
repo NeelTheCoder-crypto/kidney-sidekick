@@ -263,6 +263,69 @@ export const CreateDailyLogBody = zod.object({
 });
 
 /**
+ * Returns the authenticated user's diet preferences, nutrient thresholds, food exclusions, and comorbidities.
+ * @summary Get user preferences
+ */
+export const GetPreferencesResponse = zod.object({
+  preferences: zod
+    .object({
+      preference_id: zod.string().uuid(),
+      user_id: zod.string().uuid(),
+      diet_type: zod.enum(["high", "normal", "low"]),
+      fluid_limit_ml: zod.number().nullish(),
+      top_cuisines: zod
+        .array(
+          zod.object({
+            cuisine_name: zod.string(),
+            priority_rank: zod.number(),
+          }),
+        )
+        .nullish(),
+      created_at: zod.coerce.date(),
+      updated_at: zod.coerce.date(),
+    })
+    .nullish()
+    .describe("User diet preferences"),
+  thresholds: zod
+    .object({
+      threshold_id: zod.string().uuid(),
+      user_id: zod.string().uuid(),
+      potassium_mg_max: zod.number().nullish(),
+      sodium_mg_max: zod.number().nullish(),
+      phosphorus_mg_max: zod.number().nullish(),
+      protein_g_max: zod.number().nullish(),
+      fluid_ml_max: zod.number().nullish(),
+      calories_max: zod.number().nullish(),
+    })
+    .nullish()
+    .describe("Per-user daily nutrient limits"),
+  exclusions: zod.array(
+    zod
+      .object({
+        exclusion_id: zod.string().uuid(),
+        user_id: zod.string().uuid(),
+        food_item: zod.string(),
+        reason: zod.string().nullish(),
+        created_at: zod.coerce.date(),
+        updated_at: zod.coerce.date(),
+      })
+      .describe("A food item excluded from the user's diet"),
+  ),
+  comorbidities: zod.array(
+    zod
+      .object({
+        comorbidity_id: zod.string().uuid(),
+        user_id: zod.string().uuid(),
+        comorbidity_name: zod.string(),
+        severity: zod.enum(["mild", "moderate", "severe"]).nullish(),
+        created_at: zod.coerce.date(),
+        updated_at: zod.coerce.date(),
+      })
+      .describe("A comorbidity associated with the user"),
+  ),
+});
+
+/**
  * Removes a specific logged food entry and adjusts the daily totals.
  * @summary Remove a logged food entry
  */

@@ -10,17 +10,16 @@ import {
   Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useQuery } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/contexts/AuthContext";
 import { NutrientRing } from "@/components/NutrientRing";
-import { apiFetch } from "@/lib/apiClient";
 import {
   useGetDailyLogs,
+  useGetPreferences,
   getGetDailyLogsQueryKey,
-  type NutrientThresholds,
+  getGetPreferencesQueryKey,
 } from "@workspace/api-client-react";
 
 function useTodayData() {
@@ -38,11 +37,12 @@ function useTodayData() {
     },
   );
 
-  const prefsQuery = useQuery<{ thresholds: NutrientThresholds | null }>({
-    queryKey: ["preferences"],
-    queryFn: () => apiFetch("/api/preferences"),
-    enabled: !!token,
-    staleTime: 60_000,
+  const prefsQuery = useGetPreferences({
+    query: {
+      queryKey: getGetPreferencesQueryKey(),
+      enabled: !!token,
+      staleTime: 60_000,
+    },
   });
 
   return { logsQuery, prefsQuery };

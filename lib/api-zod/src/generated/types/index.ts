@@ -7,6 +7,8 @@
  */
 
 export * from "./bestAlternative";
+export * from "./comorbidity";
+export * from "./comorbiditySeverity";
 export * from "./createDailyLogRequest";
 export * from "./createDailyLogResponse";
 export * from "./dailyLog";
@@ -14,8 +16,10 @@ export * from "./foodCheckRequest";
 export * from "./foodCheckRequestMealType";
 export * from "./foodCheckResult";
 export * from "./foodCheckResultSafetyRating";
+export * from "./foodExclusion";
 export * from "./getDailyLogsParams";
 export * from "./getDailyLogsResponse";
+export * from "./getPreferencesResponse";
 export * from "./healthStatus";
 export * from "./loggedFood";
 export * from "./loggedFoodInput";
@@ -26,3 +30,6 @@ export * from "./nutrientThresholds";
 export * from "./restaurantCheckRequest";
 export * from "./restaurantCheckResult";
 export * from "./restaurantCheckResultSafetyRating";
+export * from "./userPreference";
+export * from "./userPreferenceDietType";
+export * from "./userPreferenceTopCuisinesItem";

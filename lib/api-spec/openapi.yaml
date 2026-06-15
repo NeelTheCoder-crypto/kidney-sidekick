@@ -113,6 +113,21 @@ paths:
           description: Invalid request
         "401":
           description: Unauthorized
+  /preferences:
+    get:
+      operationId: getPreferences
+      tags: [preferences]
+      summary: Get user preferences
+      description: Returns the authenticated user's diet preferences, nutrient thresholds, food exclusions, and comorbidities.
+      responses:
+        "200":
+          description: User preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetPreferencesResponse"
+        "401":
+          description: Unauthorized
   /logs/daily/food/{logged_food_id}:
     delete:
       operationId: deleteLoggedFood
@@ -513,3 +528,119 @@ components:
         - log
         - foods
         - warnings
+    UserPreference:
+      type: object
+      description: User diet preferences
+      properties:
+        preference_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        diet_type:
+          type: string
+          enum: [high, normal, low]
+        fluid_limit_ml:
+          type: integer
+          nullable: true
+        top_cuisines:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              cuisine_name:
+                type: string
+              priority_rank:
+                type: integer
+            required:
+              - cuisine_name
+              - priority_rank
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - preference_id
+        - user_id
+        - diet_type
+        - created_at
+        - updated_at
+    FoodExclusion:
+      type: object
+      description: A food item excluded from the user's diet
+      properties:
+        exclusion_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        food_item:
+          type: string
+        reason:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - exclusion_id
+        - user_id
+        - food_item
+        - created_at
+        - updated_at
+    Comorbidity:
+      type: object
+      description: A comorbidity associated with the user
+      properties:
+        comorbidity_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        comorbidity_name:
+          type: string
+        severity:
+          type: string
+          enum: [mild, moderate, severe]
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - comorbidity_id
+        - user_id
+        - comorbidity_name
+        - created_at
+        - updated_at
+    GetPreferencesResponse:
+      type: object
+      properties:
+        preferences:
+          $ref: "#/components/schemas/UserPreference"
+          nullable: true
+        thresholds:
+          $ref: "#/components/schemas/NutrientThresholds"
+          nullable: true
+        exclusions:
+          type: array
+          items:
+            $ref: "#/components/schemas/FoodExclusion"
+        comorbidities:
+          type: array
+          items:
+            $ref: "#/components/schemas/Comorbidity"
+      required:
+        - exclusions
+        - comorbidities

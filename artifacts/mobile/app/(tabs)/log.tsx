@@ -16,7 +16,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { useLocalSearchParams, router } from "expo-router";
 import { useColors } from "@/hooks/useColors";
@@ -28,13 +28,14 @@ import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { formatServingDisplay } from "@/lib/servingLabel";
 import {
   useGetDailyLogs,
+  useGetPreferences,
   useCreateDailyLog,
   useDeleteLoggedFood,
   getGetDailyLogsQueryKey,
+  getGetPreferencesQueryKey,
   type GetDailyLogsResponse,
   type DailyLog,
   type LoggedFood,
-  type NutrientThresholds,
   type LoggedFoodMealType,
 } from "@workspace/api-client-react";
 
@@ -422,11 +423,12 @@ export default function LogScreen() {
     },
   );
 
-  const prefsQuery = useQuery<{ thresholds: NutrientThresholds | null }>({
-    queryKey: ["preferences"],
-    queryFn: () => apiFetch("/api/preferences"),
-    enabled: !!token,
-    staleTime: 60_000,
+  const prefsQuery = useGetPreferences({
+    query: {
+      queryKey: getGetPreferencesQueryKey(),
+      enabled: !!token,
+      staleTime: 60_000,
+    },
   });
 
   const todayLog = logsQuery.data?.logs[0] ?? null;
