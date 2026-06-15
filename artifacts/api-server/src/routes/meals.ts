@@ -7,6 +7,12 @@ import { requireAuth } from "../middlewares/auth";
 import { generateMealsWithAI } from "../lib/ai";
 import { getUserAIContext } from "../lib/userContext";
 import { makerCheckerMeal } from "../lib/makerChecker";
+import {
+  validateAndRespond,
+  GetMealsResponseSchema,
+  CreateMealResponseSchema,
+  MealPreferenceResponseSchema,
+} from "../lib/responseValidation";
 
 const router: IRouter = Router();
 
@@ -52,7 +58,12 @@ router.get("/meals", requireAuth, async (req, res) => {
       mealTypeFilter as "breakfast" | "lunch" | "dinner" | "snack" | undefined
     );
     if (result.success) {
-      res.json({ meals: result.meals, count: result.meals.length, ai_generated: true, plan_date: planDate });
+      validateAndRespond(req, res, GetMealsResponseSchema, {
+        meals: result.meals,
+        count: result.meals.length,
+        ai_generated: true,
+        plan_date: planDate,
+      });
     } else {
       res.status(500).json({ error: result.error ?? "AI meal generation failed. Please try again." });
     }
@@ -73,7 +84,12 @@ router.get("/meals", requireAuth, async (req, res) => {
     filtered = filtered.filter((m) => m.cuisine_type?.toLowerCase() === cuisine_type.toLowerCase());
   }
 
-  res.json({ meals: filtered, count: filtered.length, ai_generated: false, plan_date: planDate });
+  validateAndRespond(req, res, GetMealsResponseSchema, {
+    meals: filtered,
+    count: filtered.length,
+    ai_generated: false,
+    plan_date: planDate,
+  });
 });
 
 async function generateForDate(
@@ -117,7 +133,7 @@ async function generateForDate(
           inserted.push({ ...row, checker_warnings: warnings, review_needed: checkedMeal.review_needed });
         }
       } catch {
-        console.warn(`[meals] skipped ${mealType} for ${planDate}: generation failed`);
+        // skip this meal type silently; the caller handles empty inserted array
       }
     }
 
@@ -127,7 +143,6 @@ async function generateForDate(
     return { success: true, meals: inserted };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    console.error("[meals] generateForDate error:", msg);
     return { success: false, error: msg };
   }
 }
@@ -157,7 +172,12 @@ router.get("/meals/favorites", requireAuth, async (req, res) => {
     .filter((r) => r.liked)
     .map((r) => r.meal);
 
-  res.json({ favorites, count: favorites.length });
+  validateAndRespond(req, res, GetMealsResponseSchema, {
+    meals: favorites,
+    count: favorites.length,
+    ai_generated: false,
+    plan_date: new Date().toISOString().slice(0, 10),
+  });
 });
 
 router.get("/meals/:meal_id", requireAuth, async (req, res) => {
@@ -193,7 +213,7 @@ router.post("/meals", requireAuth, async (req, res) => {
     .values({ user_id, plan_date: planDate, ...parse.data })
     .returning();
 
-  res.status(201).json({ message: "Meal created", meal });
+  validateAndRespond(req, res, CreateMealResponseSchema, { message: "Meal created", meal }, 201);
 });
 
 router.post("/meals/preference", requireAuth, async (req, res) => {
@@ -221,7 +241,13 @@ router.post("/meals/preference", requireAuth, async (req, res) => {
     .values({ user_id, meal_id, liked })
     .returning();
 
-  res.status(201).json({ message: liked ? "Meal liked" : "Meal disliked", preference: pref });
+  validateAndRespond(
+    req,
+    res,
+    MealPreferenceResponseSchema,
+    { message: liked ? "Meal liked" : "Meal disliked", preference: pref },
+    201
+  );
 });
 
 const SwapMealSchema = z.object({

@@ -307,10 +307,424 @@ export interface GetPreferencesResponse {
   comorbidities: Comorbidity[];
 }
 
+/**
+ * An ingredient in a meal
+ */
+export interface MealIngredient {
+  name: string;
+  quantity: number;
+  unit: string;
+}
+
+export type MealMealType = (typeof MealMealType)[keyof typeof MealMealType];
+
+export const MealMealType = {
+  breakfast: "breakfast",
+  lunch: "lunch",
+  dinner: "dinner",
+  snack: "snack",
+} as const;
+
+/**
+ * A meal in the user's meal plan
+ */
+export interface Meal {
+  meal_id: string;
+  user_id?: string | null;
+  /** Date in YYYY-MM-DD format */
+  plan_date?: string | null;
+  meal_name: string;
+  meal_type: MealMealType;
+  cuisine_type?: string | null;
+  calories?: number | null;
+  protein_g?: number | null;
+  potassium_mg?: number | null;
+  sodium_mg?: number | null;
+  phosphorus_mg?: number | null;
+  fluid_ml?: number | null;
+  ingredients?: MealIngredient[] | null;
+  recipe_steps?: string[] | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * A meal like/dislike preference record
+ */
+export interface MealPreferenceLog {
+  preference_log_id: string;
+  user_id: string;
+  meal_id: string;
+  liked: boolean;
+  timestamp: string;
+}
+
+export interface GetMealsResponse {
+  meals: Meal[];
+  count: number;
+  ai_generated: boolean;
+  plan_date: string;
+}
+
+export type CreateMealRequestMealType =
+  (typeof CreateMealRequestMealType)[keyof typeof CreateMealRequestMealType];
+
+export const CreateMealRequestMealType = {
+  breakfast: "breakfast",
+  lunch: "lunch",
+  dinner: "dinner",
+  snack: "snack",
+} as const;
+
+export interface CreateMealRequest {
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
+  meal_name: string;
+  meal_type: CreateMealRequestMealType;
+  /** @maxLength 50 */
+  cuisine_type?: string;
+  calories?: number;
+  protein_g?: number;
+  potassium_mg?: number;
+  sodium_mg?: number;
+  phosphorus_mg?: number;
+  fluid_ml?: number;
+  ingredients?: MealIngredient[];
+  recipe_steps?: string[];
+}
+
+export interface CreateMealResponse {
+  message: string;
+  meal: Meal;
+}
+
+export interface MealPreferenceRequest {
+  meal_id: string;
+  liked: boolean;
+}
+
+export interface MealPreferenceResponse {
+  message: string;
+  preference: MealPreferenceLog;
+}
+
+export type LabTrendAnalysisTrend =
+  (typeof LabTrendAnalysisTrend)[keyof typeof LabTrendAnalysisTrend];
+
+export const LabTrendAnalysisTrend = {
+  increasing: "increasing",
+  decreasing: "decreasing",
+  stable: "stable",
+} as const;
+
+export type LabTrendAnalysisAlertLevel =
+  (typeof LabTrendAnalysisAlertLevel)[keyof typeof LabTrendAnalysisAlertLevel];
+
+export const LabTrendAnalysisAlertLevel = {
+  normal: "normal",
+  warning: "warning",
+  critical: "critical",
+} as const;
+
+/**
+ * Trend analysis embedded in a lab report
+ */
+export interface LabTrendAnalysis {
+  previous_values?: number[];
+  trend?: LabTrendAnalysisTrend;
+  alert_level?: LabTrendAnalysisAlertLevel;
+}
+
+/**
+ * A stored lab result entry
+ */
+export interface LabReport {
+  lab_report_id: string;
+  user_id: string;
+  upload_date: string;
+  /** Date in YYYY-MM-DD format */
+  lab_date: string;
+  lab_type: string;
+  value: number;
+  unit?: string | null;
+  reference_range?: string | null;
+  trend_analysis?: LabTrendAnalysis | null;
+  ocr_text?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type LabAnalysisTrend =
+  (typeof LabAnalysisTrend)[keyof typeof LabAnalysisTrend];
+
+export const LabAnalysisTrend = {
+  increasing: "increasing",
+  decreasing: "decreasing",
+  stable: "stable",
+} as const;
+
+export type LabAnalysisAlertLevel =
+  (typeof LabAnalysisAlertLevel)[keyof typeof LabAnalysisAlertLevel];
+
+export const LabAnalysisAlertLevel = {
+  normal: "normal",
+  warning: "warning",
+  critical: "critical",
+} as const;
+
+/**
+ * Per-entry analysis from an OCR upload
+ */
+export interface LabAnalysis {
+  lab_type: string;
+  value: number;
+  unit?: string | null;
+  trend: LabAnalysisTrend;
+  alert_level: LabAnalysisAlertLevel;
+  confidence?: number | null;
+}
+
+export type LabManualAnalysisTrend =
+  (typeof LabManualAnalysisTrend)[keyof typeof LabManualAnalysisTrend];
+
+export const LabManualAnalysisTrend = {
+  increasing: "increasing",
+  decreasing: "decreasing",
+  stable: "stable",
+} as const;
+
+export type LabManualAnalysisAlertLevel =
+  (typeof LabManualAnalysisAlertLevel)[keyof typeof LabManualAnalysisAlertLevel];
+
+export const LabManualAnalysisAlertLevel = {
+  normal: "normal",
+  warning: "warning",
+  critical: "critical",
+} as const;
+
+/**
+ * Analysis block returned by manual lab entry
+ */
+export interface LabManualAnalysis {
+  lab_type: string;
+  current_value: number;
+  unit?: string | null;
+  trend: LabManualAnalysisTrend;
+  alert_level: LabManualAnalysisAlertLevel;
+  previous_values: number[];
+}
+
+/**
+ * A suggested change to a nutrient threshold based on lab results
+ */
+export interface ThresholdSuggestion {
+  nutrient: string;
+  current_max: number | null;
+  suggested_max: number;
+  reason: string;
+}
+
+/**
+ * Response from POST /labs/upload — covers both OCR image and manual entry paths
+ */
+export interface LabUploadResponse {
+  /** One of: manual, success, low_confidence, failed */
+  ocr_status: string;
+  message: string;
+  /** Date extracted from OCR or provided manually */
+  lab_date?: string | null;
+  /** Stored lab reports (OCR path) */
+  reports?: LabReport[] | null;
+  /** Per-entry analyses (OCR path) */
+  analyses?: LabAnalysis[] | null;
+  /** Suggested threshold changes (OCR path) */
+  threshold_suggestions?: ThresholdSuggestion[] | null;
+  /** Single stored lab report (manual path) */
+  report?: LabReport | null;
+  /** Analysis block (manual path) */
+  analysis?: LabManualAnalysis | null;
+  /** Single threshold suggestion (manual path) */
+  threshold_suggestion?: ThresholdSuggestion | null;
+}
+
+export interface LabTrendDataPoint {
+  date: string;
+  value: number;
+  lab_report_id: string;
+}
+
+export type LabTrendItemTrend =
+  (typeof LabTrendItemTrend)[keyof typeof LabTrendItemTrend];
+
+export const LabTrendItemTrend = {
+  increasing: "increasing",
+  decreasing: "decreasing",
+  stable: "stable",
+} as const;
+
+export type LabTrendItemAlertLevel =
+  (typeof LabTrendItemAlertLevel)[keyof typeof LabTrendItemAlertLevel];
+
+export const LabTrendItemAlertLevel = {
+  normal: "normal",
+  warning: "warning",
+  critical: "critical",
+} as const;
+
+/**
+ * Trend summary for a single lab type
+ */
+export interface LabTrendItem {
+  lab_type: string;
+  current_value: number;
+  unit?: string | null;
+  reference_range?: string | null;
+  trend: LabTrendItemTrend;
+  alert_level: LabTrendItemAlertLevel;
+  data_points: LabTrendDataPoint[];
+  ref_min?: number | null;
+  ref_max?: number | null;
+}
+
+export interface GetLabTrendsResponse {
+  trends: LabTrendItem[];
+  count: number;
+}
+
+export type UpdatePreferencesRequestDietType =
+  (typeof UpdatePreferencesRequestDietType)[keyof typeof UpdatePreferencesRequestDietType];
+
+export const UpdatePreferencesRequestDietType = {
+  high: "high",
+  normal: "normal",
+  low: "low",
+} as const;
+
+export type UpdatePreferencesRequestTopCuisinesItem = {
+  cuisine_name: string;
+  /**
+   * @minimum 1
+   * @maximum 3
+   */
+  priority_rank: number;
+};
+
+export interface UpdatePreferencesRequest {
+  diet_type?: UpdatePreferencesRequestDietType;
+  /** @minimum 1 */
+  fluid_limit_ml?: number;
+  /** @maxItems 3 */
+  top_cuisines?: UpdatePreferencesRequestTopCuisinesItem[];
+}
+
+export interface PostPreferencesResponse {
+  message: string;
+  preferences: UserPreference;
+}
+
+export interface UpdateThresholdsRequest {
+  /** @minimum 0 */
+  protein_g_max?: number;
+  /** @minimum 0 */
+  potassium_mg_max?: number;
+  /** @minimum 0 */
+  sodium_mg_max?: number;
+  /** @minimum 0 */
+  phosphorus_mg_max?: number;
+  /** @minimum 0 */
+  fluid_ml_max?: number;
+  /** @minimum 0 */
+  calories_max?: number;
+}
+
+export interface PostThresholdsResponse {
+  message: string;
+  thresholds: NutrientThresholds;
+}
+
+export interface AddExclusionRequest {
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
+  food_item: string;
+  /** @maxLength 255 */
+  reason?: string;
+}
+
+export interface PostExclusionResponse {
+  message: string;
+  exclusion: FoodExclusion;
+}
+
+export type AddComorbidityRequestSeverity =
+  (typeof AddComorbidityRequestSeverity)[keyof typeof AddComorbidityRequestSeverity];
+
+export const AddComorbidityRequestSeverity = {
+  mild: "mild",
+  moderate: "moderate",
+  severe: "severe",
+} as const;
+
+export interface AddComorbidityRequest {
+  /**
+   * @minLength 1
+   * @maxLength 50
+   */
+  comorbidity_name: string;
+  severity?: AddComorbidityRequestSeverity;
+}
+
+export interface PostComorbidityResponse {
+  message: string;
+  comorbidity: Comorbidity;
+}
+
 export type GetDailyLogsParams = {
   /**
    * Date in YYYY-MM-DD format to filter logs
    * @pattern ^\d{4}-\d{2}-\d{2}$
    */
   date?: string;
+};
+
+export type GetMealsParams = {
+  /**
+   * Date in YYYY-MM-DD format
+   * @pattern ^\d{4}-\d{2}-\d{2}$
+   */
+  date?: string;
+  meal_type?: GetMealsMealType;
+  cuisine_type?: string;
+  /**
+   * Pass true to AI-generate meals for the date
+   */
+  generate?: GetMealsGenerate;
+};
+
+export type GetMealsMealType =
+  (typeof GetMealsMealType)[keyof typeof GetMealsMealType];
+
+export const GetMealsMealType = {
+  breakfast: "breakfast",
+  lunch: "lunch",
+  dinner: "dinner",
+  snack: "snack",
+} as const;
+
+export type GetMealsGenerate =
+  (typeof GetMealsGenerate)[keyof typeof GetMealsGenerate];
+
+export const GetMealsGenerate = {
+  true: "true",
+  false: "false",
+} as const;
+
+export type GetLabTrendsParams = {
+  /**
+   * Filter to a specific lab type (e.g. potassium)
+   */
+  lab_type?: string;
 };

@@ -263,6 +263,149 @@ export const CreateDailyLogBody = zod.object({
 });
 
 /**
+ * Removes a specific logged food entry and adjusts the daily totals.
+ * @summary Remove a logged food entry
+ */
+export const DeleteLoggedFoodParams = zod.object({
+  logged_food_id: zod.coerce.string().uuid(),
+});
+
+/**
+ * Returns meals for the authenticated user for a given date. Pass generate=true to AI-generate a full meal plan.
+ * @summary Get meal plan for a date
+ */
+export const getMealsQueryDateRegExp = new RegExp("^\\d{4}-\\d{2}-\\d{2}$");
+
+export const GetMealsQueryParams = zod.object({
+  date: zod.coerce
+    .string()
+    .regex(getMealsQueryDateRegExp)
+    .optional()
+    .describe("Date in YYYY-MM-DD format"),
+  meal_type: zod.enum(["breakfast", "lunch", "dinner", "snack"]).optional(),
+  cuisine_type: zod.coerce.string().optional(),
+  generate: zod
+    .enum(["true", "false"])
+    .optional()
+    .describe("Pass true to AI-generate meals for the date"),
+});
+
+export const GetMealsResponse = zod.object({
+  meals: zod.array(
+    zod
+      .object({
+        meal_id: zod.string().uuid(),
+        user_id: zod.string().uuid().nullish(),
+        plan_date: zod.string().nullish().describe("Date in YYYY-MM-DD format"),
+        meal_name: zod.string(),
+        meal_type: zod.enum(["breakfast", "lunch", "dinner", "snack"]),
+        cuisine_type: zod.string().nullish(),
+        calories: zod.number().nullish(),
+        protein_g: zod.number().nullish(),
+        potassium_mg: zod.number().nullish(),
+        sodium_mg: zod.number().nullish(),
+        phosphorus_mg: zod.number().nullish(),
+        fluid_ml: zod.number().nullish(),
+        ingredients: zod
+          .array(
+            zod
+              .object({
+                name: zod.string(),
+                quantity: zod.number(),
+                unit: zod.string(),
+              })
+              .describe("An ingredient in a meal"),
+          )
+          .nullish(),
+        recipe_steps: zod.array(zod.string()).nullish(),
+        created_at: zod.coerce.date(),
+        updated_at: zod.coerce.date(),
+      })
+      .describe("A meal in the user's meal plan"),
+  ),
+  count: zod.number(),
+  ai_generated: zod.boolean(),
+  plan_date: zod.string(),
+});
+
+/**
+ * Creates a new meal for the authenticated user.
+ * @summary Create a meal
+ */
+export const createMealBodyMealNameMax = 100;
+
+export const createMealBodyCuisineTypeMax = 50;
+
+export const CreateMealBody = zod.object({
+  meal_name: zod.string().min(1).max(createMealBodyMealNameMax),
+  meal_type: zod.enum(["breakfast", "lunch", "dinner", "snack"]),
+  cuisine_type: zod.string().max(createMealBodyCuisineTypeMax).optional(),
+  calories: zod.number().optional(),
+  protein_g: zod.number().optional(),
+  potassium_mg: zod.number().optional(),
+  sodium_mg: zod.number().optional(),
+  phosphorus_mg: zod.number().optional(),
+  fluid_ml: zod.number().optional(),
+  ingredients: zod
+    .array(
+      zod
+        .object({
+          name: zod.string(),
+          quantity: zod.number(),
+          unit: zod.string(),
+        })
+        .describe("An ingredient in a meal"),
+    )
+    .optional(),
+  recipe_steps: zod.array(zod.string()).optional(),
+});
+
+/**
+ * Records whether the authenticated user liked or disliked a meal.
+ * @summary Record a meal preference (like/dislike)
+ */
+export const RecordMealPreferenceBody = zod.object({
+  meal_id: zod.string().uuid(),
+  liked: zod.boolean(),
+});
+
+/**
+ * Returns lab result trends for the authenticated user, optionally filtered by lab type.
+ * @summary Get lab trends
+ */
+export const GetLabTrendsQueryParams = zod.object({
+  lab_type: zod.coerce
+    .string()
+    .optional()
+    .describe("Filter to a specific lab type (e.g. potassium)"),
+});
+
+export const GetLabTrendsResponse = zod.object({
+  trends: zod.array(
+    zod
+      .object({
+        lab_type: zod.string(),
+        current_value: zod.number(),
+        unit: zod.string().nullish(),
+        reference_range: zod.string().nullish(),
+        trend: zod.enum(["increasing", "decreasing", "stable"]),
+        alert_level: zod.enum(["normal", "warning", "critical"]),
+        data_points: zod.array(
+          zod.object({
+            date: zod.string(),
+            value: zod.number(),
+            lab_report_id: zod.string().uuid(),
+          }),
+        ),
+        ref_min: zod.number().nullish(),
+        ref_max: zod.number().nullish(),
+      })
+      .describe("Trend summary for a single lab type"),
+  ),
+  count: zod.number(),
+});
+
+/**
  * Returns the authenticated user's diet preferences, nutrient thresholds, food exclusions, and comorbidities.
  * @summary Get user preferences
  */
@@ -326,9 +469,129 @@ export const GetPreferencesResponse = zod.object({
 });
 
 /**
- * Removes a specific logged food entry and adjusts the daily totals.
- * @summary Remove a logged food entry
+ * Creates or updates the authenticated user's diet preferences.
+ * @summary Update user diet preferences
  */
-export const DeleteLoggedFoodParams = zod.object({
-  logged_food_id: zod.coerce.string().uuid(),
+
+export const updatePreferencesBodyTopCuisinesItemPriorityRankMax = 3;
+
+export const updatePreferencesBodyTopCuisinesMax = 3;
+
+export const UpdatePreferencesBody = zod.object({
+  diet_type: zod.enum(["high", "normal", "low"]).optional(),
+  fluid_limit_ml: zod.number().min(1).optional(),
+  top_cuisines: zod
+    .array(
+      zod.object({
+        cuisine_name: zod.string(),
+        priority_rank: zod
+          .number()
+          .min(1)
+          .max(updatePreferencesBodyTopCuisinesItemPriorityRankMax),
+      }),
+    )
+    .max(updatePreferencesBodyTopCuisinesMax)
+    .optional(),
+});
+
+export const UpdatePreferencesResponse = zod.object({
+  message: zod.string(),
+  preferences: zod
+    .object({
+      preference_id: zod.string().uuid(),
+      user_id: zod.string().uuid(),
+      diet_type: zod.enum(["high", "normal", "low"]),
+      fluid_limit_ml: zod.number().nullish(),
+      top_cuisines: zod
+        .array(
+          zod.object({
+            cuisine_name: zod.string(),
+            priority_rank: zod.number(),
+          }),
+        )
+        .nullish(),
+      created_at: zod.coerce.date(),
+      updated_at: zod.coerce.date(),
+    })
+    .describe("User diet preferences"),
+});
+
+/**
+ * Creates or updates the authenticated user's daily nutrient thresholds.
+ * @summary Update nutrient thresholds
+ */
+export const updateThresholdsBodyProteinGMaxMin = 0;
+
+export const updateThresholdsBodyPotassiumMgMaxMin = 0;
+
+export const updateThresholdsBodySodiumMgMaxMin = 0;
+
+export const updateThresholdsBodyPhosphorusMgMaxMin = 0;
+
+export const updateThresholdsBodyFluidMlMaxMin = 0;
+
+export const updateThresholdsBodyCaloriesMaxMin = 0;
+
+export const UpdateThresholdsBody = zod.object({
+  protein_g_max: zod
+    .number()
+    .min(updateThresholdsBodyProteinGMaxMin)
+    .optional(),
+  potassium_mg_max: zod
+    .number()
+    .min(updateThresholdsBodyPotassiumMgMaxMin)
+    .optional(),
+  sodium_mg_max: zod
+    .number()
+    .min(updateThresholdsBodySodiumMgMaxMin)
+    .optional(),
+  phosphorus_mg_max: zod
+    .number()
+    .min(updateThresholdsBodyPhosphorusMgMaxMin)
+    .optional(),
+  fluid_ml_max: zod.number().min(updateThresholdsBodyFluidMlMaxMin).optional(),
+  calories_max: zod.number().min(updateThresholdsBodyCaloriesMaxMin).optional(),
+});
+
+export const UpdateThresholdsResponse = zod.object({
+  message: zod.string(),
+  thresholds: zod
+    .object({
+      threshold_id: zod.string().uuid(),
+      user_id: zod.string().uuid(),
+      potassium_mg_max: zod.number().nullish(),
+      sodium_mg_max: zod.number().nullish(),
+      phosphorus_mg_max: zod.number().nullish(),
+      protein_g_max: zod.number().nullish(),
+      fluid_ml_max: zod.number().nullish(),
+      calories_max: zod.number().nullish(),
+    })
+    .describe("Per-user daily nutrient limits"),
+});
+
+/**
+ * Adds a food item to the authenticated user's exclusion list.
+ * @summary Add a food exclusion
+ */
+export const addFoodExclusionBodyFoodItemMax = 100;
+
+export const addFoodExclusionBodyReasonMax = 255;
+
+export const AddFoodExclusionBody = zod.object({
+  food_item: zod.string().min(1).max(addFoodExclusionBodyFoodItemMax),
+  reason: zod.string().max(addFoodExclusionBodyReasonMax).optional(),
+});
+
+/**
+ * Adds a comorbidity to the authenticated user's profile.
+ * @summary Add a comorbidity
+ */
+export const addComorbidityBodyComorbidityNameMax = 50;
+
+export const AddComorbidityBody = zod.object({
+  comorbidity_name: zod
+    .string()
+    .min(1)
+    .max(addComorbidityBodyComorbidityNameMax),
+  severity: zod.enum(["mild", "moderate", "severe"]).optional(),
 });

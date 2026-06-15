@@ -113,21 +113,6 @@ paths:
           description: Invalid request
         "401":
           description: Unauthorized
-  /preferences:
-    get:
-      operationId: getPreferences
-      tags: [preferences]
-      summary: Get user preferences
-      description: Returns the authenticated user's diet preferences, nutrient thresholds, food exclusions, and comorbidities.
-      responses:
-        "200":
-          description: User preferences
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/GetPreferencesResponse"
-        "401":
-          description: Unauthorized
   /logs/daily/food/{logged_food_id}:
     delete:
       operationId: deleteLoggedFood
@@ -150,6 +135,241 @@ paths:
           description: Not authorized
         "404":
           description: Logged food not found
+  /meals:
+    get:
+      operationId: getMeals
+      tags: [meals]
+      summary: Get meal plan for a date
+      description: Returns meals for the authenticated user for a given date. Pass generate=true to AI-generate a full meal plan.
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: Date in YYYY-MM-DD format
+        - name: meal_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [breakfast, lunch, dinner, snack]
+        - name: cuisine_type
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: generate
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["true", "false"]
+          description: Pass true to AI-generate meals for the date
+      responses:
+        "200":
+          description: List of meals for the date
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetMealsResponse"
+        "401":
+          description: Unauthorized
+    post:
+      operationId: createMeal
+      tags: [meals]
+      summary: Create a meal
+      description: Creates a new meal for the authenticated user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMealRequest"
+      responses:
+        "201":
+          description: Meal created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateMealResponse"
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+  /meals/preference:
+    post:
+      operationId: recordMealPreference
+      tags: [meals]
+      summary: Record a meal preference (like/dislike)
+      description: Records whether the authenticated user liked or disliked a meal.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MealPreferenceRequest"
+      responses:
+        "201":
+          description: Preference recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MealPreferenceResponse"
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+        "404":
+          description: Meal not found
+  /labs/upload:
+    post:
+      operationId: uploadLabs
+      tags: [labs]
+      summary: Upload lab results (image or manual entry)
+      description: Accepts either a multipart image upload for OCR extraction or a JSON body for manual lab entry.
+      responses:
+        "201":
+          description: Lab results stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LabUploadResponse"
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+        "422":
+          description: Could not extract lab values from image
+  /labs/trends:
+    get:
+      operationId: getLabTrends
+      tags: [labs]
+      summary: Get lab trends
+      description: Returns lab result trends for the authenticated user, optionally filtered by lab type.
+      parameters:
+        - name: lab_type
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter to a specific lab type (e.g. potassium)
+      responses:
+        "200":
+          description: Lab trends grouped by lab type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetLabTrendsResponse"
+        "401":
+          description: Unauthorized
+  /preferences:
+    get:
+      operationId: getPreferences
+      tags: [preferences]
+      summary: Get user preferences
+      description: Returns the authenticated user's diet preferences, nutrient thresholds, food exclusions, and comorbidities.
+      responses:
+        "200":
+          description: User preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetPreferencesResponse"
+        "401":
+          description: Unauthorized
+    post:
+      operationId: updatePreferences
+      tags: [preferences]
+      summary: Update user diet preferences
+      description: Creates or updates the authenticated user's diet preferences.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePreferencesRequest"
+      responses:
+        "200":
+          description: Preferences updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPreferencesResponse"
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+  /preferences/thresholds:
+    post:
+      operationId: updateThresholds
+      tags: [preferences]
+      summary: Update nutrient thresholds
+      description: Creates or updates the authenticated user's daily nutrient thresholds.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateThresholdsRequest"
+      responses:
+        "200":
+          description: Thresholds updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostThresholdsResponse"
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+  /preferences/exclusions:
+    post:
+      operationId: addFoodExclusion
+      tags: [preferences]
+      summary: Add a food exclusion
+      description: Adds a food item to the authenticated user's exclusion list.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddExclusionRequest"
+      responses:
+        "201":
+          description: Exclusion added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostExclusionResponse"
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+  /preferences/comorbidities:
+    post:
+      operationId: addComorbidity
+      tags: [preferences]
+      summary: Add a comorbidity
+      description: Adds a comorbidity to the authenticated user's profile.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddComorbidityRequest"
+      responses:
+        "201":
+          description: Comorbidity added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostComorbidityResponse"
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
 components:
   schemas:
     HealthStatus:
@@ -644,3 +864,537 @@ components:
       required:
         - exclusions
         - comorbidities
+    MealIngredient:
+      type: object
+      description: An ingredient in a meal
+      properties:
+        name:
+          type: string
+        quantity:
+          type: number
+        unit:
+          type: string
+      required:
+        - name
+        - quantity
+        - unit
+    Meal:
+      type: object
+      description: A meal in the user's meal plan
+      properties:
+        meal_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+          nullable: true
+        plan_date:
+          type: string
+          nullable: true
+          description: Date in YYYY-MM-DD format
+        meal_name:
+          type: string
+        meal_type:
+          type: string
+          enum: [breakfast, lunch, dinner, snack]
+        cuisine_type:
+          type: string
+          nullable: true
+        calories:
+          type: number
+          nullable: true
+        protein_g:
+          type: number
+          nullable: true
+        potassium_mg:
+          type: number
+          nullable: true
+        sodium_mg:
+          type: number
+          nullable: true
+        phosphorus_mg:
+          type: number
+          nullable: true
+        fluid_ml:
+          type: number
+          nullable: true
+        ingredients:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/MealIngredient"
+        recipe_steps:
+          type: array
+          nullable: true
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - meal_id
+        - meal_name
+        - meal_type
+        - created_at
+        - updated_at
+    MealPreferenceLog:
+      type: object
+      description: A meal like/dislike preference record
+      properties:
+        preference_log_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        meal_id:
+          type: string
+          format: uuid
+        liked:
+          type: boolean
+        timestamp:
+          type: string
+          format: date-time
+      required:
+        - preference_log_id
+        - user_id
+        - meal_id
+        - liked
+        - timestamp
+    GetMealsResponse:
+      type: object
+      properties:
+        meals:
+          type: array
+          items:
+            $ref: "#/components/schemas/Meal"
+        count:
+          type: integer
+        ai_generated:
+          type: boolean
+        plan_date:
+          type: string
+      required:
+        - meals
+        - count
+        - ai_generated
+        - plan_date
+    CreateMealRequest:
+      type: object
+      properties:
+        meal_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        meal_type:
+          type: string
+          enum: [breakfast, lunch, dinner, snack]
+        cuisine_type:
+          type: string
+          maxLength: 50
+        calories:
+          type: number
+        protein_g:
+          type: number
+        potassium_mg:
+          type: number
+        sodium_mg:
+          type: number
+        phosphorus_mg:
+          type: number
+        fluid_ml:
+          type: number
+        ingredients:
+          type: array
+          items:
+            $ref: "#/components/schemas/MealIngredient"
+        recipe_steps:
+          type: array
+          items:
+            type: string
+      required:
+        - meal_name
+        - meal_type
+    CreateMealResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        meal:
+          $ref: "#/components/schemas/Meal"
+      required:
+        - message
+        - meal
+    MealPreferenceRequest:
+      type: object
+      properties:
+        meal_id:
+          type: string
+          format: uuid
+        liked:
+          type: boolean
+      required:
+        - meal_id
+        - liked
+    MealPreferenceResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        preference:
+          $ref: "#/components/schemas/MealPreferenceLog"
+      required:
+        - message
+        - preference
+    LabTrendAnalysis:
+      type: object
+      description: Trend analysis embedded in a lab report
+      properties:
+        previous_values:
+          type: array
+          items:
+            type: number
+        trend:
+          type: string
+          enum: [increasing, decreasing, stable]
+        alert_level:
+          type: string
+          enum: [normal, warning, critical]
+    LabReport:
+      type: object
+      description: A stored lab result entry
+      properties:
+        lab_report_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        upload_date:
+          type: string
+          format: date-time
+        lab_date:
+          type: string
+          description: Date in YYYY-MM-DD format
+        lab_type:
+          type: string
+        value:
+          type: number
+        unit:
+          type: string
+          nullable: true
+        reference_range:
+          type: string
+          nullable: true
+        trend_analysis:
+          $ref: "#/components/schemas/LabTrendAnalysis"
+          nullable: true
+        ocr_text:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - lab_report_id
+        - user_id
+        - upload_date
+        - lab_date
+        - lab_type
+        - value
+        - created_at
+        - updated_at
+    LabAnalysis:
+      type: object
+      description: Per-entry analysis from an OCR upload
+      properties:
+        lab_type:
+          type: string
+        value:
+          type: number
+        unit:
+          type: string
+          nullable: true
+        trend:
+          type: string
+          enum: [increasing, decreasing, stable]
+        alert_level:
+          type: string
+          enum: [normal, warning, critical]
+        confidence:
+          type: number
+          nullable: true
+      required:
+        - lab_type
+        - value
+        - trend
+        - alert_level
+    LabManualAnalysis:
+      type: object
+      description: Analysis block returned by manual lab entry
+      properties:
+        lab_type:
+          type: string
+        current_value:
+          type: number
+        unit:
+          type: string
+          nullable: true
+        trend:
+          type: string
+          enum: [increasing, decreasing, stable]
+        alert_level:
+          type: string
+          enum: [normal, warning, critical]
+        previous_values:
+          type: array
+          items:
+            type: number
+      required:
+        - lab_type
+        - current_value
+        - trend
+        - alert_level
+        - previous_values
+    ThresholdSuggestion:
+      type: object
+      description: A suggested change to a nutrient threshold based on lab results
+      properties:
+        nutrient:
+          type: string
+        current_max:
+          type: number
+          nullable: true
+        suggested_max:
+          type: number
+        reason:
+          type: string
+      required:
+        - nutrient
+        - current_max
+        - suggested_max
+        - reason
+    LabUploadResponse:
+      type: object
+      description: Response from POST /labs/upload — covers both OCR image and manual entry paths
+      properties:
+        ocr_status:
+          type: string
+          description: "One of: manual, success, low_confidence, failed"
+        message:
+          type: string
+        lab_date:
+          type: string
+          nullable: true
+          description: Date extracted from OCR or provided manually
+        reports:
+          type: array
+          nullable: true
+          description: Stored lab reports (OCR path)
+          items:
+            $ref: "#/components/schemas/LabReport"
+        analyses:
+          type: array
+          nullable: true
+          description: Per-entry analyses (OCR path)
+          items:
+            $ref: "#/components/schemas/LabAnalysis"
+        threshold_suggestions:
+          type: array
+          nullable: true
+          description: Suggested threshold changes (OCR path)
+          items:
+            $ref: "#/components/schemas/ThresholdSuggestion"
+        report:
+          $ref: "#/components/schemas/LabReport"
+          nullable: true
+          description: Single stored lab report (manual path)
+        analysis:
+          $ref: "#/components/schemas/LabManualAnalysis"
+          nullable: true
+          description: Analysis block (manual path)
+        threshold_suggestion:
+          $ref: "#/components/schemas/ThresholdSuggestion"
+          nullable: true
+          description: Single threshold suggestion (manual path)
+      required:
+        - ocr_status
+        - message
+    LabTrendDataPoint:
+      type: object
+      properties:
+        date:
+          type: string
+        value:
+          type: number
+        lab_report_id:
+          type: string
+          format: uuid
+      required:
+        - date
+        - value
+        - lab_report_id
+    LabTrendItem:
+      type: object
+      description: Trend summary for a single lab type
+      properties:
+        lab_type:
+          type: string
+        current_value:
+          type: number
+        unit:
+          type: string
+          nullable: true
+        reference_range:
+          type: string
+          nullable: true
+        trend:
+          type: string
+          enum: [increasing, decreasing, stable]
+        alert_level:
+          type: string
+          enum: [normal, warning, critical]
+        data_points:
+          type: array
+          items:
+            $ref: "#/components/schemas/LabTrendDataPoint"
+        ref_min:
+          type: number
+          nullable: true
+        ref_max:
+          type: number
+          nullable: true
+      required:
+        - lab_type
+        - current_value
+        - trend
+        - alert_level
+        - data_points
+    GetLabTrendsResponse:
+      type: object
+      properties:
+        trends:
+          type: array
+          items:
+            $ref: "#/components/schemas/LabTrendItem"
+        count:
+          type: integer
+      required:
+        - trends
+        - count
+    UpdatePreferencesRequest:
+      type: object
+      properties:
+        diet_type:
+          type: string
+          enum: [high, normal, low]
+        fluid_limit_ml:
+          type: integer
+          minimum: 1
+        top_cuisines:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            properties:
+              cuisine_name:
+                type: string
+              priority_rank:
+                type: integer
+                minimum: 1
+                maximum: 3
+            required:
+              - cuisine_name
+              - priority_rank
+    PostPreferencesResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        preferences:
+          $ref: "#/components/schemas/UserPreference"
+      required:
+        - message
+        - preferences
+    UpdateThresholdsRequest:
+      type: object
+      properties:
+        protein_g_max:
+          type: number
+          minimum: 0
+        potassium_mg_max:
+          type: number
+          minimum: 0
+        sodium_mg_max:
+          type: number
+          minimum: 0
+        phosphorus_mg_max:
+          type: number
+          minimum: 0
+        fluid_ml_max:
+          type: number
+          minimum: 0
+        calories_max:
+          type: number
+          minimum: 0
+    PostThresholdsResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        thresholds:
+          $ref: "#/components/schemas/NutrientThresholds"
+      required:
+        - message
+        - thresholds
+    AddExclusionRequest:
+      type: object
+      properties:
+        food_item:
+          type: string
+          minLength: 1
+          maxLength: 100
+        reason:
+          type: string
+          maxLength: 255
+      required:
+        - food_item
+    PostExclusionResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        exclusion:
+          $ref: "#/components/schemas/FoodExclusion"
+      required:
+        - message
+        - exclusion
+    AddComorbidityRequest:
+      type: object
+      properties:
+        comorbidity_name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        severity:
+          type: string
+          enum: [mild, moderate, severe]
+      required:
+        - comorbidity_name
+    PostComorbidityResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        comorbidity:
+          $ref: "#/components/schemas/Comorbidity"
+      required:
+        - message
+        - comorbidity

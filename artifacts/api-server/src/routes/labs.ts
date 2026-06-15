@@ -6,6 +6,11 @@ import { labReportsTable, nutrientThresholdsTable } from "@workspace/db";
 import { eq, desc, and } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import { extractLabsFromImage, interpretLabTrend } from "../lib/ai";
+import {
+  validateAndRespond,
+  GetLabTrendsResponseSchema,
+  LabUploadResponseSchema,
+} from "../lib/responseValidation";
 
 const router: IRouter = Router();
 
@@ -216,16 +221,22 @@ router.post("/labs/upload", requireAuth, upload.single("image"), async (req, res
       return;
     }
 
-    res.status(201).json({
-      ocr_status: ocr.ocr_status,
-      lab_date,
-      reports: storedEntries,
-      analyses,
-      threshold_suggestions,
-      message: ocr.ocr_status === "low_confidence"
-        ? "Lab values extracted but confidence is low. Please verify the values below."
-        : "Lab values extracted and stored successfully.",
-    });
+    validateAndRespond(
+      req,
+      res,
+      LabUploadResponseSchema,
+      {
+        ocr_status: ocr.ocr_status,
+        lab_date,
+        reports: storedEntries,
+        analyses,
+        threshold_suggestions,
+        message: ocr.ocr_status === "low_confidence"
+          ? "Lab values extracted but confidence is low. Please verify the values below."
+          : "Lab values extracted and stored successfully.",
+      },
+      201
+    );
     return;
   }
 
@@ -247,20 +258,26 @@ router.post("/labs/upload", requireAuth, upload.single("image"), async (req, res
 
   const suggestion = await suggestThresholdAdjustment(user_id, data.lab_type, alert_level);
 
-  res.status(201).json({
-    ocr_status: "manual",
-    message: "Lab result recorded",
-    report,
-    analysis: {
-      lab_type: data.lab_type,
-      current_value: Number(data.value),
-      unit: data.unit,
-      trend,
-      alert_level,
-      previous_values,
+  validateAndRespond(
+    req,
+    res,
+    LabUploadResponseSchema,
+    {
+      ocr_status: "manual",
+      message: "Lab result recorded",
+      report,
+      analysis: {
+        lab_type: data.lab_type,
+        current_value: Number(data.value),
+        unit: data.unit,
+        trend,
+        alert_level,
+        previous_values,
+      },
+      threshold_suggestion: suggestion,
     },
-    threshold_suggestion: suggestion,
-  });
+    201
+  );
 });
 
 router.get("/labs/trends", requireAuth, async (req, res) => {
@@ -307,7 +324,7 @@ router.get("/labs/trends", requireAuth, async (req, res) => {
     };
   });
 
-  res.json({ trends, count: trends.length });
+  validateAndRespond(req, res, GetLabTrendsResponseSchema, { trends, count: trends.length });
 });
 
 router.get("/labs/interpretation", requireAuth, async (req, res) => {

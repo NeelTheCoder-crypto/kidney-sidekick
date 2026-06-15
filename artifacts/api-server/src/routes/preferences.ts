@@ -9,6 +9,14 @@ import {
 } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
+import {
+  validateAndRespond,
+  GetPreferencesResponseSchema,
+  UpdatePreferencesResponseSchema,
+  UpdateThresholdsResponseSchema,
+  PostExclusionResponseSchema,
+  PostComorbidityResponseSchema,
+} from "../lib/responseValidation";
 
 const router: IRouter = Router();
 
@@ -65,7 +73,12 @@ router.get("/preferences", requireAuth, async (req, res) => {
     .from(comorbiditiesTable)
     .where(eq(comorbiditiesTable.user_id, user_id));
 
-  res.json({ preferences: prefs ?? null, thresholds: thresholds ?? null, exclusions, comorbidities });
+  validateAndRespond(req, res, GetPreferencesResponseSchema, {
+    preferences: prefs ?? null,
+    thresholds: thresholds ?? null,
+    exclusions,
+    comorbidities,
+  });
 });
 
 router.post("/preferences", requireAuth, async (req, res) => {
@@ -96,7 +109,10 @@ router.post("/preferences", requireAuth, async (req, res) => {
       .returning();
   }
 
-  res.json({ message: "Preferences updated", preferences: prefs });
+  validateAndRespond(req, res, UpdatePreferencesResponseSchema, {
+    message: "Preferences updated",
+    preferences: prefs,
+  });
 });
 
 router.post("/preferences/thresholds", requireAuth, async (req, res) => {
@@ -127,7 +143,10 @@ router.post("/preferences/thresholds", requireAuth, async (req, res) => {
       .returning();
   }
 
-  res.json({ message: "Nutrient thresholds updated", thresholds });
+  validateAndRespond(req, res, UpdateThresholdsResponseSchema, {
+    message: "Nutrient thresholds updated",
+    thresholds,
+  });
 });
 
 router.post("/preferences/exclusions", requireAuth, async (req, res) => {
@@ -143,7 +162,10 @@ router.post("/preferences/exclusions", requireAuth, async (req, res) => {
     .values({ user_id, ...parse.data })
     .returning();
 
-  res.status(201).json({ message: "Food exclusion added", exclusion });
+  validateAndRespond(req, res, PostExclusionResponseSchema, {
+    message: "Food exclusion added",
+    exclusion,
+  }, 201);
 });
 
 router.delete("/preferences/exclusions/:exclusion_id", requireAuth, async (req, res) => {
@@ -178,7 +200,10 @@ router.post("/preferences/comorbidities", requireAuth, async (req, res) => {
     .values({ user_id, ...parse.data })
     .returning();
 
-  res.status(201).json({ message: "Comorbidity added", comorbidity });
+  validateAndRespond(req, res, PostComorbidityResponseSchema, {
+    message: "Comorbidity added",
+    comorbidity,
+  }, 201);
 });
 
 export default router;

@@ -17,16 +17,33 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  AddComorbidityRequest,
+  AddExclusionRequest,
   CreateDailyLogRequest,
   CreateDailyLogResponse,
+  CreateMealRequest,
+  CreateMealResponse,
   FoodCheckRequest,
   FoodCheckResult,
   GetDailyLogsParams,
   GetDailyLogsResponse,
+  GetLabTrendsParams,
+  GetLabTrendsResponse,
+  GetMealsParams,
+  GetMealsResponse,
   GetPreferencesResponse,
   HealthStatus,
+  LabUploadResponse,
+  MealPreferenceRequest,
+  MealPreferenceResponse,
+  PostComorbidityResponse,
+  PostExclusionResponse,
+  PostPreferencesResponse,
+  PostThresholdsResponse,
   RestaurantCheckRequest,
   RestaurantCheckResult,
+  UpdatePreferencesRequest,
+  UpdateThresholdsRequest,
 } from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
@@ -471,82 +488,6 @@ export const useCreateDailyLog = <
 };
 
 /**
- * Returns the authenticated user's diet preferences, nutrient thresholds, food exclusions, and comorbidities.
- * @summary Get user preferences
- */
-export const getGetPreferencesUrl = () => {
-  return `/api/preferences`;
-};
-
-export const getPreferences = async (
-  options?: RequestInit,
-): Promise<GetPreferencesResponse> => {
-  return customFetch<GetPreferencesResponse>(getGetPreferencesUrl(), {
-    ...options,
-    method: "GET",
-  });
-};
-
-export const getGetPreferencesQueryKey = () => {
-  return [`/api/preferences`] as const;
-};
-
-export const getGetPreferencesQueryOptions = <
-  TData = Awaited<ReturnType<typeof getPreferences>>,
-  TError = ErrorType<void>,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof getPreferences>>,
-    TError,
-    TData
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey = queryOptions?.queryKey ?? getGetPreferencesQueryKey();
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof getPreferences>>> = ({
-    signal,
-  }) => getPreferences({ signal, ...requestOptions });
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof getPreferences>>,
-    TError,
-    TData
-  > & { queryKey: QueryKey };
-};
-
-export type GetPreferencesQueryResult = NonNullable<
-  Awaited<ReturnType<typeof getPreferences>>
->;
-export type GetPreferencesQueryError = ErrorType<void>;
-
-/**
- * @summary Get user preferences
- */
-
-export function useGetPreferences<
-  TData = Awaited<ReturnType<typeof getPreferences>>,
-  TError = ErrorType<void>,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof getPreferences>>,
-    TError,
-    TData
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getGetPreferencesQueryOptions(options);
-
-  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
-    queryKey: QueryKey;
-  };
-
-  return { ...query, queryKey: queryOptions.queryKey };
-}
-
-/**
  * Removes a specific logged food entry and adjusts the daily totals.
  * @summary Remove a logged food entry
  */
@@ -629,4 +570,874 @@ export const useDeleteLoggedFood = <
   TContext
 > => {
   return useMutation(getDeleteLoggedFoodMutationOptions(options));
+};
+
+/**
+ * Returns meals for the authenticated user for a given date. Pass generate=true to AI-generate a full meal plan.
+ * @summary Get meal plan for a date
+ */
+export const getGetMealsUrl = (params?: GetMealsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/meals?${stringifiedParams}`
+    : `/api/meals`;
+};
+
+export const getMeals = async (
+  params?: GetMealsParams,
+  options?: RequestInit,
+): Promise<GetMealsResponse> => {
+  return customFetch<GetMealsResponse>(getGetMealsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetMealsQueryKey = (params?: GetMealsParams) => {
+  return [`/api/meals`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetMealsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getMeals>>,
+  TError = ErrorType<void>,
+>(
+  params?: GetMealsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getMeals>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetMealsQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getMeals>>> = ({
+    signal,
+  }) => getMeals(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getMeals>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetMealsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getMeals>>
+>;
+export type GetMealsQueryError = ErrorType<void>;
+
+/**
+ * @summary Get meal plan for a date
+ */
+
+export function useGetMeals<
+  TData = Awaited<ReturnType<typeof getMeals>>,
+  TError = ErrorType<void>,
+>(
+  params?: GetMealsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getMeals>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetMealsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Creates a new meal for the authenticated user.
+ * @summary Create a meal
+ */
+export const getCreateMealUrl = () => {
+  return `/api/meals`;
+};
+
+export const createMeal = async (
+  createMealRequest: CreateMealRequest,
+  options?: RequestInit,
+): Promise<CreateMealResponse> => {
+  return customFetch<CreateMealResponse>(getCreateMealUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createMealRequest),
+  });
+};
+
+export const getCreateMealMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createMeal>>,
+    TError,
+    { data: BodyType<CreateMealRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createMeal>>,
+  TError,
+  { data: BodyType<CreateMealRequest> },
+  TContext
+> => {
+  const mutationKey = ["createMeal"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createMeal>>,
+    { data: BodyType<CreateMealRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createMeal(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateMealMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createMeal>>
+>;
+export type CreateMealMutationBody = BodyType<CreateMealRequest>;
+export type CreateMealMutationError = ErrorType<void>;
+
+/**
+ * @summary Create a meal
+ */
+export const useCreateMeal = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createMeal>>,
+    TError,
+    { data: BodyType<CreateMealRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createMeal>>,
+  TError,
+  { data: BodyType<CreateMealRequest> },
+  TContext
+> => {
+  return useMutation(getCreateMealMutationOptions(options));
+};
+
+/**
+ * Records whether the authenticated user liked or disliked a meal.
+ * @summary Record a meal preference (like/dislike)
+ */
+export const getRecordMealPreferenceUrl = () => {
+  return `/api/meals/preference`;
+};
+
+export const recordMealPreference = async (
+  mealPreferenceRequest: MealPreferenceRequest,
+  options?: RequestInit,
+): Promise<MealPreferenceResponse> => {
+  return customFetch<MealPreferenceResponse>(getRecordMealPreferenceUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(mealPreferenceRequest),
+  });
+};
+
+export const getRecordMealPreferenceMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordMealPreference>>,
+    TError,
+    { data: BodyType<MealPreferenceRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordMealPreference>>,
+  TError,
+  { data: BodyType<MealPreferenceRequest> },
+  TContext
+> => {
+  const mutationKey = ["recordMealPreference"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordMealPreference>>,
+    { data: BodyType<MealPreferenceRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return recordMealPreference(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordMealPreferenceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordMealPreference>>
+>;
+export type RecordMealPreferenceMutationBody = BodyType<MealPreferenceRequest>;
+export type RecordMealPreferenceMutationError = ErrorType<void>;
+
+/**
+ * @summary Record a meal preference (like/dislike)
+ */
+export const useRecordMealPreference = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordMealPreference>>,
+    TError,
+    { data: BodyType<MealPreferenceRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof recordMealPreference>>,
+  TError,
+  { data: BodyType<MealPreferenceRequest> },
+  TContext
+> => {
+  return useMutation(getRecordMealPreferenceMutationOptions(options));
+};
+
+/**
+ * Accepts either a multipart image upload for OCR extraction or a JSON body for manual lab entry.
+ * @summary Upload lab results (image or manual entry)
+ */
+export const getUploadLabsUrl = () => {
+  return `/api/labs/upload`;
+};
+
+export const uploadLabs = async (
+  options?: RequestInit,
+): Promise<LabUploadResponse> => {
+  return customFetch<LabUploadResponse>(getUploadLabsUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getUploadLabsMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof uploadLabs>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof uploadLabs>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["uploadLabs"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof uploadLabs>>,
+    void
+  > = () => {
+    return uploadLabs(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UploadLabsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof uploadLabs>>
+>;
+
+export type UploadLabsMutationError = ErrorType<void>;
+
+/**
+ * @summary Upload lab results (image or manual entry)
+ */
+export const useUploadLabs = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof uploadLabs>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof uploadLabs>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getUploadLabsMutationOptions(options));
+};
+
+/**
+ * Returns lab result trends for the authenticated user, optionally filtered by lab type.
+ * @summary Get lab trends
+ */
+export const getGetLabTrendsUrl = (params?: GetLabTrendsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/labs/trends?${stringifiedParams}`
+    : `/api/labs/trends`;
+};
+
+export const getLabTrends = async (
+  params?: GetLabTrendsParams,
+  options?: RequestInit,
+): Promise<GetLabTrendsResponse> => {
+  return customFetch<GetLabTrendsResponse>(getGetLabTrendsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetLabTrendsQueryKey = (params?: GetLabTrendsParams) => {
+  return [`/api/labs/trends`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetLabTrendsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getLabTrends>>,
+  TError = ErrorType<void>,
+>(
+  params?: GetLabTrendsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getLabTrends>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetLabTrendsQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getLabTrends>>> = ({
+    signal,
+  }) => getLabTrends(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getLabTrends>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetLabTrendsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getLabTrends>>
+>;
+export type GetLabTrendsQueryError = ErrorType<void>;
+
+/**
+ * @summary Get lab trends
+ */
+
+export function useGetLabTrends<
+  TData = Awaited<ReturnType<typeof getLabTrends>>,
+  TError = ErrorType<void>,
+>(
+  params?: GetLabTrendsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getLabTrends>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetLabTrendsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Returns the authenticated user's diet preferences, nutrient thresholds, food exclusions, and comorbidities.
+ * @summary Get user preferences
+ */
+export const getGetPreferencesUrl = () => {
+  return `/api/preferences`;
+};
+
+export const getPreferences = async (
+  options?: RequestInit,
+): Promise<GetPreferencesResponse> => {
+  return customFetch<GetPreferencesResponse>(getGetPreferencesUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetPreferencesQueryKey = () => {
+  return [`/api/preferences`] as const;
+};
+
+export const getGetPreferencesQueryOptions = <
+  TData = Awaited<ReturnType<typeof getPreferences>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getPreferences>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetPreferencesQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getPreferences>>> = ({
+    signal,
+  }) => getPreferences({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getPreferences>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetPreferencesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getPreferences>>
+>;
+export type GetPreferencesQueryError = ErrorType<void>;
+
+/**
+ * @summary Get user preferences
+ */
+
+export function useGetPreferences<
+  TData = Awaited<ReturnType<typeof getPreferences>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getPreferences>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetPreferencesQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Creates or updates the authenticated user's diet preferences.
+ * @summary Update user diet preferences
+ */
+export const getUpdatePreferencesUrl = () => {
+  return `/api/preferences`;
+};
+
+export const updatePreferences = async (
+  updatePreferencesRequest: UpdatePreferencesRequest,
+  options?: RequestInit,
+): Promise<PostPreferencesResponse> => {
+  return customFetch<PostPreferencesResponse>(getUpdatePreferencesUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(updatePreferencesRequest),
+  });
+};
+
+export const getUpdatePreferencesMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updatePreferences>>,
+    TError,
+    { data: BodyType<UpdatePreferencesRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updatePreferences>>,
+  TError,
+  { data: BodyType<UpdatePreferencesRequest> },
+  TContext
+> => {
+  const mutationKey = ["updatePreferences"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updatePreferences>>,
+    { data: BodyType<UpdatePreferencesRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updatePreferences(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdatePreferencesMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updatePreferences>>
+>;
+export type UpdatePreferencesMutationBody = BodyType<UpdatePreferencesRequest>;
+export type UpdatePreferencesMutationError = ErrorType<void>;
+
+/**
+ * @summary Update user diet preferences
+ */
+export const useUpdatePreferences = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updatePreferences>>,
+    TError,
+    { data: BodyType<UpdatePreferencesRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updatePreferences>>,
+  TError,
+  { data: BodyType<UpdatePreferencesRequest> },
+  TContext
+> => {
+  return useMutation(getUpdatePreferencesMutationOptions(options));
+};
+
+/**
+ * Creates or updates the authenticated user's daily nutrient thresholds.
+ * @summary Update nutrient thresholds
+ */
+export const getUpdateThresholdsUrl = () => {
+  return `/api/preferences/thresholds`;
+};
+
+export const updateThresholds = async (
+  updateThresholdsRequest: UpdateThresholdsRequest,
+  options?: RequestInit,
+): Promise<PostThresholdsResponse> => {
+  return customFetch<PostThresholdsResponse>(getUpdateThresholdsUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(updateThresholdsRequest),
+  });
+};
+
+export const getUpdateThresholdsMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateThresholds>>,
+    TError,
+    { data: BodyType<UpdateThresholdsRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateThresholds>>,
+  TError,
+  { data: BodyType<UpdateThresholdsRequest> },
+  TContext
+> => {
+  const mutationKey = ["updateThresholds"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateThresholds>>,
+    { data: BodyType<UpdateThresholdsRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateThresholds(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateThresholdsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateThresholds>>
+>;
+export type UpdateThresholdsMutationBody = BodyType<UpdateThresholdsRequest>;
+export type UpdateThresholdsMutationError = ErrorType<void>;
+
+/**
+ * @summary Update nutrient thresholds
+ */
+export const useUpdateThresholds = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateThresholds>>,
+    TError,
+    { data: BodyType<UpdateThresholdsRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateThresholds>>,
+  TError,
+  { data: BodyType<UpdateThresholdsRequest> },
+  TContext
+> => {
+  return useMutation(getUpdateThresholdsMutationOptions(options));
+};
+
+/**
+ * Adds a food item to the authenticated user's exclusion list.
+ * @summary Add a food exclusion
+ */
+export const getAddFoodExclusionUrl = () => {
+  return `/api/preferences/exclusions`;
+};
+
+export const addFoodExclusion = async (
+  addExclusionRequest: AddExclusionRequest,
+  options?: RequestInit,
+): Promise<PostExclusionResponse> => {
+  return customFetch<PostExclusionResponse>(getAddFoodExclusionUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(addExclusionRequest),
+  });
+};
+
+export const getAddFoodExclusionMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addFoodExclusion>>,
+    TError,
+    { data: BodyType<AddExclusionRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof addFoodExclusion>>,
+  TError,
+  { data: BodyType<AddExclusionRequest> },
+  TContext
+> => {
+  const mutationKey = ["addFoodExclusion"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof addFoodExclusion>>,
+    { data: BodyType<AddExclusionRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return addFoodExclusion(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AddFoodExclusionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof addFoodExclusion>>
+>;
+export type AddFoodExclusionMutationBody = BodyType<AddExclusionRequest>;
+export type AddFoodExclusionMutationError = ErrorType<void>;
+
+/**
+ * @summary Add a food exclusion
+ */
+export const useAddFoodExclusion = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addFoodExclusion>>,
+    TError,
+    { data: BodyType<AddExclusionRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof addFoodExclusion>>,
+  TError,
+  { data: BodyType<AddExclusionRequest> },
+  TContext
+> => {
+  return useMutation(getAddFoodExclusionMutationOptions(options));
+};
+
+/**
+ * Adds a comorbidity to the authenticated user's profile.
+ * @summary Add a comorbidity
+ */
+export const getAddComorbidityUrl = () => {
+  return `/api/preferences/comorbidities`;
+};
+
+export const addComorbidity = async (
+  addComorbidityRequest: AddComorbidityRequest,
+  options?: RequestInit,
+): Promise<PostComorbidityResponse> => {
+  return customFetch<PostComorbidityResponse>(getAddComorbidityUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(addComorbidityRequest),
+  });
+};
+
+export const getAddComorbidityMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addComorbidity>>,
+    TError,
+    { data: BodyType<AddComorbidityRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof addComorbidity>>,
+  TError,
+  { data: BodyType<AddComorbidityRequest> },
+  TContext
+> => {
+  const mutationKey = ["addComorbidity"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof addComorbidity>>,
+    { data: BodyType<AddComorbidityRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return addComorbidity(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AddComorbidityMutationResult = NonNullable<
+  Awaited<ReturnType<typeof addComorbidity>>
+>;
+export type AddComorbidityMutationBody = BodyType<AddComorbidityRequest>;
+export type AddComorbidityMutationError = ErrorType<void>;
+
+/**
+ * @summary Add a comorbidity
+ */
+export const useAddComorbidity = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addComorbidity>>,
+    TError,
+    { data: BodyType<AddComorbidityRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof addComorbidity>>,
+  TError,
+  { data: BodyType<AddComorbidityRequest> },
+  TContext
+> => {
+  return useMutation(getAddComorbidityMutationOptions(options));
 };

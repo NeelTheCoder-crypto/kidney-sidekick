@@ -5,12 +5,32 @@ import {
   RestaurantCheckResponse,
   GetDailyLogsResponse,
   CreateDailyLogResponseSchema,
+  GetMealsResponse,
+  CreateMealResponseSchema,
+  MealPreferenceResponseSchema,
+  GetLabTrendsResponse,
+  LabUploadResponseSchema,
+  GetPreferencesResponse,
+  UpdatePreferencesResponse,
+  UpdateThresholdsResponse,
+  PostExclusionResponseSchema,
+  PostComorbidityResponseSchema,
 } from "@workspace/api-zod";
 
 export { FoodCheckResponse as FoodCheckResponseSchema };
 export { RestaurantCheckResponse as RestaurantCheckResponseSchema };
 export { GetDailyLogsResponse as GetDailyLogsResponseSchema };
 export { CreateDailyLogResponseSchema };
+export { GetMealsResponse as GetMealsResponseSchema };
+export { CreateMealResponseSchema };
+export { MealPreferenceResponseSchema };
+export { GetLabTrendsResponse as GetLabTrendsResponseSchema };
+export { LabUploadResponseSchema };
+export { GetPreferencesResponse as GetPreferencesResponseSchema };
+export { UpdatePreferencesResponse as UpdatePreferencesResponseSchema };
+export { UpdateThresholdsResponse as UpdateThresholdsResponseSchema };
+export { PostExclusionResponseSchema };
+export { PostComorbidityResponseSchema };
 
 export function validateAndRespond(
   req: Request,
