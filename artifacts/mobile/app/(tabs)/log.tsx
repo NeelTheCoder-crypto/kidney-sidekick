@@ -288,6 +288,11 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
       {checkedNutrients != null && (
         <View style={[addStyles.nutrientPreview, { backgroundColor: colors.secondary, borderColor: colors.border }]}>
           <Text style={[addStyles.nutrientPreviewTitle, { color: colors.foreground }]}>Nutrients found</Text>
+          {servingLabel != null && (
+            <Text style={[addStyles.servingLabelChip, { color: colors.mutedForeground, borderColor: colors.border }]}>
+              {servingLabel}
+            </Text>
+          )}
           <View style={addStyles.nutrientGrid}>
             {checkedNutrients.potassium_mg != null && (
               <Text style={addStyles.nutrientChip}>K: {checkedNutrients.potassium_mg}mg</Text>
@@ -372,6 +377,16 @@ const addStyles = StyleSheet.create({
   lookupError: { fontSize: 12, fontFamily: "Rubik_400Regular", marginBottom: 10, fontStyle: "italic" },
   nutrientPreview: { borderRadius: 12, borderWidth: 1, padding: 12, marginBottom: 16 },
   nutrientPreviewTitle: { fontSize: 13, fontFamily: "Rubik_600SemiBold", marginBottom: 8 },
+  servingLabelChip: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 8,
+    borderWidth: 1,
+    fontSize: 12,
+    fontFamily: "Rubik_400Regular",
+    marginBottom: 8,
+  },
   nutrientGrid: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   nutrientChip: {
     paddingHorizontal: 10,
