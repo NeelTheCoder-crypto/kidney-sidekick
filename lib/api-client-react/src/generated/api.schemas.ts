@@ -705,6 +705,70 @@ export interface PostComorbidityResponse {
   comorbidity: Comorbidity;
 }
 
+export type DailyGuidanceRequestCurrentRating =
+  (typeof DailyGuidanceRequestCurrentRating)[keyof typeof DailyGuidanceRequestCurrentRating];
+
+export const DailyGuidanceRequestCurrentRating = {
+  Green: "Green",
+  Yellow: "Yellow",
+  Red: "Red",
+} as const;
+
+export type DailyGuidanceRequestFoodNutrients = {
+  calories?: number | null;
+  protein_g?: number | null;
+  potassium_mg?: number | null;
+  sodium_mg?: number | null;
+  phosphorus_mg?: number | null;
+  fluid_ml?: number | null;
+};
+
+export interface DailyGuidanceRequest {
+  /** @minLength 1 */
+  food_name: string;
+  restaurant_name?: string | null;
+  current_rating: DailyGuidanceRequestCurrentRating;
+  food_nutrients: DailyGuidanceRequestFoodNutrients;
+}
+
+export interface RemainingDailyBudget {
+  calories?: number | null;
+  protein_g?: number | null;
+  potassium_mg?: number | null;
+  sodium_mg?: number | null;
+  phosphorus_mg?: number | null;
+  fluid_ml?: number | null;
+}
+
+/**
+ * Estimated rating after applying meal_modifications
+ */
+export type DailyGuidanceResponseEstimatedImprovedRating =
+  | (typeof DailyGuidanceResponseEstimatedImprovedRating)[keyof typeof DailyGuidanceResponseEstimatedImprovedRating]
+  | null;
+
+export const DailyGuidanceResponseEstimatedImprovedRating = {
+  Green: "Green",
+  Yellow: "Yellow",
+  Red: "Red",
+} as const;
+
+export interface DailyGuidanceResponse {
+  /** Key nutrient concerns with specific numbers (e.g. "Sodium at 82% of daily limit") */
+  main_concerns: string[];
+  /** Specific actionable changes to the checked food */
+  meal_modifications: string[];
+  /** Modified item name after applying modifications, or null for non-restaurant foods */
+  better_alternative?: string | null;
+  /** Estimated rating after applying meal_modifications */
+  estimated_improved_rating?: DailyGuidanceResponseEstimatedImprovedRating;
+  remaining_daily_budget: RemainingDailyBudget;
+  /** Specific meal/snack suggestions for the rest of the day */
+  next_meal_suggestions: string[];
+  /** 1-2 sentence summary of the nutritional situation and key advice */
+  explanation: string;
+}
+
 export type GetDailyLogsParams = {
   /**
    * Date in YYYY-MM-DD format to filter logs

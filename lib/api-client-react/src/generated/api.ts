@@ -23,6 +23,8 @@ import type {
   CreateDailyLogResponse,
   CreateMealRequest,
   CreateMealResponse,
+  DailyGuidanceRequest,
+  DailyGuidanceResponse,
   FoodCheckRequest,
   FoodCheckResult,
   GetDailyLogsParams,
@@ -303,6 +305,93 @@ export const useRestaurantCheck = <
   TContext
 > => {
   return useMutation(getRestaurantCheckMutationOptions(options));
+};
+
+/**
+ * Combines the food's nutrients with today's logged intake to compute remaining budget and generate AI-powered modification and meal suggestions. Requires authentication.
+ * @summary Get personalized daily kidney guidance for a checked food
+ */
+export const getGetDailyGuidanceUrl = () => {
+  return `/api/food/daily-guidance`;
+};
+
+export const getDailyGuidance = async (
+  dailyGuidanceRequest: DailyGuidanceRequest,
+  options?: RequestInit,
+): Promise<DailyGuidanceResponse> => {
+  return customFetch<DailyGuidanceResponse>(getGetDailyGuidanceUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(dailyGuidanceRequest),
+  });
+};
+
+export const getGetDailyGuidanceMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof getDailyGuidance>>,
+    TError,
+    { data: BodyType<DailyGuidanceRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof getDailyGuidance>>,
+  TError,
+  { data: BodyType<DailyGuidanceRequest> },
+  TContext
+> => {
+  const mutationKey = ["getDailyGuidance"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof getDailyGuidance>>,
+    { data: BodyType<DailyGuidanceRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return getDailyGuidance(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GetDailyGuidanceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof getDailyGuidance>>
+>;
+export type GetDailyGuidanceMutationBody = BodyType<DailyGuidanceRequest>;
+export type GetDailyGuidanceMutationError = ErrorType<void>;
+
+/**
+ * @summary Get personalized daily kidney guidance for a checked food
+ */
+export const useGetDailyGuidance = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof getDailyGuidance>>,
+    TError,
+    { data: BodyType<DailyGuidanceRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof getDailyGuidance>>,
+  TError,
+  { data: BodyType<DailyGuidanceRequest> },
+  TContext
+> => {
+  return useMutation(getGetDailyGuidanceMutationOptions(options));
 };
 
 /**

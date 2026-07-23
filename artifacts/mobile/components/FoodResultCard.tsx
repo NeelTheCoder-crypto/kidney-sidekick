@@ -19,6 +19,10 @@ export interface BestAlternative {
   phosphorus_mg?: number;
   protein_g?: number;
   calories?: number;
+  modifications?: string[] | null;
+  estimated_rating?: "Green" | "Yellow" | "Red" | null;
+  alternative_item?: string | null;
+  alternative_reason?: string | null;
 }
 
 export interface FoodCheckResult {
@@ -156,6 +160,35 @@ export function FoodResultCard({ result, onDismiss, onLogFood }: FoodResultCardP
             </View>
             <Text style={styles.altItemName}>{result.best_alternative.item_name}</Text>
             <Text style={styles.altReason}>{result.best_alternative.reason}</Text>
+            {result.best_alternative.modifications && result.best_alternative.modifications.length > 0 && (
+              <View style={styles.modsSection}>
+                <Text style={styles.modsTitle}>Suggested changes:</Text>
+                {result.best_alternative.modifications.map((mod, i) => (
+                  <View key={i} style={styles.modRow}>
+                    <View style={styles.modBullet} />
+                    <Text style={styles.modText}>{mod}</Text>
+                  </View>
+                ))}
+                {result.best_alternative.estimated_rating && (
+                  <View style={[styles.estimatedRating, {
+                    backgroundColor:
+                      result.best_alternative.estimated_rating === "Green" ? "#dcfce7" :
+                      result.best_alternative.estimated_rating === "Yellow" ? "#fef9c3" : "#fee2e2",
+                    borderColor:
+                      result.best_alternative.estimated_rating === "Green" ? "#86efac" :
+                      result.best_alternative.estimated_rating === "Yellow" ? "#fde047" : "#fca5a5",
+                  }]}>
+                    <Text style={[styles.estimatedRatingText, {
+                      color:
+                        result.best_alternative.estimated_rating === "Green" ? "#15803d" :
+                        result.best_alternative.estimated_rating === "Yellow" ? "#854d0e" : "#b91c1c",
+                    }]}>
+                      After changes: {result.best_alternative.estimated_rating}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
             {(result.best_alternative.potassium_mg != null || result.best_alternative.sodium_mg != null || result.best_alternative.phosphorus_mg != null) && (
               <View style={styles.altNutrients}>
                 {result.best_alternative.potassium_mg != null && (
@@ -270,9 +303,16 @@ const styles = StyleSheet.create({
   altCard: { gap: 0 },
   altHeader: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 },
   altItemName: { fontSize: 15, fontFamily: "Rubik_600SemiBold", color: "#15803d", marginBottom: 4 },
-  altReason: { fontSize: 12, fontFamily: "Rubik_400Regular", color: "#166534", lineHeight: 18, marginBottom: 8 },
+  altReason: { fontSize: 12, fontFamily: "Rubik_400Regular", color: "#166534", lineHeight: 18, marginBottom: 6 },
   altNutrients: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   altNutrientChip: { backgroundColor: "#dcfce7", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, alignItems: "center" },
-  altNutrientLabel: { fontSize: 10, fontFamily: "Rubik_500Medium", color: "#15803d", textTransform: "uppercase" },
+  altNutrientLabel: { fontSize: 10, fontFamily: "Rubik_500Medium", color: "#15803d", textTransform: "uppercase" as const },
   altNutrientVal: { fontSize: 13, fontFamily: "Rubik_600SemiBold", color: "#166534" },
+  modsSection: { marginBottom: 8, gap: 4 },
+  modsTitle: { fontSize: 11, fontFamily: "Rubik_600SemiBold", color: "#166534", textTransform: "uppercase" as const, letterSpacing: 0.3, marginBottom: 4 },
+  modRow: { flexDirection: "row" as const, alignItems: "flex-start" as const, gap: 6 },
+  modBullet: { width: 5, height: 5, borderRadius: 2.5, backgroundColor: "#16a34a", marginTop: 5, flexShrink: 0 },
+  modText: { flex: 1, fontSize: 12, fontFamily: "Rubik_400Regular", color: "#166534", lineHeight: 18 },
+  estimatedRating: { alignSelf: "flex-start" as const, borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 3, marginTop: 4 },
+  estimatedRatingText: { fontSize: 11, fontFamily: "Rubik_600SemiBold" },
 });

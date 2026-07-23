@@ -15,6 +15,7 @@ import {
   UpdateThresholdsResponse,
   PostExclusionResponseSchema,
   PostComorbidityResponseSchema,
+  GetDailyGuidanceResponse,
 } from "@workspace/api-zod";
 
 export { FoodCheckResponse as FoodCheckResponseSchema };
@@ -31,6 +32,7 @@ export { UpdatePreferencesResponse as UpdatePreferencesResponseSchema };
 export { UpdateThresholdsResponse as UpdateThresholdsResponseSchema };
 export { PostExclusionResponseSchema };
 export { PostComorbidityResponseSchema };
+export { GetDailyGuidanceResponse as DailyGuidanceResponseSchema };
 
 export function validateAndRespond(
   req: Request,

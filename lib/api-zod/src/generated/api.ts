@@ -136,6 +136,62 @@ export const RestaurantCheckResponse = zod.object({
 });
 
 /**
+ * Combines the food's nutrients with today's logged intake to compute remaining budget and generate AI-powered modification and meal suggestions. Requires authentication.
+ * @summary Get personalized daily kidney guidance for a checked food
+ */
+
+export const GetDailyGuidanceBody = zod.object({
+  food_name: zod.string().min(1),
+  restaurant_name: zod.string().nullish(),
+  current_rating: zod.enum(["Green", "Yellow", "Red"]),
+  food_nutrients: zod.object({
+    calories: zod.number().nullish(),
+    protein_g: zod.number().nullish(),
+    potassium_mg: zod.number().nullish(),
+    sodium_mg: zod.number().nullish(),
+    phosphorus_mg: zod.number().nullish(),
+    fluid_ml: zod.number().nullish(),
+  }),
+});
+
+export const GetDailyGuidanceResponse = zod.object({
+  main_concerns: zod
+    .array(zod.string())
+    .describe(
+      'Key nutrient concerns with specific numbers (e.g. \"Sodium at 82% of daily limit\")',
+    ),
+  meal_modifications: zod
+    .array(zod.string())
+    .describe("Specific actionable changes to the checked food"),
+  better_alternative: zod
+    .string()
+    .nullish()
+    .describe(
+      "Modified item name after applying modifications, or null for non-restaurant foods",
+    ),
+  estimated_improved_rating: zod
+    .enum(["Green", "Yellow", "Red"])
+    .nullish()
+    .describe("Estimated rating after applying meal_modifications"),
+  remaining_daily_budget: zod.object({
+    calories: zod.number().nullish(),
+    protein_g: zod.number().nullish(),
+    potassium_mg: zod.number().nullish(),
+    sodium_mg: zod.number().nullish(),
+    phosphorus_mg: zod.number().nullish(),
+    fluid_ml: zod.number().nullish(),
+  }),
+  next_meal_suggestions: zod
+    .array(zod.string())
+    .describe("Specific meal\/snack suggestions for the rest of the day"),
+  explanation: zod
+    .string()
+    .describe(
+      "1-2 sentence summary of the nutritional situation and key advice",
+    ),
+});
+
+/**
  * Returns the authenticated user's daily food logs, optionally filtered by date.
  * @summary Get daily food logs
  */

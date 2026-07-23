@@ -21,6 +21,8 @@ import { apiFetch } from "@/lib/apiClient";
 import { FoodResultCard, type FoodCheckResult } from "@/components/FoodResultCard";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { router } from "expo-router";
+import { useAuth } from "@/contexts/AuthContext";
+import { DailyGuidanceCard, type DailyGuidanceResult } from "@/components/DailyGuidanceCard";
 
 const RECENTS_KEY = "@food_recents";
 const MAX_RECENTS = 10;
@@ -109,7 +111,48 @@ export default function FoodCheckerScreen() {
   const [restaurantInput, setRestaurantInput] = React.useState("");
   const [menuItemInput, setMenuItemInput] = React.useState("");
 
+  const { token } = useAuth();
   const [result, setResult] = React.useState<FoodCheckResult | null>(null);
+  const [guidance, setGuidance] = React.useState<DailyGuidanceResult | null>(null);
+
+  const guidanceMutation = useMutation({
+    mutationFn: (body: {
+      food_name: string;
+      restaurant_name: string | null;
+      current_rating: "Green" | "Yellow" | "Red";
+      food_nutrients: {
+        calories?: number | null;
+        potassium_mg?: number | null;
+        sodium_mg?: number | null;
+        phosphorus_mg?: number | null;
+        protein_g?: number | null;
+        fluid_ml?: number | null;
+      };
+    }) =>
+      apiFetch<DailyGuidanceResult>("/api/food/daily-guidance", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: (data) => setGuidance(data),
+  });
+
+  function fireGuidance(data: FoodCheckResult) {
+    if (!token || (data.safety_rating !== "Yellow" && data.safety_rating !== "Red")) return;
+    const nb = data.nutrient_breakdown;
+    guidanceMutation.mutate({
+      food_name: data.food_name,
+      restaurant_name: data.restaurant_name ?? null,
+      current_rating: data.safety_rating,
+      food_nutrients: {
+        calories:      nb?.calories      ?? null,
+        potassium_mg:  nb?.potassium_mg  ?? null,
+        sodium_mg:     nb?.sodium_mg     ?? null,
+        phosphorus_mg: nb?.phosphorus_mg ?? null,
+        protein_g:     nb?.protein_g     ?? null,
+        fluid_ml:      nb?.fluid_ml      ?? null,
+      },
+    });
+  }
 
   const voiceInput = useVoiceInput((text) => {
     setFoodInput(text);
@@ -127,6 +170,7 @@ export default function FoodCheckerScreen() {
       }),
     onSuccess: (data, variables) => {
       setResult(data);
+      setGuidance(null);
       Haptics.notificationAsync(
         data.safety_rating === "Green"
           ? Haptics.NotificationFeedbackType.Success
@@ -135,6 +179,7 @@ export default function FoodCheckerScreen() {
           : Haptics.NotificationFeedbackType.Error
       );
       saveRecent(variables.food_name).then(setRecentFoods);
+      fireGuidance(data);
     },
   });
 
@@ -146,6 +191,7 @@ export default function FoodCheckerScreen() {
       }),
     onSuccess: (data) => {
       setResult(data);
+      setGuidance(null);
       Haptics.notificationAsync(
         data.safety_rating === "Green"
           ? Haptics.NotificationFeedbackType.Success
@@ -153,6 +199,7 @@ export default function FoodCheckerScreen() {
           ? Haptics.NotificationFeedbackType.Warning
           : Haptics.NotificationFeedbackType.Error
       );
+      fireGuidance(data);
     },
   });
 
@@ -186,8 +233,10 @@ export default function FoodCheckerScreen() {
 
   function handleDismiss() {
     setResult(null);
+    setGuidance(null);
     checkMutation.reset();
     restaurantMutation.reset();
+    guidanceMutation.reset();
   }
 
   const isBusy = checkMutation.isPending || restaurantMutation.isPending;
@@ -200,8 +249,10 @@ export default function FoodCheckerScreen() {
   function switchMode(newMode: Mode) {
     setMode(newMode);
     setResult(null);
+    setGuidance(null);
     checkMutation.reset();
     restaurantMutation.reset();
+    guidanceMutation.reset();
   }
 
   return (
@@ -456,6 +507,13 @@ export default function FoodCheckerScreen() {
                 router.push("/(tabs)/log");
               }
             }}
+          />
+        )}
+
+        {result && !isBusy && (result.safety_rating === "Yellow" || result.safety_rating === "Red") && token && (
+          <DailyGuidanceCard
+            guidance={guidance}
+            loading={guidanceMutation.isPending}
           />
         )}
 

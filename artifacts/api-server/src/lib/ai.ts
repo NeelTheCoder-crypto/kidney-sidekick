@@ -640,6 +640,127 @@ Return JSON:
   return JSON.parse(extractJSON(content)) as RestaurantAlternativeAIResult;
 }
 
+// ─── Daily Kidney Guidance ─────────────────────────────────────────────────────
+
+const DAILY_GUIDANCE_SYSTEM = `You are a renal dietitian providing personalized daily dietary guidance for a CKD patient.
+Your advice must be specific to the patient's actual nutrient numbers — never generic.
+Focus modifications on the specific food being checked. Suggest realistic, specific meals for the remaining daily budget.
+Respond ONLY with valid JSON. No markdown, no explanation outside the JSON.`;
+
+export interface DailyGuidanceAIInput {
+  food_name: string;
+  restaurant_name: string | null;
+  current_rating: "Green" | "Yellow" | "Red";
+  food_nutrients: {
+    calories?: number | null;
+    protein_g?: number | null;
+    potassium_mg?: number | null;
+    sodium_mg?: number | null;
+    phosphorus_mg?: number | null;
+    fluid_ml?: number | null;
+  };
+  projected: {
+    calories: number;
+    protein_g: number;
+    potassium_mg: number;
+    sodium_mg: number;
+    phosphorus_mg: number;
+    fluid_ml: number;
+  };
+  thresholds: {
+    potassium_mg_max?: number | null;
+    sodium_mg_max?: number | null;
+    protein_g_max?: number | null;
+    phosphorus_mg_max?: number | null;
+    fluid_ml_max?: number | null;
+  };
+  remaining: {
+    potassium_mg?: number | null;
+    sodium_mg?: number | null;
+    phosphorus_mg?: number | null;
+    protein_g?: number | null;
+    fluid_ml?: number | null;
+    calories?: number | null;
+  };
+  aiContext: UserAIContext | null;
+}
+
+export interface DailyGuidanceAIResult {
+  main_concerns: string[];
+  meal_modifications: string[];
+  better_alternative: string | null;
+  estimated_improved_rating: "Green" | "Yellow" | "Red" | null;
+  next_meal_suggestions: string[];
+  explanation: string;
+}
+
+export async function getDailyGuidanceWithAI(input: DailyGuidanceAIInput): Promise<DailyGuidanceAIResult> {
+  const { food_name, restaurant_name, current_rating, food_nutrients, projected, thresholds, remaining, aiContext } = input;
+
+  const pct = (used: number, max: number | null | undefined) =>
+    max ? ` (${Math.round((used / max) * 100)}% of daily limit)` : "";
+
+  const nutrientStatusLines = [
+    thresholds.potassium_mg_max  ? `  Potassium:  ${Math.round(projected.potassium_mg)}mg / ${thresholds.potassium_mg_max}mg${pct(projected.potassium_mg, thresholds.potassium_mg_max)}` : null,
+    thresholds.sodium_mg_max     ? `  Sodium:     ${Math.round(projected.sodium_mg)}mg / ${thresholds.sodium_mg_max}mg${pct(projected.sodium_mg, thresholds.sodium_mg_max)}`         : null,
+    thresholds.phosphorus_mg_max ? `  Phosphorus: ${Math.round(projected.phosphorus_mg)}mg / ${thresholds.phosphorus_mg_max}mg${pct(projected.phosphorus_mg, thresholds.phosphorus_mg_max)}` : null,
+    thresholds.protein_g_max     ? `  Protein:    ${projected.protein_g.toFixed(1)}g / ${thresholds.protein_g_max}g${pct(projected.protein_g, thresholds.protein_g_max)}`            : null,
+    thresholds.fluid_ml_max      ? `  Fluid:      ${Math.round(projected.fluid_ml)}ml / ${thresholds.fluid_ml_max}ml${pct(projected.fluid_ml, thresholds.fluid_ml_max)}`             : null,
+  ].filter(Boolean).join("\n");
+
+  const remainingLines = [
+    remaining.potassium_mg  != null ? `  Potassium: ${remaining.potassium_mg}mg`   : null,
+    remaining.sodium_mg     != null ? `  Sodium: ${remaining.sodium_mg}mg`          : null,
+    remaining.phosphorus_mg != null ? `  Phosphorus: ${remaining.phosphorus_mg}mg`  : null,
+    remaining.protein_g     != null ? `  Protein: ${remaining.protein_g}g`          : null,
+    remaining.fluid_ml      != null ? `  Fluid: ${remaining.fluid_ml}ml`            : null,
+  ].filter(Boolean).join("\n");
+
+  const foodNutrStr = [
+    food_nutrients.potassium_mg  != null ? `K: ${food_nutrients.potassium_mg}mg`   : null,
+    food_nutrients.sodium_mg     != null ? `Na: ${food_nutrients.sodium_mg}mg`      : null,
+    food_nutrients.phosphorus_mg != null ? `P: ${food_nutrients.phosphorus_mg}mg`   : null,
+    food_nutrients.protein_g     != null ? `Protein: ${food_nutrients.protein_g}g`  : null,
+    food_nutrients.calories      != null ? `${food_nutrients.calories}kcal`         : null,
+  ].filter(Boolean).join(", ");
+
+  const profileStr = aiContext
+    ? `CKD Stage ${aiContext.ckd_stage}${aiContext.dialysis_type && aiContext.dialysis_type !== "none" ? ` (${aiContext.dialysis_type} dialysis)` : ""}. Comorbidities: ${aiContext.comorbidities.join(", ") || "none"}.`
+    : "CKD patient.";
+
+  const isRestaurant = !!restaurant_name;
+
+  const prompt = `A CKD patient is checking: "${food_name}"${isRestaurant ? ` at ${restaurant_name}` : ""}
+Rating: ${current_rating}
+Food nutrients: ${foodNutrStr || "unknown"}
+Patient: ${profileStr}
+
+Projected daily totals after eating this:
+${nutrientStatusLines || "  No threshold data"}
+
+Remaining daily budget:
+${remainingLines || "  No limits configured"}
+
+Your tasks:
+1. List 1–3 most pressing nutrient concerns (use actual percentages from above)
+2. Suggest ${isRestaurant ? "specific realistic modifications to this restaurant order" : "portion or preparation changes"} to lower the nutrient load
+3. Estimate the rating after modifications
+4. Suggest 2–3 specific, realistic meals or snacks that fit the remaining budget above (be concrete: "1/2 cup white rice with 2 oz grilled chicken" not "eat chicken")
+
+Return JSON:
+{
+  "main_concerns": ["<concern with numbers, e.g. 'Sodium at 78% of daily limit'>"],
+  "meal_modifications": ["<specific change, e.g. 'No pickle chips (saves ~50mg Na)'>"],
+  "better_alternative": ${isRestaurant ? '"<modified item name>" | null' : "null"},
+  "estimated_improved_rating": "Green" | "Yellow" | "Red" | null,
+  "next_meal_suggestions": ["<specific portioned suggestion>"],
+  "explanation": "<1-2 sentence practical summary and single most important takeaway>"
+}`;
+
+  const content = await callAIWithTimeout(prompt, DAILY_GUIDANCE_SYSTEM, RESTAURANT_TIMEOUT_MS);
+  return JSON.parse(extractJSON(content)) as DailyGuidanceAIResult;
+}
+
 export async function generateInsights(
   context: UserAIContext,
   logs: Array<{
