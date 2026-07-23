@@ -13,7 +13,7 @@ import { getUserAIContext } from "../lib/userContext";
 import { makerCheckerFoodCheck } from "../lib/makerChecker";
 import { validateAndRespond, FoodCheckResponseSchema, RestaurantCheckResponseSchema } from "../lib/responseValidation";
 
-import { FOOD_DATABASE, FoodEntry, SafetyRating, scaleNutrients, findFood } from "../lib/foodDatabase";
+import { FOOD_DATABASE, FoodEntry, SafetyRating, scaleNutrients, findFood } from "@workspace/food-db";
 
 const router: IRouter = Router();
 

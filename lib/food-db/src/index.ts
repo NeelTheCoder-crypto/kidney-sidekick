@@ -251,7 +251,10 @@ export const FOOD_DATABASE: Record<string, FoodEntry> = {
   },
 };
 
-export function scaleNutrients(entry: FoodEntry, servings: number): Pick<FoodEntry, "calories" | "protein_g" | "potassium_mg" | "sodium_mg" | "phosphorus_mg" | "fluid_ml"> {
+export function scaleNutrients(
+  entry: FoodEntry,
+  servings: number
+): Pick<FoodEntry, "calories" | "protein_g" | "potassium_mg" | "sodium_mg" | "phosphorus_mg" | "fluid_ml"> {
   const scale = (servings * entry.serving_size_g) / 100;
   return {
     calories: Math.round(entry.calories * scale * 10) / 10,

@@ -11,6 +11,9 @@
       "path": "../../lib/db"
     },
     {
+      "path": "../../lib/food-db"
+    },
+    {
       "path": "../../lib/api-zod"
     },
     {

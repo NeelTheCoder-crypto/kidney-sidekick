@@ -4,7 +4,7 @@ import { db } from "@workspace/db";
 import { dailyLogsTable, loggedFoodsTable, nutrientThresholdsTable } from "@workspace/db";
 import { eq, and, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
-import { findFood, scaleNutrients } from "../lib/foodDatabase";
+import { findFood, scaleNutrients } from "@workspace/food-db";
 import {
   validateAndRespond,
   GetDailyLogsResponseSchema,
