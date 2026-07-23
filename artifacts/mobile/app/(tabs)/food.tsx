@@ -22,7 +22,7 @@ import { FoodResultCard, type FoodCheckResult } from "@/components/FoodResultCar
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { router } from "expo-router";
 import { useAuth } from "@/contexts/AuthContext";
-import { DailyGuidanceCard, type DailyGuidanceResult } from "@/components/DailyGuidanceCard";
+import { MealOptimizationCard, type MealOptimizationResult } from "@/components/MealOptimizationCard";
 
 const RECENTS_KEY = "@food_recents";
 const MAX_RECENTS = 10;
@@ -113,13 +113,25 @@ export default function FoodCheckerScreen() {
 
   const { token } = useAuth();
   const [result, setResult] = React.useState<FoodCheckResult | null>(null);
-  const [guidance, setGuidance] = React.useState<DailyGuidanceResult | null>(null);
+  const [optimization, setOptimization] = React.useState<MealOptimizationResult | null>(null);
+  const [currentMealSlot, setCurrentMealSlot] = React.useState<"breakfast" | "lunch" | "dinner" | "snack">("lunch");
+  const [loggedVersion, setLoggedVersion] = React.useState<null | "original" | "modified">(null);
 
-  const guidanceMutation = useMutation({
+  function detectMealSlot(): "breakfast" | "lunch" | "dinner" | "snack" {
+    const h = new Date().getHours();
+    if (h >= 5  && h < 10) return "breakfast";
+    if (h >= 10 && h < 14) return "lunch";
+    if (h >= 14 && h < 18) return "snack";
+    if (h >= 18 && h < 22) return "dinner";
+    return "snack";
+  }
+
+  const mealOptimizationMutation = useMutation({
     mutationFn: (body: {
       food_name: string;
       restaurant_name: string | null;
       current_rating: "Green" | "Yellow" | "Red";
+      meal_slot: "breakfast" | "lunch" | "dinner" | "snack";
       food_nutrients: {
         calories?: number | null;
         potassium_mg?: number | null;
@@ -129,20 +141,40 @@ export default function FoodCheckerScreen() {
         fluid_ml?: number | null;
       };
     }) =>
-      apiFetch<DailyGuidanceResult>("/api/food/daily-guidance", {
+      apiFetch<MealOptimizationResult>("/api/food/meal-optimization", {
         method: "POST",
         body: JSON.stringify(body),
       }),
-    onSuccess: (data) => setGuidance(data),
+    onSuccess: (data) => setOptimization(data),
   });
 
-  function fireGuidance(data: FoodCheckResult) {
+  const logFoodMutation = useMutation({
+    mutationFn: (body: {
+      log_date: string;
+      foods: Array<{
+        meal_type: "breakfast" | "lunch" | "dinner" | "snack";
+        food_name: string;
+        calories?: number | null;
+        potassium_mg?: number | null;
+        sodium_mg?: number | null;
+        phosphorus_mg?: number | null;
+        protein_g?: number | null;
+        fluid_ml?: number | null;
+      }>;
+    }) =>
+      apiFetch("/api/logs/daily", { method: "POST", body: JSON.stringify(body) }),
+  });
+
+  function fireOptimization(data: FoodCheckResult) {
     if (!token || (data.safety_rating !== "Yellow" && data.safety_rating !== "Red")) return;
     const nb = data.nutrient_breakdown;
-    guidanceMutation.mutate({
-      food_name: data.food_name,
+    const slot = detectMealSlot();
+    setCurrentMealSlot(slot);
+    mealOptimizationMutation.mutate({
+      food_name:       data.food_name,
       restaurant_name: data.restaurant_name ?? null,
-      current_rating: data.safety_rating,
+      current_rating:  data.safety_rating,
+      meal_slot:       slot,
       food_nutrients: {
         calories:      nb?.calories      ?? null,
         potassium_mg:  nb?.potassium_mg  ?? null,
@@ -170,7 +202,8 @@ export default function FoodCheckerScreen() {
       }),
     onSuccess: (data, variables) => {
       setResult(data);
-      setGuidance(null);
+      setOptimization(null);
+      setLoggedVersion(null);
       Haptics.notificationAsync(
         data.safety_rating === "Green"
           ? Haptics.NotificationFeedbackType.Success
@@ -179,7 +212,7 @@ export default function FoodCheckerScreen() {
           : Haptics.NotificationFeedbackType.Error
       );
       saveRecent(variables.food_name).then(setRecentFoods);
-      fireGuidance(data);
+      fireOptimization(data);
     },
   });
 
@@ -191,7 +224,8 @@ export default function FoodCheckerScreen() {
       }),
     onSuccess: (data) => {
       setResult(data);
-      setGuidance(null);
+      setOptimization(null);
+      setLoggedVersion(null);
       Haptics.notificationAsync(
         data.safety_rating === "Green"
           ? Haptics.NotificationFeedbackType.Success
@@ -199,7 +233,7 @@ export default function FoodCheckerScreen() {
           ? Haptics.NotificationFeedbackType.Warning
           : Haptics.NotificationFeedbackType.Error
       );
-      fireGuidance(data);
+      fireOptimization(data);
     },
   });
 
@@ -233,10 +267,12 @@ export default function FoodCheckerScreen() {
 
   function handleDismiss() {
     setResult(null);
-    setGuidance(null);
+    setOptimization(null);
+    setLoggedVersion(null);
     checkMutation.reset();
     restaurantMutation.reset();
-    guidanceMutation.reset();
+    mealOptimizationMutation.reset();
+    logFoodMutation.reset();
   }
 
   const isBusy = checkMutation.isPending || restaurantMutation.isPending;
@@ -249,10 +285,12 @@ export default function FoodCheckerScreen() {
   function switchMode(newMode: Mode) {
     setMode(newMode);
     setResult(null);
-    setGuidance(null);
+    setOptimization(null);
+    setLoggedVersion(null);
     checkMutation.reset();
     restaurantMutation.reset();
-    guidanceMutation.reset();
+    mealOptimizationMutation.reset();
+    logFoodMutation.reset();
   }
 
   return (
@@ -511,9 +549,53 @@ export default function FoodCheckerScreen() {
         )}
 
         {result && !isBusy && (result.safety_rating === "Yellow" || result.safety_rating === "Red") && token && (
-          <DailyGuidanceCard
-            guidance={guidance}
-            loading={guidanceMutation.isPending}
+          <MealOptimizationCard
+            optimization={optimization}
+            loading={mealOptimizationMutation.isPending}
+            originalFood={result.food_name}
+            originalNutrients={result.nutrient_breakdown}
+            originalRating={result.safety_rating as "Yellow" | "Red"}
+            mealSlot={currentMealSlot}
+            loggedVersion={loggedVersion}
+            isLogging={logFoodMutation.isPending}
+            onLogOriginal={() => {
+              const nb = result.nutrient_breakdown;
+              logFoodMutation.mutate(
+                {
+                  log_date: new Date().toISOString().slice(0, 10),
+                  foods: [{
+                    meal_type:    currentMealSlot,
+                    food_name:    result.food_name,
+                    calories:     nb?.calories      ?? null,
+                    potassium_mg: nb?.potassium_mg  ?? null,
+                    sodium_mg:    nb?.sodium_mg     ?? null,
+                    phosphorus_mg: nb?.phosphorus_mg ?? null,
+                    protein_g:    nb?.protein_g     ?? null,
+                    fluid_ml:     nb?.fluid_ml      ?? null,
+                  }],
+                },
+                { onSuccess: () => setLoggedVersion("original") }
+              );
+            }}
+            onLogModified={() => {
+              const mn = optimization?.modified_nutrients;
+              logFoodMutation.mutate(
+                {
+                  log_date: new Date().toISOString().slice(0, 10),
+                  foods: [{
+                    meal_type:     currentMealSlot,
+                    food_name:     optimization?.modified_food_name ?? result.food_name,
+                    calories:      mn?.calories      ?? null,
+                    potassium_mg:  mn?.potassium_mg  ?? null,
+                    sodium_mg:     mn?.sodium_mg     ?? null,
+                    phosphorus_mg: mn?.phosphorus_mg ?? null,
+                    protein_g:     mn?.protein_g     ?? null,
+                    fluid_ml:      mn?.fluid_ml      ?? null,
+                  }],
+                },
+                { onSuccess: () => setLoggedVersion("modified") }
+              );
+            }}
           />
         )}
 

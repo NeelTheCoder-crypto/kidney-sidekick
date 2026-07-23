@@ -36,6 +36,8 @@ import type {
   GetPreferencesResponse,
   HealthStatus,
   LabUploadResponse,
+  MealOptimizationRequest,
+  MealOptimizationResponse,
   MealPreferenceRequest,
   MealPreferenceResponse,
   PostComorbidityResponse,
@@ -392,6 +394,94 @@ export const useGetDailyGuidance = <
   TContext
 > => {
   return useMutation(getGetDailyGuidanceMutationOptions(options));
+};
+
+/**
+ * Compares the food against per-meal nutrient targets and today's running totals. Returns AI-generated modifications with estimated nutrient values (for logging), an estimated improved rating, and dynamically rebalanced targets for each future meal of the day. Requires authentication.
+
+ * @summary Get meal optimization with dynamic daily rebalancing
+ */
+export const getGetMealOptimizationUrl = () => {
+  return `/api/food/meal-optimization`;
+};
+
+export const getMealOptimization = async (
+  mealOptimizationRequest: MealOptimizationRequest,
+  options?: RequestInit,
+): Promise<MealOptimizationResponse> => {
+  return customFetch<MealOptimizationResponse>(getGetMealOptimizationUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(mealOptimizationRequest),
+  });
+};
+
+export const getGetMealOptimizationMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof getMealOptimization>>,
+    TError,
+    { data: BodyType<MealOptimizationRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof getMealOptimization>>,
+  TError,
+  { data: BodyType<MealOptimizationRequest> },
+  TContext
+> => {
+  const mutationKey = ["getMealOptimization"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof getMealOptimization>>,
+    { data: BodyType<MealOptimizationRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return getMealOptimization(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GetMealOptimizationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof getMealOptimization>>
+>;
+export type GetMealOptimizationMutationBody = BodyType<MealOptimizationRequest>;
+export type GetMealOptimizationMutationError = ErrorType<void>;
+
+/**
+ * @summary Get meal optimization with dynamic daily rebalancing
+ */
+export const useGetMealOptimization = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof getMealOptimization>>,
+    TError,
+    { data: BodyType<MealOptimizationRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof getMealOptimization>>,
+  TError,
+  { data: BodyType<MealOptimizationRequest> },
+  TContext
+> => {
+  return useMutation(getGetMealOptimizationMutationOptions(options));
 };
 
 /**

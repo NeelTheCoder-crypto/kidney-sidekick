@@ -11,12 +11,14 @@ import aiRouter from "./ai";
 import shoppingRouter from "./shopping";
 import transcribeRouter from "./transcribe";
 import guidanceRouter from "./guidance";
+import mealOptimizationRouter from "./meal-optimization";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
 router.use(foodRouter);
 router.use(guidanceRouter);
+router.use(mealOptimizationRouter);
 router.use(authRouter);
 router.use(mealsRouter);
 router.use(logsRouter);

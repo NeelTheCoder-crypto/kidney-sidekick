@@ -761,6 +761,177 @@ Return JSON:
   return JSON.parse(extractJSON(content)) as DailyGuidanceAIResult;
 }
 
+// ─── Meal Optimization ─────────────────────────────────────────────────────────
+
+const MEAL_OPTIMIZATION_SYSTEM = `You are a renal dietitian providing precision meal optimization for a CKD patient.
+Your modifications must be specific and practical. Your nutrient estimates for modified food MUST be numerical — they will be logged to the patient's health record.
+Use knowledge of common foods and restaurant menu items to make accurate estimates.
+Respond ONLY with valid JSON. No markdown, no commentary outside the JSON.`;
+
+export interface MealOptimizationAIInput {
+  food_name: string;
+  restaurant_name: string | null;
+  current_rating: "Green" | "Yellow" | "Red";
+  food_nutrients: {
+    calories?: number | null;
+    protein_g?: number | null;
+    potassium_mg?: number | null;
+    sodium_mg?: number | null;
+    phosphorus_mg?: number | null;
+    fluid_ml?: number | null;
+  };
+  meal_slot: string;
+  meal_slot_label: string;
+  meal_slot_target: {
+    calories?: number | null;
+    protein_g?: number | null;
+    potassium_mg?: number | null;
+    sodium_mg?: number | null;
+    phosphorus_mg?: number | null;
+    fluid_ml?: number | null;
+  };
+  meal_slot_consumed: {
+    calories?: number | null;
+    protein_g?: number | null;
+    potassium_mg?: number | null;
+    sodium_mg?: number | null;
+    phosphorus_mg?: number | null;
+    fluid_ml?: number | null;
+  };
+  daily_thresholds: {
+    potassium_mg_max?: number | null;
+    sodium_mg_max?: number | null;
+    protein_g_max?: number | null;
+    phosphorus_mg_max?: number | null;
+    fluid_ml_max?: number | null;
+  };
+  daily_projected: {
+    potassium_mg: number;
+    sodium_mg: number;
+    phosphorus_mg: number;
+    protein_g: number;
+    calories: number;
+  };
+  remaining_day_budget: {
+    calories?: number | null;
+    protein_g?: number | null;
+    potassium_mg?: number | null;
+    sodium_mg?: number | null;
+    phosphorus_mg?: number | null;
+    fluid_ml?: number | null;
+  };
+  future_meal_targets: Array<{
+    meal_slot: string;
+    meal_slot_label: string;
+    target: {
+      calories?: number | null;
+      protein_g?: number | null;
+      potassium_mg?: number | null;
+      sodium_mg?: number | null;
+      phosphorus_mg?: number | null;
+      fluid_ml?: number | null;
+    };
+  }>;
+  aiContext: UserAIContext | null;
+}
+
+export interface MealOptimizationAIResult {
+  main_concerns: string[];
+  meal_modifications: string[];
+  modified_food_name: string | null;
+  modified_nutrients: {
+    calories?: number | null;
+    protein_g?: number | null;
+    potassium_mg?: number | null;
+    sodium_mg?: number | null;
+    phosphorus_mg?: number | null;
+    fluid_ml?: number | null;
+  } | null;
+  estimated_improved_rating: "Green" | "Yellow" | "Red" | null;
+  future_meal_suggestions: Array<{ meal_slot: string; suggestions: string[] }>;
+  explanation: string;
+}
+
+export async function getMealOptimizationWithAI(input: MealOptimizationAIInput): Promise<MealOptimizationAIResult> {
+  const {
+    food_name, restaurant_name, current_rating, food_nutrients,
+    meal_slot, meal_slot_label, meal_slot_target, meal_slot_consumed,
+    daily_thresholds, daily_projected, remaining_day_budget,
+    future_meal_targets, aiContext,
+  } = input;
+
+  const pct = (used: number, max: number | null | undefined) =>
+    max ? ` (${Math.round((used / max) * 100)}% of daily limit)` : "";
+
+  const fmtBudget = (b: typeof remaining_day_budget) => [
+    b.potassium_mg  != null ? `K: ${Math.round(b.potassium_mg)}mg`   : null,
+    b.sodium_mg     != null ? `Na: ${Math.round(b.sodium_mg)}mg`      : null,
+    b.phosphorus_mg != null ? `P: ${Math.round(b.phosphorus_mg)}mg`   : null,
+    b.protein_g     != null ? `Protein: ${b.protein_g}g`              : null,
+    b.fluid_ml      != null ? `Fluid: ${Math.round(b.fluid_ml)}ml`    : null,
+  ].filter(Boolean).join("  ");
+
+  const profileStr = aiContext
+    ? `CKD Stage ${aiContext.ckd_stage}${aiContext.dialysis_type && aiContext.dialysis_type !== "none" ? ` (${aiContext.dialysis_type} dialysis)` : ""}${aiContext.comorbidities.length ? `, comorbidities: ${aiContext.comorbidities.join(", ")}` : ""}`
+    : "CKD patient";
+
+  const isRestaurant = !!restaurant_name;
+
+  const futureMealsStr = future_meal_targets.map(({ meal_slot_label: label, target }) =>
+    `  ${label}: Na ≤${target.sodium_mg ?? "?"}mg  K ≤${target.potassium_mg ?? "?"}mg  P ≤${target.phosphorus_mg ?? "?"}mg  Protein ≤${target.protein_g ?? "?"}g`
+  ).join("\n");
+
+  const prompt = `Patient: ${profileStr}
+Current meal: ${meal_slot_label}
+
+FOOD BEING CHECKED: "${food_name}"${isRestaurant ? ` at ${restaurant_name}` : ""}
+Current rating: ${current_rating}
+
+Original nutrients:
+  Calories: ${food_nutrients.calories ?? "?"}kcal  Potassium: ${food_nutrients.potassium_mg ?? "?"}mg  Sodium: ${food_nutrients.sodium_mg ?? "?"}mg  Phosphorus: ${food_nutrients.phosphorus_mg ?? "?"}mg  Protein: ${food_nutrients.protein_g ?? "?"}g
+
+${meal_slot_label} target: Na ${meal_slot_target.sodium_mg ?? "?"}mg  K ${meal_slot_target.potassium_mg ?? "?"}mg  P ${meal_slot_target.phosphorus_mg ?? "?"}mg  Protein ${meal_slot_target.protein_g ?? "?"}g
+Already consumed at ${meal_slot_label}: Na ${Math.round(meal_slot_consumed.sodium_mg ?? 0)}mg  K ${Math.round(meal_slot_consumed.potassium_mg ?? 0)}mg  P ${Math.round(meal_slot_consumed.phosphorus_mg ?? 0)}mg
+
+Projected daily totals after this food:
+  Sodium: ${Math.round(daily_projected.sodium_mg)}mg/${daily_thresholds.sodium_mg_max ?? "?"}mg${pct(daily_projected.sodium_mg, daily_thresholds.sodium_mg_max)}
+  Potassium: ${Math.round(daily_projected.potassium_mg)}mg/${daily_thresholds.potassium_mg_max ?? "?"}mg${pct(daily_projected.potassium_mg, daily_thresholds.potassium_mg_max)}
+  Phosphorus: ${Math.round(daily_projected.phosphorus_mg)}mg/${daily_thresholds.phosphorus_mg_max ?? "?"}mg${pct(daily_projected.phosphorus_mg, daily_thresholds.phosphorus_mg_max)}
+  Protein: ${daily_projected.protein_g.toFixed(1)}g/${daily_thresholds.protein_g_max ?? "?"}g${pct(daily_projected.protein_g, daily_thresholds.protein_g_max)}
+
+Remaining daily budget for future meals: ${fmtBudget(remaining_day_budget)}
+${future_meal_targets.length > 0 ? `\nDynamically adjusted targets for remaining meals:\n${futureMealsStr}` : "No more meals scheduled today."}
+
+TASKS:
+1. List 2-3 main nutrient concerns (use actual numbers and percentages)
+2. Suggest ${isRestaurant ? "specific restaurant-order modifications" : "portion or preparation changes"} to reduce nutrient load
+3. CRITICAL: Estimate numerical nutrient values AFTER modifications — these will be logged to the patient's health record. Be precise.
+4. For each future meal, suggest 2-3 specific portioned meals based on their adjusted targets above
+
+Return ONLY valid JSON:
+{
+  "main_concerns": ["Sodium at 78% of daily limit after this meal"],
+  "meal_modifications": ["No cheese slice (saves ~150mg Na, ~120mg P)", "No ketchup (saves ~100mg Na)"],
+  "modified_food_name": "${isRestaurant ? `"<modified name>" | null` : "null"}",
+  "modified_nutrients": {
+    "calories": <number or null>,
+    "potassium_mg": <number or null>,
+    "sodium_mg": <number or null>,
+    "phosphorus_mg": <number or null>,
+    "protein_g": <number or null>,
+    "fluid_ml": null
+  },
+  "estimated_improved_rating": "Green" | "Yellow" | "Red" | null,
+  "future_meal_suggestions": [
+    { "meal_slot": "dinner", "suggestions": ["Steamed white rice (1/2 cup) + 2oz baked chicken breast"] }
+  ],
+  "explanation": "<1-2 sentences: key issue and most important action>"
+}`;
+
+  const content = await callAIWithTimeout(prompt, MEAL_OPTIMIZATION_SYSTEM, RESTAURANT_TIMEOUT_MS);
+  return JSON.parse(extractJSON(content)) as MealOptimizationAIResult;
+}
+
 export async function generateInsights(
   context: UserAIContext,
   logs: Array<{

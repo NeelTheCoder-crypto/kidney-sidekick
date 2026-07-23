@@ -93,6 +93,35 @@ paths:
           description: Unauthorized
         "500":
           description: Server error
+  /food/meal-optimization:
+    post:
+      operationId: getMealOptimization
+      tags: [food]
+      summary: Get meal optimization with dynamic daily rebalancing
+      description: >
+        Compares the food against per-meal nutrient targets and today's running totals.
+        Returns AI-generated modifications with estimated nutrient values (for logging),
+        an estimated improved rating, and dynamically rebalanced targets for each future
+        meal of the day. Requires authentication.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MealOptimizationRequest"
+      responses:
+        "200":
+          description: Meal optimization result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MealOptimizationResponse"
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+        "500":
+          description: Server error
   /logs/daily:
     get:
       operationId: getDailyLogs
@@ -1539,4 +1568,138 @@ components:
         - meal_modifications
         - remaining_daily_budget
         - next_meal_suggestions
+        - explanation
+    MealNutrientBudget:
+      type: object
+      properties:
+        calories:
+          type: number
+          nullable: true
+        protein_g:
+          type: number
+          nullable: true
+        potassium_mg:
+          type: number
+          nullable: true
+        sodium_mg:
+          type: number
+          nullable: true
+        phosphorus_mg:
+          type: number
+          nullable: true
+        fluid_ml:
+          type: number
+          nullable: true
+    FutureMealGuidance:
+      type: object
+      properties:
+        meal_slot:
+          type: string
+          enum: [breakfast, lunch, dinner, snack]
+        meal_slot_label:
+          type: string
+        target:
+          $ref: "#/components/schemas/MealNutrientBudget"
+        suggestions:
+          type: array
+          items:
+            type: string
+      required:
+        - meal_slot
+        - meal_slot_label
+        - target
+        - suggestions
+    MealOptimizationRequest:
+      type: object
+      properties:
+        food_name:
+          type: string
+        restaurant_name:
+          type: string
+          nullable: true
+        current_rating:
+          type: string
+          enum: [Green, Yellow, Red]
+        food_nutrients:
+          type: object
+          properties:
+            calories:
+              type: number
+              nullable: true
+            protein_g:
+              type: number
+              nullable: true
+            potassium_mg:
+              type: number
+              nullable: true
+            sodium_mg:
+              type: number
+              nullable: true
+            phosphorus_mg:
+              type: number
+              nullable: true
+            fluid_ml:
+              type: number
+              nullable: true
+        meal_slot:
+          type: string
+          enum: [breakfast, lunch, dinner, snack]
+          description: Auto-detected from server time if omitted
+      required:
+        - food_name
+        - current_rating
+        - food_nutrients
+    MealOptimizationResponse:
+      type: object
+      properties:
+        meal_slot:
+          type: string
+          enum: [breakfast, lunch, dinner, snack]
+        meal_slot_label:
+          type: string
+        meal_slot_target:
+          $ref: "#/components/schemas/MealNutrientBudget"
+        meal_slot_consumed:
+          $ref: "#/components/schemas/MealNutrientBudget"
+        main_concerns:
+          type: array
+          items:
+            type: string
+          description: Key nutrient concerns with numbers and percentages
+        meal_modifications:
+          type: array
+          items:
+            type: string
+          description: Specific changes to apply to this food
+        modified_food_name:
+          type: string
+          nullable: true
+          description: Modified item name (restaurant items) or null
+        modified_nutrients:
+          allOf:
+            - $ref: "#/components/schemas/MealNutrientBudget"
+          nullable: true
+          description: Estimated nutrients after modifications — used for Log This Version
+        estimated_improved_rating:
+          type: string
+          enum: [Green, Yellow, Red]
+          nullable: true
+        remaining_day_budget:
+          $ref: "#/components/schemas/MealNutrientBudget"
+        future_meal_guidance:
+          type: array
+          items:
+            $ref: "#/components/schemas/FutureMealGuidance"
+          description: Dynamically rebalanced targets + suggestions for each remaining meal
+        explanation:
+          type: string
+      required:
+        - meal_slot
+        - meal_slot_label
+        - meal_slot_target
+        - meal_slot_consumed
+        - main_concerns
+        - meal_modifications
+        - remaining_day_budget
+        - future_meal_guidance
         - explanation

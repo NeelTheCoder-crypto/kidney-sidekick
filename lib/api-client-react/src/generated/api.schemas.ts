@@ -769,6 +769,112 @@ export interface DailyGuidanceResponse {
   explanation: string;
 }
 
+export interface MealNutrientBudget {
+  calories?: number | null;
+  protein_g?: number | null;
+  potassium_mg?: number | null;
+  sodium_mg?: number | null;
+  phosphorus_mg?: number | null;
+  fluid_ml?: number | null;
+}
+
+export type FutureMealGuidanceMealSlot =
+  (typeof FutureMealGuidanceMealSlot)[keyof typeof FutureMealGuidanceMealSlot];
+
+export const FutureMealGuidanceMealSlot = {
+  breakfast: "breakfast",
+  lunch: "lunch",
+  dinner: "dinner",
+  snack: "snack",
+} as const;
+
+export interface FutureMealGuidance {
+  meal_slot: FutureMealGuidanceMealSlot;
+  meal_slot_label: string;
+  target: MealNutrientBudget;
+  suggestions: string[];
+}
+
+export type MealOptimizationRequestCurrentRating =
+  (typeof MealOptimizationRequestCurrentRating)[keyof typeof MealOptimizationRequestCurrentRating];
+
+export const MealOptimizationRequestCurrentRating = {
+  Green: "Green",
+  Yellow: "Yellow",
+  Red: "Red",
+} as const;
+
+export type MealOptimizationRequestFoodNutrients = {
+  calories?: number | null;
+  protein_g?: number | null;
+  potassium_mg?: number | null;
+  sodium_mg?: number | null;
+  phosphorus_mg?: number | null;
+  fluid_ml?: number | null;
+};
+
+/**
+ * Auto-detected from server time if omitted
+ */
+export type MealOptimizationRequestMealSlot =
+  (typeof MealOptimizationRequestMealSlot)[keyof typeof MealOptimizationRequestMealSlot];
+
+export const MealOptimizationRequestMealSlot = {
+  breakfast: "breakfast",
+  lunch: "lunch",
+  dinner: "dinner",
+  snack: "snack",
+} as const;
+
+export interface MealOptimizationRequest {
+  food_name: string;
+  restaurant_name?: string | null;
+  current_rating: MealOptimizationRequestCurrentRating;
+  food_nutrients: MealOptimizationRequestFoodNutrients;
+  /** Auto-detected from server time if omitted */
+  meal_slot?: MealOptimizationRequestMealSlot;
+}
+
+export type MealOptimizationResponseMealSlot =
+  (typeof MealOptimizationResponseMealSlot)[keyof typeof MealOptimizationResponseMealSlot];
+
+export const MealOptimizationResponseMealSlot = {
+  breakfast: "breakfast",
+  lunch: "lunch",
+  dinner: "dinner",
+  snack: "snack",
+} as const;
+
+export type MealOptimizationResponseEstimatedImprovedRating =
+  | (typeof MealOptimizationResponseEstimatedImprovedRating)[keyof typeof MealOptimizationResponseEstimatedImprovedRating]
+  | null;
+
+export const MealOptimizationResponseEstimatedImprovedRating = {
+  Green: "Green",
+  Yellow: "Yellow",
+  Red: "Red",
+} as const;
+
+export interface MealOptimizationResponse {
+  meal_slot: MealOptimizationResponseMealSlot;
+  meal_slot_label: string;
+  meal_slot_target: MealNutrientBudget;
+  meal_slot_consumed: MealNutrientBudget;
+  /** Key nutrient concerns with numbers and percentages */
+  main_concerns: string[];
+  /** Specific changes to apply to this food */
+  meal_modifications: string[];
+  /** Modified item name (restaurant items) or null */
+  modified_food_name?: string | null;
+  /** Estimated nutrients after modifications — used for Log This Version */
+  modified_nutrients?: MealNutrientBudget | null;
+  estimated_improved_rating?: MealOptimizationResponseEstimatedImprovedRating;
+  remaining_day_budget: MealNutrientBudget;
+  /** Dynamically rebalanced targets + suggestions for each remaining meal */
+  future_meal_guidance: FutureMealGuidance[];
+  explanation: string;
+}
+
 export type GetDailyLogsParams = {
   /**
    * Date in YYYY-MM-DD format to filter logs

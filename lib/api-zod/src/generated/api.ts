@@ -192,6 +192,102 @@ export const GetDailyGuidanceResponse = zod.object({
 });
 
 /**
+ * Compares the food against per-meal nutrient targets and today's running totals. Returns AI-generated modifications with estimated nutrient values (for logging), an estimated improved rating, and dynamically rebalanced targets for each future meal of the day. Requires authentication.
+
+ * @summary Get meal optimization with dynamic daily rebalancing
+ */
+export const GetMealOptimizationBody = zod.object({
+  food_name: zod.string(),
+  restaurant_name: zod.string().nullish(),
+  current_rating: zod.enum(["Green", "Yellow", "Red"]),
+  food_nutrients: zod.object({
+    calories: zod.number().nullish(),
+    protein_g: zod.number().nullish(),
+    potassium_mg: zod.number().nullish(),
+    sodium_mg: zod.number().nullish(),
+    phosphorus_mg: zod.number().nullish(),
+    fluid_ml: zod.number().nullish(),
+  }),
+  meal_slot: zod
+    .enum(["breakfast", "lunch", "dinner", "snack"])
+    .optional()
+    .describe("Auto-detected from server time if omitted"),
+});
+
+export const GetMealOptimizationResponse = zod.object({
+  meal_slot: zod.enum(["breakfast", "lunch", "dinner", "snack"]),
+  meal_slot_label: zod.string(),
+  meal_slot_target: zod.object({
+    calories: zod.number().nullish(),
+    protein_g: zod.number().nullish(),
+    potassium_mg: zod.number().nullish(),
+    sodium_mg: zod.number().nullish(),
+    phosphorus_mg: zod.number().nullish(),
+    fluid_ml: zod.number().nullish(),
+  }),
+  meal_slot_consumed: zod.object({
+    calories: zod.number().nullish(),
+    protein_g: zod.number().nullish(),
+    potassium_mg: zod.number().nullish(),
+    sodium_mg: zod.number().nullish(),
+    phosphorus_mg: zod.number().nullish(),
+    fluid_ml: zod.number().nullish(),
+  }),
+  main_concerns: zod
+    .array(zod.string())
+    .describe("Key nutrient concerns with numbers and percentages"),
+  meal_modifications: zod
+    .array(zod.string())
+    .describe("Specific changes to apply to this food"),
+  modified_food_name: zod
+    .string()
+    .nullish()
+    .describe("Modified item name (restaurant items) or null"),
+  modified_nutrients: zod
+    .object({
+      calories: zod.number().nullish(),
+      protein_g: zod.number().nullish(),
+      potassium_mg: zod.number().nullish(),
+      sodium_mg: zod.number().nullish(),
+      phosphorus_mg: zod.number().nullish(),
+      fluid_ml: zod.number().nullish(),
+    })
+    .nullish()
+    .describe(
+      "Estimated nutrients after modifications — used for Log This Version",
+    ),
+  estimated_improved_rating: zod.enum(["Green", "Yellow", "Red"]).nullish(),
+  remaining_day_budget: zod.object({
+    calories: zod.number().nullish(),
+    protein_g: zod.number().nullish(),
+    potassium_mg: zod.number().nullish(),
+    sodium_mg: zod.number().nullish(),
+    phosphorus_mg: zod.number().nullish(),
+    fluid_ml: zod.number().nullish(),
+  }),
+  future_meal_guidance: zod
+    .array(
+      zod.object({
+        meal_slot: zod.enum(["breakfast", "lunch", "dinner", "snack"]),
+        meal_slot_label: zod.string(),
+        target: zod.object({
+          calories: zod.number().nullish(),
+          protein_g: zod.number().nullish(),
+          potassium_mg: zod.number().nullish(),
+          sodium_mg: zod.number().nullish(),
+          phosphorus_mg: zod.number().nullish(),
+          fluid_ml: zod.number().nullish(),
+        }),
+        suggestions: zod.array(zod.string()),
+      }),
+    )
+    .describe(
+      "Dynamically rebalanced targets + suggestions for each remaining meal",
+    ),
+  explanation: zod.string(),
+});
+
+/**
  * Returns the authenticated user's daily food logs, optionally filtered by date.
  * @summary Get daily food logs
  */
