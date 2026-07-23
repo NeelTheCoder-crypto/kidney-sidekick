@@ -1,0 +1,96 @@
+I want to redesign the Restaurant Checker feature of my React Native + Expo app, Kidney Sidekick.
+
+Goal
+
+The goal is not to retrieve exact restaurant nutrition values from a restaurant database. Instead, the goal is to provide an accurate enough approximation for CKD dietary decision-making using publicly available food knowledge and the USDA FoodData Central API.
+
+Workflow
+The user enters:
+Restaurant name
+Menu item
+The AI identifies the likely ingredients and approximate serving sizes that make up that menu item.
+
+Example:
+
+Big Mac →
+
+Hamburger bun (1)
+Beef patty (2 × 45 g)
+American cheese (1 slice)
+Iceberg lettuce (10 g)
+Pickles (3 slices)
+Onions (5 g)
+Special sauce (15 g)
+For each ingredient, search the USDA FoodData Central API and retrieve nutrient information including:
+Calories
+Protein
+Sodium
+Potassium
+Phosphorus
+Carbohydrates
+Fat
+Water (if available)
+Sum the nutrients across all ingredients to estimate the total meal nutrition.
+Pass the estimated nutrients into the existing Kidney Sidekick Maker-Checker.
+Return the normal FoodResultCard.
+Restaurant Recommendation Feature
+
+If the meal is Yellow or Red, the AI should act like a renal dietitian.
+
+The objective is NOT simply to recommend another random menu item.
+
+The objective is:
+
+Make the user's desired meal as kidney-friendly as possible while staying as close as possible to what they originally wanted.
+
+The AI should:
+
+Suggest realistic modifications first (remove cheese, choose grilled instead of fried if that option exists, light sauce, no bacon, smaller size, etc.).
+Only if necessary, recommend a similar menu item that is commonly available at that restaurant.
+Explain why each modification helps reduce sodium, potassium, phosphorus, calories, or processed ingredients.
+Attempt to achieve a Green rating whenever possible.
+
+Return:
+
+Modified meal
+Estimated new nutrient totals
+Estimated new rating
+Explanation
+Important Constraints
+Do not create or rely on a restaurant database.
+Do not use paid APIs.
+Use USDA FoodData Central for nutrient lookup.
+AI should only estimate ingredients and serving sizes.
+All nutrient calculations should come from USDA data whenever possible.
+The feature should remain fast and work for any restaurant, not only national chains.
+Keep the implementation modular so it can later be upgraded to use official restaurant nutrition APIs if desired.
+One improvement I would make
+
+Instead of asking the AI to "guess ingredients," have it return USDA-searchable ingredient names.
+
+For example, instead of:
+
+"special sauce"
+
+return:
+
+{
+  "ingredient": "Mayonnaise",
+  "amount": "10 g"
+},
+{
+  "ingredient": "Ketchup",
+  "amount": "5 g"
+},
+{
+  "ingredient": "Yellow mustard",
+  "amount": "2 g"
+},
+{
+  "ingredient": "Sweet pickle relish",
+  "amount": "3 g"
+}
+
+Those ingredient names are much more likely to produce good USDA FoodData Central matches, making your nutrient estimates more consistent.
+
+This small change keeps the AI focused on what it does well (understanding recipes) while letting USDA provide the authoritative nutrition data. It also makes the system work not just for McDonald's, but for local restaurants and homemade dishes without requiring a separate restaurant database.
