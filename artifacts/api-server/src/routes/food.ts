@@ -381,7 +381,14 @@ router.post("/food/restaurant-check", async (req, res) => {
           restaurant_name,
           menu_item,
           finalRating,
-          aiContext
+          aiContext,
+          {
+            calories: aiResult.calories,
+            protein_g: aiResult.protein_g,
+            potassium_mg: aiResult.potassium_mg,
+            sodium_mg: aiResult.sodium_mg,
+            phosphorus_mg: aiResult.phosphorus_mg,
+          }
         );
       } catch {
         best_alternative = null;

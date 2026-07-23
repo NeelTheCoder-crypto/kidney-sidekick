@@ -98,8 +98,34 @@ export const RestaurantCheckResponse = zod.object({
   ai_generated: zod.boolean(),
   best_alternative: zod
     .object({
-      item_name: zod.string(),
-      reason: zod.string(),
+      item_name: zod
+        .string()
+        .describe(
+          "Modified version of the original item, or alternative item name if modifications are insufficient",
+        ),
+      reason: zod
+        .string()
+        .describe("Explanation of why these changes improve CKD safety"),
+      modifications: zod
+        .array(zod.string())
+        .nullish()
+        .describe(
+          "Specific modifications to make to the original item (remove cheese, choose grilled, etc.)",
+        ),
+      estimated_rating: zod
+        .enum(["Green", "Yellow", "Red"])
+        .nullish()
+        .describe("Estimated safety rating after applying modifications"),
+      alternative_item: zod
+        .string()
+        .nullish()
+        .describe(
+          "A different menu item to order instead, only populated when modifications alone are insufficient",
+        ),
+      alternative_reason: zod
+        .string()
+        .nullish()
+        .describe("Why the alternative item is a better choice for CKD"),
       potassium_mg: zod.number().nullish(),
       sodium_mg: zod.number().nullish(),
       phosphorus_mg: zod.number().nullish(),

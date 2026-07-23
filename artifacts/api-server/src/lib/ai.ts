@@ -1,4 +1,5 @@
 import { openai } from "@workspace/integrations-openai-ai-server";
+import { lookupMealNutrients, computeBaseRating } from "./usda";
 
 const AI_TIMEOUT_MS = 2_500;
 const RESTAURANT_TIMEOUT_MS = 10_000;
@@ -361,40 +362,7 @@ Patient profile:
   return answer || "I was unable to answer that question. Please consult your renal dietitian.";
 }
 
-const RESTAURANT_CHECK_SYSTEM = `You are a clinical nutrition assistant specialized in Chronic Kidney Disease (CKD) dietary guidelines.
-You have knowledge of real restaurant menu items and their nutritional content.
-Your job is to assess whether a specific menu item from a restaurant is safe for a CKD patient.
-
-CKD dietary limits:
-- Potassium: 2000–3000 mg/day (lower for stages 4–5/dialysis)
-- Sodium: ≤ 2300 mg/day for all stages
-- Phosphorus: 800–1000 mg/day
-- Protein: 0.55–0.8 g/kg/day (higher for dialysis: 1.0–1.2 g/kg/day)
-
-Traffic-light ratings:
-- Green: Safe, low in restricted nutrients
-- Yellow: Moderate — eat in limited quantities
-- Red: High in one or more restricted nutrients — avoid or strictly limit
-
-Comorbidities to consider:
-- Diabetes: limit simple sugars, refined carbs
-- Hypertension: reduce sodium further
-- Heart disease: limit saturated fat
-
-Use your best knowledge of the restaurant's actual menu and nutrition data.
-If you are not certain of exact values, provide your best clinical estimate.
-Respond ONLY with valid JSON. No markdown, no explanation outside the JSON.`;
-
-const RESTAURANT_ALTERNATIVE_SYSTEM = `You are a renal dietitian helping CKD patients find kidney-friendly alternatives at restaurants.
-You know real restaurant menus and their nutritional content.
-Your job is to recommend the single best kidney-friendly menu item from the same restaurant as an alternative.
-
-Focus on items that are:
-- Lower in potassium, sodium, and phosphorus
-- Reasonable in protein (not excessively high)
-- Actually available on the restaurant's current menu
-
-Respond ONLY with valid JSON. No markdown, no explanation outside the JSON.`;
+// ─── Interfaces ───────────────────────────────────────────────────────────────
 
 export interface RestaurantCheckAIResult {
   safety_rating: "Green" | "Yellow" | "Red";
@@ -411,12 +379,26 @@ export interface RestaurantCheckAIResult {
 export interface RestaurantAlternativeAIResult {
   item_name: string;
   reason: string;
+  modifications?: string[] | null;
+  estimated_rating?: "Green" | "Yellow" | "Red" | null;
+  alternative_item?: string | null;
+  alternative_reason?: string | null;
   potassium_mg: number;
   sodium_mg: number;
   phosphorus_mg: number;
   protein_g: number;
   calories: number;
 }
+
+interface MenuItemDecomposition {
+  ingredients: Array<{ ingredient: string; amount_g: number }>;
+  serving_label: string;
+  total_weight_g: number;
+  ckd_notes: string;
+  portion_guidance: string;
+}
+
+// ─── Internal helpers ──────────────────────────────────────────────────────────
 
 async function callAIWithTimeout(
   prompt: string,
@@ -454,7 +436,61 @@ async function callAIWithTimeout(
   throw lastErr;
 }
 
-export async function checkRestaurantItemWithAI(
+// ─── System prompts ────────────────────────────────────────────────────────────
+
+const DECOMP_SYSTEM = `You are a culinary and nutrition expert. Break down restaurant menu items into their component ingredients using USDA FoodData Central compatible names.
+Be specific with ingredient names so they can be matched in USDA's database (e.g. "Hamburger bun, plain, enriched" not "bun"; "Beef, ground, 80% lean" not "beef patty").
+For composite sauces, list their main ingredient equivalents separately.
+Respond ONLY with valid JSON. No markdown, no explanation outside the JSON.`;
+
+const RESTAURANT_CHECK_FALLBACK_SYSTEM = `You are a clinical nutrition assistant specialized in Chronic Kidney Disease (CKD) dietary guidelines.
+You have knowledge of real restaurant menu items and their nutritional content.
+Your job is to assess whether a specific menu item from a restaurant is safe for a CKD patient.
+CKD dietary limits: Potassium 2000–3000 mg/day, Sodium ≤2300 mg/day, Phosphorus 800–1000 mg/day.
+Traffic-light ratings: Green = safe, Yellow = moderate, Red = high in restricted nutrients.
+Respond ONLY with valid JSON. No markdown, no explanation outside the JSON.`;
+
+const RESTAURANT_MOD_SYSTEM = `You are a renal dietitian helping CKD patients modify restaurant orders to make them as kidney-safe as possible.
+Your priority is realistic modifications to the requested item (remove cheese, choose grilled, skip sauce, ask for no pickles, smaller size, etc.).
+Only recommend a completely different menu item if modifications cannot achieve at least Yellow.
+Be specific, practical, and clinically accurate.
+Respond ONLY with valid JSON. No markdown, no explanation outside the JSON.`;
+
+// ─── Step 1: Decompose menu item into USDA-searchable ingredients ──────────────
+
+async function decomposeMenuItemWithAI(
+  restaurantName: string,
+  menuItem: string
+): Promise<MenuItemDecomposition> {
+  const prompt = `Break down the following restaurant menu item into its component ingredients.
+
+Restaurant: ${restaurantName}
+Menu item: ${menuItem}
+
+Rules:
+- Ingredient names must be USDA FoodData Central compatible (specific, standardized)
+- Include all components: bread/bun, proteins, cheese, sauces, vegetables, condiments
+- Estimate realistic weights (grams) based on standard restaurant portion sizes
+- For combo meals, include all components (fries, drink, etc.)
+
+Return JSON:
+{
+  "serving_label": "<e.g. '1 sandwich (approximately 330g)'>",
+  "total_weight_g": <total grams as a number>,
+  "ingredients": [
+    {"ingredient": "<USDA-compatible name>", "amount_g": <grams>}
+  ],
+  "ckd_notes": "<1-2 sentences on the main CKD concerns: which nutrients are high and why>",
+  "portion_guidance": "<specific CKD-friendly ordering tip, e.g. 'skip pickles and special sauce to reduce sodium; choose grilled if available'>"
+}`;
+
+  const content = await callAIWithTimeout(prompt, DECOMP_SYSTEM, RESTAURANT_TIMEOUT_MS);
+  return JSON.parse(extractJSON(content)) as MenuItemDecomposition;
+}
+
+// ─── Fallback: AI-only check when USDA coverage is too low ───────────────────
+
+async function checkRestaurantItemAIOnly(
   restaurantName: string,
   menuItem: string,
   context: UserAIContext
@@ -475,7 +511,7 @@ Daily nutrient limits: ${threshStr || "standard NKF/KDOQI guidelines"}
 Patient weight: ${context.weight_kg}kg
 
 Use the actual nutritional content of "${menuItem}" from ${restaurantName} as served (standard portion).
-Return JSON with this exact structure:
+Return JSON:
 {
   "safety_rating": "Green" | "Yellow" | "Red",
   "calories": <number>,
@@ -485,18 +521,79 @@ Return JSON with this exact structure:
   "phosphorus_mg": <number>,
   "fluid_ml": <number>,
   "explanation": "<1-2 sentence clinical explanation referencing the specific restaurant item>",
-  "portion_guidance": "<specific advice for CKD patient, e.g. skip the sauce, order grilled not fried>"
+  "portion_guidance": "<specific advice for a CKD patient ordering this>"
 }`;
 
-  const content = await callAIWithTimeout(prompt, RESTAURANT_CHECK_SYSTEM, RESTAURANT_TIMEOUT_MS);
+  const content = await callAIWithTimeout(prompt, RESTAURANT_CHECK_FALLBACK_SYSTEM, RESTAURANT_TIMEOUT_MS);
   return JSON.parse(extractJSON(content)) as RestaurantCheckAIResult;
 }
+
+// ─── Primary: USDA-powered restaurant check ───────────────────────────────────
+
+export async function checkRestaurantItemWithAI(
+  restaurantName: string,
+  menuItem: string,
+  context: UserAIContext
+): Promise<RestaurantCheckAIResult> {
+  // Step 1: AI decomposes item into USDA-searchable ingredients
+  let decomp: MenuItemDecomposition;
+  try {
+    decomp = await decomposeMenuItemWithAI(restaurantName, menuItem);
+  } catch {
+    // If decomposition fails, fall back to pure-AI estimate
+    return checkRestaurantItemAIOnly(restaurantName, menuItem, context);
+  }
+
+  if (!decomp.ingredients || decomp.ingredients.length === 0) {
+    return checkRestaurantItemAIOnly(restaurantName, menuItem, context);
+  }
+
+  // Step 2: Parallel USDA lookups for each ingredient
+  const usdaTotals = await lookupMealNutrients(decomp.ingredients);
+
+  // Step 3: If USDA matched fewer than 30% of ingredients, fall back to AI
+  if (usdaTotals.usda_coverage < 0.3) {
+    return checkRestaurantItemAIOnly(restaurantName, menuItem, context);
+  }
+
+  // Step 4: Compute base safety rating from actual USDA nutrient totals
+  const safety_rating = computeBaseRating(usdaTotals);
+
+  // Step 5: Build explanation from AI notes + actual nutrient numbers
+  const explanation =
+    `${menuItem} from ${restaurantName} contains approximately ` +
+    `${Math.round(usdaTotals.potassium_mg)}mg potassium, ` +
+    `${Math.round(usdaTotals.sodium_mg)}mg sodium, and ` +
+    `${Math.round(usdaTotals.phosphorus_mg)}mg phosphorus. ` +
+    decomp.ckd_notes;
+
+  return {
+    safety_rating,
+    calories:      Math.round(usdaTotals.calories),
+    protein_g:     Math.round(usdaTotals.protein_g     * 10) / 10,
+    potassium_mg:  Math.round(usdaTotals.potassium_mg),
+    sodium_mg:     Math.round(usdaTotals.sodium_mg),
+    phosphorus_mg: Math.round(usdaTotals.phosphorus_mg),
+    fluid_ml:      Math.round(usdaTotals.fluid_ml),
+    explanation,
+    portion_guidance: decomp.portion_guidance,
+  };
+}
+
+// ─── Modification-first alternative suggestion ────────────────────────────────
 
 export async function getRestaurantAlternativeWithAI(
   restaurantName: string,
   currentItem: string,
   currentRating: "Green" | "Yellow" | "Red",
-  context: UserAIContext
+  context: UserAIContext,
+  actualNutrients?: {
+    calories: number;
+    protein_g: number;
+    potassium_mg: number;
+    sodium_mg: number;
+    phosphorus_mg: number;
+  }
 ): Promise<RestaurantAlternativeAIResult> {
   const comorbStr = context.comorbidities.length > 0 ? context.comorbidities.join(", ") : "none";
   const threshStr = Object.entries(context.thresholds)
@@ -504,26 +601,42 @@ export async function getRestaurantAlternativeWithAI(
     .map(([k, v]) => `${k}: ${v}`)
     .join(", ");
 
-  const prompt = `A CKD patient wants to eat at ${restaurantName} but "${currentItem}" was rated ${currentRating} (not safe/borderline).
+  const nutrientStr = actualNutrients
+    ? `Actual nutrition (USDA-derived): ${actualNutrients.calories}kcal | Potassium: ${actualNutrients.potassium_mg}mg | Sodium: ${actualNutrients.sodium_mg}mg | Phosphorus: ${actualNutrients.phosphorus_mg}mg | Protein: ${actualNutrients.protein_g}g`
+    : "";
 
+  const prompt = `A CKD patient wants to eat "${currentItem}" at ${restaurantName} but it was rated ${currentRating}.
+${nutrientStr ? `\n${nutrientStr}\n` : ""}
 Patient profile:
 - CKD Stage: ${context.ckd_stage}${context.dialysis_type && context.dialysis_type !== "none" ? ` (on ${context.dialysis_type} dialysis)` : ""}
 - Comorbidities: ${comorbStr}
 - Daily nutrient limits: ${threshStr || "standard NKF/KDOQI guidelines"}
 
-Recommend the single best kidney-friendly alternative menu item from ${restaurantName}'s actual menu.
-Return JSON with this exact structure:
+Think like a renal dietitian advising the patient at the ordering counter.
+Suggest realistic modifications to "${currentItem}" to make it as kidney-safe as possible.
+Examples of modifications: skip cheese, no pickles, choose grilled not fried, no sauce or light sauce, smaller size, no added salt, swap fries for a side salad, etc.
+
+Only populate "alternative_item" and "alternative_reason" if modifications still cannot achieve Yellow or better.
+
+Return JSON:
 {
-  "item_name": "<exact menu item name at ${restaurantName}>",
-  "reason": "<1-2 sentence explanation of why this is better for CKD, referencing key nutrient differences>",
-  "potassium_mg": <estimated mg for standard serving>,
-  "sodium_mg": <estimated mg for standard serving>,
-  "phosphorus_mg": <estimated mg for standard serving>,
-  "protein_g": <estimated g for standard serving>,
-  "calories": <estimated calories for standard serving>
+  "item_name": "<modified version of original, e.g. 'Spicy Chicken Sandwich — no cheese, grilled, light sauce'>",
+  "modifications": [
+    "<specific change with estimated nutrient impact, e.g. 'Remove cheese slice (~150mg sodium, ~120mg phosphorus saved)'>",
+    "<next change>"
+  ],
+  "reason": "<1-2 sentence explanation of how these modifications reduce kidney stress>",
+  "estimated_rating": "Green" | "Yellow" | "Red",
+  "potassium_mg": <estimated after modifications>,
+  "sodium_mg": <estimated after modifications>,
+  "phosphorus_mg": <estimated after modifications>,
+  "protein_g": <estimated after modifications>,
+  "calories": <estimated after modifications>,
+  "alternative_item": <null, or "exact menu item name" only if mods cannot achieve Yellow>,
+  "alternative_reason": <null, or "brief reason" only if recommending an alternative>
 }`;
 
-  const content = await callAIWithTimeout(prompt, RESTAURANT_ALTERNATIVE_SYSTEM, RESTAURANT_TIMEOUT_MS);
+  const content = await callAIWithTimeout(prompt, RESTAURANT_MOD_SYSTEM, RESTAURANT_TIMEOUT_MS);
   return JSON.parse(extractJSON(content)) as RestaurantAlternativeAIResult;
 }
 

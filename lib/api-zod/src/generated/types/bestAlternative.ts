@@ -5,10 +5,21 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { BestAlternativeEstimatedRating } from "./bestAlternativeEstimatedRating";
 
 export interface BestAlternative {
+  /** Modified version of the original item, or alternative item name if modifications are insufficient */
   item_name: string;
+  /** Explanation of why these changes improve CKD safety */
   reason: string;
+  /** Specific modifications to make to the original item (remove cheese, choose grilled, etc.) */
+  modifications?: string[] | null;
+  /** Estimated safety rating after applying modifications */
+  estimated_rating?: BestAlternativeEstimatedRating;
+  /** A different menu item to order instead, only populated when modifications alone are insufficient */
+  alternative_item?: string | null;
+  /** Why the alternative item is a better choice for CKD */
+  alternative_reason?: string | null;
   potassium_mg?: number | null;
   sodium_mg?: number | null;
   phosphorus_mg?: number | null;

@@ -10,6 +10,7 @@ export * from "./addComorbidityRequest";
 export * from "./addComorbidityRequestSeverity";
 export * from "./addExclusionRequest";
 export * from "./bestAlternative";
+export * from "./bestAlternativeEstimatedRating";
 export * from "./comorbidity";
 export * from "./comorbiditySeverity";
 export * from "./createDailyLogRequest";

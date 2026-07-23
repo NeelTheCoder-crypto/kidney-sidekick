@@ -524,8 +524,29 @@ components:
       properties:
         item_name:
           type: string
+          description: Modified version of the original item, or alternative item name if modifications are insufficient
         reason:
           type: string
+          description: Explanation of why these changes improve CKD safety
+        modifications:
+          type: array
+          items:
+            type: string
+          nullable: true
+          description: Specific modifications to make to the original item (remove cheese, choose grilled, etc.)
+        estimated_rating:
+          type: string
+          enum: [Green, Yellow, Red]
+          nullable: true
+          description: Estimated safety rating after applying modifications
+        alternative_item:
+          type: string
+          nullable: true
+          description: A different menu item to order instead, only populated when modifications alone are insufficient
+        alternative_reason:
+          type: string
+          nullable: true
+          description: Why the alternative item is a better choice for CKD
         potassium_mg:
           type: number
           nullable: true
