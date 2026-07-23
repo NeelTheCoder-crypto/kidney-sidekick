@@ -1,0 +1,121 @@
+I want to add a new feature to Kidney Sidekick called "Daily Kidney Guidance."
+
+The goal is to make Kidney Sidekick different from other nutrition apps by not only rating foods, but helping CKD patients decide what to eat based on everything they have eaten today.
+
+Do not create a new database. Use the existing:
+- User profile data
+- CKD stage
+- Dialysis status
+- Nutrient thresholds
+- Food logs
+- Restaurant checker results
+- Existing Maker-Checker system
+
+Feature behavior:
+
+When a user checks a food or restaurant item:
+
+1. After the existing Food Checker/Restaurant Checker completes:
+   - Take the nutrient values of the selected food.
+   - Combine them with the user's logged foods for today.
+   - Calculate projected daily totals.
+
+2. Determine:
+   - Which nutrients are closest to exceeding limits.
+   - Which nutrients are the main concern for this user today.
+   - How much room remains for the rest of the day.
+
+3. Add an AI recommendation step.
+
+The AI should act like a CKD nutrition assistant.
+
+The AI goal:
+"Help the user get as close to a Green rating as possible while preserving the user's original food preference."
+
+The AI should prioritize:
+
+1. Modifying the current meal first:
+   Examples:
+   - Remove cheese
+   - Reduce sauce
+   - Choose grilled instead of fried
+   - Reduce portion size
+   - Change sides/drinks
+
+2. If modifications are not enough:
+   - Suggest similar menu items from the same restaurant.
+   - Keep recommendations realistic and commonly available.
+
+3. Suggest what the user should eat for the rest of the day based on remaining nutrients.
+
+The recommendation should consider:
+- Sodium
+- Potassium
+- Phosphorus
+- Protein
+- Fluid
+- Calories
+
+Do not give generic advice.
+Use the user's actual remaining daily limits.
+
+Example:
+
+User checks:
+McDonald's Big Mac
+
+Current:
+Red
+
+AI output:
+
+Current concern:
+High sodium and phosphorus
+
+Try these changes:
+- Remove cheese
+- Use less sauce
+- Replace fries with apple slices
+
+Estimated improvement:
+Red → Yellow
+
+If choosing another item:
+Recommend:
+Hamburger + apple slices
+
+For later today:
+Recommend foods lower in sodium/phosphorus because the user has limited remaining allowance.
+
+Create a new API endpoint:
+
+POST /api/food/daily-guidance
+
+Input:
+- user profile
+- today's logged nutrients
+- current food nutrient values
+- current rating
+- restaurant information if applicable
+
+Output JSON:
+
+{
+  "main_concerns": [],
+  "meal_modifications": [],
+  "better_alternative": "",
+  "estimated_improved_rating": "",
+  "remaining_daily_budget": {},
+  "next_meal_suggestions": [],
+  "explanation": ""
+}
+
+Integrate this response into the existing FoodResultCard.
+
+Add a new section:
+
+"🩺 Kidney Sidekick Recommendation"
+
+Only show it for Yellow and Red foods.
+
+Keep the existing Food Checker and Maker-Checker logic unchanged.
