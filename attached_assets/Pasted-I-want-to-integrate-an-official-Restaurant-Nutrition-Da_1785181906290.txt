@@ -1,0 +1,256 @@
+I want to integrate an official Restaurant Nutrition Database into Kidney Sidekick.
+
+IMPORTANT:
+Do NOT rewrite any existing features.
+
+This feature must integrate with the current architecture, including:
+
+- Restaurant Checker
+- Food Checker
+- Maker-Checker
+- Daily Guidance
+- Meal Optimization
+- Meal Planner
+- Food Logging
+
+These systems are already working and should continue to function exactly as they do now.
+
+=========================================================
+DATABASE
+=========================================================
+
+The restaurant nutrition database has already been created.
+
+It currently contains these restaurants:
+
+- Chick-fil-A
+- Bojangles
+- McDonald's
+- Chipotle
+- Subway
+- Taco Bell
+- Shake Shack
+- Starbucks
+
+Each restaurant currently exists as its own table.
+
+Each row contains one menu item.
+
+Required columns include:
+
+Restaurant
+Category
+Menu Item
+Serving Size
+
+Calories
+Protein_g
+Carbohydrates_g
+Fat_g
+Sodium_mg
+Potassium_mg
+Phosphorus_mg
+
+Nutrition_Source
+Estimated_Fields
+
+Additional columns may exist and should also be returned if available.
+
+=========================================================
+SEARCH WORKFLOW
+=========================================================
+
+When a user performs a Restaurant Check:
+
+1. Search the correct restaurant table.
+
+2. Search menu items using:
+
+- case insensitive matching
+- trimmed whitespace
+- punctuation insensitive matching
+- partial/fuzzy matching
+
+Examples:
+
+Big Mac
+
+big mac
+
+BIG MAC
+
+should all return the same menu item.
+
+If multiple matches exist:
+
+Return the closest match.
+
+=========================================================
+WHEN A MATCH IS FOUND
+=========================================================
+
+Use the nutrition values from the database.
+
+These values become the nutrient values used throughout the app.
+
+If EVERY required nutrient exists:
+
+Skip all AI nutrition estimation.
+
+Immediately continue into:
+
+Maker-Checker
+
+↓
+
+Daily Guidance
+
+↓
+
+Meal Optimization
+
+↓
+
+FoodResultCard
+
+=========================================================
+MISSING REQUIRED NUTRIENTS
+=========================================================
+
+If one or more required nutrients are missing:
+
+ONLY estimate those missing nutrients.
+
+Never overwrite official values.
+
+Example:
+
+Calories -> Official
+
+Protein -> Official
+
+Sodium -> Official
+
+Potassium -> Official
+
+Phosphorus -> Missing
+
+Only estimate phosphorus.
+
+Use the existing AI estimation system already implemented in the app.
+
+Merge the estimated nutrient with the official values before sending to the Maker-Checker.
+
+=========================================================
+NO MATCH FOUND
+=========================================================
+
+If no menu item is found:
+
+Use the existing Restaurant AI workflow.
+
+The existing workflow already:
+
+- identifies ingredients
+- estimates nutrients
+- runs Maker-Checker
+- runs Daily Guidance
+- runs Meal Optimization
+
+Do not change that behavior.
+
+=========================================================
+FOOD RESULT CARD
+=========================================================
+
+Do not redesign the existing UI.
+
+Simply add one new section.
+
+Nutrition Source
+
+Possible values:
+
+Official Restaurant Database
+
+Official + AI Estimated Nutrients
+
+AI Estimated
+
+Everything else should remain exactly the same.
+
+=========================================================
+LOGGING
+=========================================================
+
+Whether the nutrients came from:
+
+Official Database
+
+or
+
+AI
+
+logging should work exactly the same.
+
+Both:
+
+Log Original Food
+
+and
+
+Log Recommended Version
+
+should continue functioning without modification.
+
+=========================================================
+ERROR HANDLING
+=========================================================
+
+If the restaurant database cannot be reached:
+
+Automatically fall back to the AI estimation workflow.
+
+The user should still receive a complete restaurant analysis.
+
+=========================================================
+CODE STRUCTURE
+=========================================================
+
+Create a Restaurant Nutrition Provider.
+
+The Restaurant Checker should not know where the nutrition comes from.
+
+Instead it should simply request:
+
+getRestaurantNutrition(restaurantName, menuItem)
+
+The provider should internally determine whether to:
+
+1. Read from the restaurant database
+
+2. Estimate missing nutrients
+
+3. Fall back to AI
+
+The provider should return one normalized nutrition object regardless of source.
+
+=========================================================
+SUCCESS CRITERIA
+=========================================================
+
+The Restaurant Checker should feel identical to the user.
+
+The only difference is:
+
+Official nutrition is automatically used whenever available.
+
+AI is used only for:
+
+- missing required nutrients
+
+or
+
+- restaurants/menu items that do not exist in the database.
+
+The implementation should be modular, maintainable, and easy to extend as additional restaurant tables are added.

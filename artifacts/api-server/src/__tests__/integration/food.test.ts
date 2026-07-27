@@ -35,6 +35,12 @@ vi.mock("../../lib/makerChecker.js", () => ({
   makerCheckerMeal: vi.fn(),
 }));
 
+// Default: DB returns not-found so existing tests exercise the AI path unchanged.
+// Individual tests override this mock for DB-specific coverage.
+vi.mock("../../lib/restaurantDb.js", () => ({
+  getRestaurantNutrition: vi.fn().mockResolvedValue({ found: false }),
+}));
+
 beforeAll(() => {
   process.env["NODE_ENV"] = "test";
 });
@@ -112,7 +118,7 @@ describe("POST /api/food/check", () => {
 });
 
 describe("POST /api/food/restaurant-check", () => {
-  it("returns a valid RestaurantCheckResponse for a known restaurant item (unauthenticated)", async () => {
+  it("returns a valid RestaurantCheckResponse for a known restaurant item (unauthenticated, AI path)", async () => {
     const res = await request(app)
       .post("/api/food/restaurant-check")
       .send({ restaurant_name: "Chick-fil-A", menu_item: "Grilled Nuggets" });
@@ -146,7 +152,7 @@ describe("POST /api/food/restaurant-check", () => {
     expect(res.status).toBe(400);
   });
 
-  it("returns best_alternative when rating is Yellow", async () => {
+  it("returns best_alternative when rating is Yellow (AI path)", async () => {
     const { checkRestaurantItemWithAI, getRestaurantAlternativeWithAI } = await import("../../lib/ai.js");
 
     vi.mocked(checkRestaurantItemWithAI).mockResolvedValueOnce({
@@ -183,5 +189,263 @@ describe("POST /api/food/restaurant-check", () => {
     expect(res.body.safety_rating).toBe("Yellow");
     expect(res.body.best_alternative).not.toBeNull();
     expect(typeof res.body.best_alternative.item_name).toBe("string");
+  });
+
+  it("returns official nutrition data and skips AI when all required nutrients are in DB", async () => {
+    const { getRestaurantNutrition } = await import("../../lib/restaurantDb.js");
+    const { checkRestaurantItemWithAI } = await import("../../lib/ai.js");
+
+    vi.mocked(getRestaurantNutrition).mockResolvedValueOnce({
+      found: true,
+      restaurant: "McDonald's",
+      menu_item: "Big Mac",
+      serving_size: "1 sandwich (198g)",
+      calories: 550,
+      protein_g: 25,
+      carbohydrates_g: 46,
+      fat_g: 30,
+      sodium_mg: 1010,
+      potassium_mg: 400,
+      phosphorus_mg: 260,
+      fluid_ml: null,
+      nutrition_source: "Official Restaurant Database",
+      estimated_fields: [],
+    });
+
+    const aiSpy = vi.mocked(checkRestaurantItemWithAI);
+    const callsBefore = aiSpy.mock.calls.length;
+
+    const res = await request(app)
+      .post("/api/food/restaurant-check")
+      .send({ restaurant_name: "McDonald's", menu_item: "Big Mac" });
+
+    expect(res.status).toBe(200);
+
+    const parsed = RestaurantCheckResponse.safeParse(res.body);
+    expect(parsed.success, `Zod parse failed: ${JSON.stringify(parsed.error?.issues)}`).toBe(true);
+
+    // AI should NOT have been called — all required nutrients are present in DB
+    expect(aiSpy.mock.calls.length).toBe(callsBefore);
+
+    expect(res.body.ai_generated).toBe(false);
+    expect(res.body.nutrition_source).toBe("Official Restaurant Database");
+    expect(res.body.nutrient_breakdown.sodium_mg).toBe(1010);
+    expect(res.body.nutrient_breakdown.potassium_mg).toBe(400);
+    expect(res.body.nutrient_breakdown.phosphorus_mg).toBe(260);
+  });
+
+  it("fills in missing nutrients from AI when DB row is partial", async () => {
+    const { getRestaurantNutrition } = await import("../../lib/restaurantDb.js");
+    const { checkRestaurantItemWithAI } = await import("../../lib/ai.js");
+
+    // Partial row: missing protein_g
+    vi.mocked(getRestaurantNutrition).mockResolvedValueOnce({
+      found: true,
+      restaurant: "McDonald's",
+      menu_item: "McDouble",
+      serving_size: "1 sandwich (177g)",
+      calories: 400,
+      protein_g: null,   // missing — AI should fill
+      carbohydrates_g: 35,
+      fat_g: 20,
+      sodium_mg: 850,
+      potassium_mg: 330,
+      phosphorus_mg: 230,
+      fluid_ml: null,
+      nutrition_source: "Official + AI Estimated Nutrients",
+      estimated_fields: ["protein_g"],
+    });
+
+    vi.mocked(checkRestaurantItemWithAI).mockResolvedValueOnce({
+      safety_rating: "Yellow",
+      calories: 400,
+      protein_g: 22,
+      potassium_mg: 330,
+      sodium_mg: 850,
+      phosphorus_mg: 230,
+      fluid_ml: 0,
+      explanation: "AI-filled explanation.",
+      portion_guidance: "AI-filled guidance.",
+    });
+
+    const res = await request(app)
+      .post("/api/food/restaurant-check")
+      .send({ restaurant_name: "McDonald's", menu_item: "McDouble" });
+
+    expect(res.status).toBe(200);
+
+    const parsed = RestaurantCheckResponse.safeParse(res.body);
+    expect(parsed.success, `Zod parse failed: ${JSON.stringify(parsed.error?.issues)}`).toBe(true);
+
+    expect(res.body.nutrition_source).toBe("Official + AI Estimated Nutrients");
+    expect(res.body.ai_generated).toBe(true);
+    // Official DB values must not be overwritten
+    expect(res.body.nutrient_breakdown.sodium_mg).toBe(850);
+    expect(res.body.nutrient_breakdown.potassium_mg).toBe(330);
+    // AI-filled value should be present
+    expect(res.body.nutrient_breakdown.protein_g).toBe(22);
+  });
+
+  it("falls back to full AI workflow when DB partial row and AI fill fails", async () => {
+    const { getRestaurantNutrition } = await import("../../lib/restaurantDb.js");
+    const { checkRestaurantItemWithAI } = await import("../../lib/ai.js");
+
+    // DB row is missing a required nutrient
+    vi.mocked(getRestaurantNutrition).mockResolvedValueOnce({
+      found: true,
+      restaurant: "McDonald's",
+      menu_item: "Quarter Pounder",
+      serving_size: null,
+      calories: 520,
+      protein_g: null,   // missing
+      carbohydrates_g: null,
+      fat_g: null,
+      sodium_mg: 1110,
+      potassium_mg: null, // also missing
+      phosphorus_mg: null, // also missing
+      fluid_ml: null,
+      nutrition_source: "Official + AI Estimated Nutrients",
+      estimated_fields: ["protein_g", "potassium_mg", "phosphorus_mg"],
+    });
+
+    // First call: AI fill attempt — simulate failure
+    vi.mocked(checkRestaurantItemWithAI)
+      .mockRejectedValueOnce(new Error("AI timeout"))
+      // Second call: full AI fallback
+      .mockResolvedValueOnce({
+        safety_rating: "Yellow",
+        calories: 520,
+        protein_g: 30,
+        potassium_mg: 500,
+        sodium_mg: 1110,
+        phosphorus_mg: 270,
+        fluid_ml: 0,
+        explanation: "AI fallback explanation.",
+        portion_guidance: "AI fallback guidance.",
+      });
+
+    const res = await request(app)
+      .post("/api/food/restaurant-check")
+      .send({ restaurant_name: "McDonald's", menu_item: "Quarter Pounder" });
+
+    expect(res.status).toBe(200);
+
+    const parsed = RestaurantCheckResponse.safeParse(res.body);
+    expect(parsed.success, `Zod parse failed: ${JSON.stringify(parsed.error?.issues)}`).toBe(true);
+
+    // Falls back to AI — nutrition_source is AI Estimated
+    expect(res.body.nutrition_source).toBe("AI Estimated");
+    expect(res.body.ai_generated).toBe(true);
+  });
+
+  it("falls back to full AI workflow when DB partial row is missing calories/protein and AI fill fails", async () => {
+    const { getRestaurantNutrition } = await import("../../lib/restaurantDb.js");
+    const { checkRestaurantItemWithAI } = await import("../../lib/ai.js");
+
+    // DB row has rating nutrients but missing calories and protein
+    vi.mocked(getRestaurantNutrition).mockResolvedValueOnce({
+      found: true,
+      restaurant: "McDonald's",
+      menu_item: "Filet-O-Fish",
+      serving_size: null,
+      calories: null,    // missing
+      protein_g: null,   // missing
+      carbohydrates_g: null,
+      fat_g: null,
+      sodium_mg: 560,
+      potassium_mg: 230,
+      phosphorus_mg: 190,
+      fluid_ml: null,
+      nutrition_source: "Official + AI Estimated Nutrients",
+      estimated_fields: ["calories", "protein_g"],
+    });
+
+    // AI fill attempt fails
+    vi.mocked(checkRestaurantItemWithAI)
+      .mockRejectedValueOnce(new Error("AI unavailable"))
+      // Full AI fallback succeeds
+      .mockResolvedValueOnce({
+        safety_rating: "Green",
+        calories: 390,
+        protein_g: 15,
+        potassium_mg: 230,
+        sodium_mg: 560,
+        phosphorus_mg: 190,
+        fluid_ml: 0,
+        explanation: "Fallback explanation.",
+        portion_guidance: "Fallback guidance.",
+      });
+
+    const res = await request(app)
+      .post("/api/food/restaurant-check")
+      .send({ restaurant_name: "McDonald's", menu_item: "Filet-O-Fish" });
+
+    expect(res.status).toBe(200);
+
+    const parsed = RestaurantCheckResponse.safeParse(res.body);
+    expect(parsed.success, `Zod parse failed: ${JSON.stringify(parsed.error?.issues)}`).toBe(true);
+
+    // Must fall back to full AI — not the partial DB path
+    expect(res.body.nutrition_source).toBe("AI Estimated");
+    expect(res.body.ai_generated).toBe(true);
+    // Full nutrient set should be present from AI fallback
+    expect(res.body.nutrient_breakdown.calories).toBe(390);
+    expect(res.body.nutrient_breakdown.protein_g).toBe(15);
+  });
+
+  it("generates sodium/potassium/phosphorus warnings for unauthenticated DB-hit with high nutrients", async () => {
+    const { getRestaurantNutrition } = await import("../../lib/restaurantDb.js");
+
+    // All required nutrients present, sodium and phosphorus well above 50% of typical daily limits
+    vi.mocked(getRestaurantNutrition).mockResolvedValueOnce({
+      found: true,
+      restaurant: "Taco Bell",
+      menu_item: "Crunchwrap Supreme",
+      serving_size: "1 item (254g)",
+      calories: 530,
+      protein_g: 17,
+      carbohydrates_g: 71,
+      fat_g: 21,
+      sodium_mg: 1370,   // >50% of 2300mg daily limit
+      potassium_mg: 380,
+      phosphorus_mg: 490, // >50% of 900mg daily limit
+      fluid_ml: null,
+      nutrition_source: "Official Restaurant Database",
+      estimated_fields: [],
+    });
+
+    const res = await request(app)
+      .post("/api/food/restaurant-check")
+      .send({ restaurant_name: "Taco Bell", menu_item: "Crunchwrap Supreme" });
+      // no Authorization header — unauthenticated
+
+    expect(res.status).toBe(200);
+
+    const parsed = RestaurantCheckResponse.safeParse(res.body);
+    expect(parsed.success, `Zod parse failed: ${JSON.stringify(parsed.error?.issues)}`).toBe(true);
+
+    expect(res.body.nutrition_source).toBe("Official Restaurant Database");
+    expect(res.body.ai_generated).toBe(false);
+    // At least one warning should have been generated for the high nutrient values
+    expect(Array.isArray(res.body.warnings)).toBe(true);
+    expect(res.body.warnings.length).toBeGreaterThan(0);
+    // Specifically sodium and phosphorus should trigger warnings
+    const warningText = res.body.warnings.join(" ").toLowerCase();
+    expect(warningText).toMatch(/sodium|phosphorus/);
+  });
+
+  it("falls back to full AI workflow when restaurant is not in the DB", async () => {
+    // Default mock returns { found: false } — already set at top of describe block
+    const res = await request(app)
+      .post("/api/food/restaurant-check")
+      .send({ restaurant_name: "Wendy's", menu_item: "Baconator" });
+
+    expect(res.status).toBe(200);
+
+    const parsed = RestaurantCheckResponse.safeParse(res.body);
+    expect(parsed.success, `Zod parse failed: ${JSON.stringify(parsed.error?.issues)}`).toBe(true);
+
+    expect(res.body.nutrition_source).toBe("AI Estimated");
+    expect(res.body.ai_generated).toBe(true);
   });
 });

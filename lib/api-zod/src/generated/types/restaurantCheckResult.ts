@@ -7,6 +7,7 @@
  */
 import type { BestAlternative } from "./bestAlternative";
 import type { NutrientBreakdown } from "./nutrientBreakdown";
+import type { RestaurantCheckResultNutritionSource } from "./restaurantCheckResultNutritionSource";
 import type { RestaurantCheckResultSafetyRating } from "./restaurantCheckResultSafetyRating";
 
 export interface RestaurantCheckResult {
@@ -20,4 +21,6 @@ export interface RestaurantCheckResult {
   warnings: string[];
   ai_generated: boolean;
   best_alternative?: BestAlternative | null;
+  /** Indicates the origin of the nutrient data for this restaurant check */
+  nutrition_source?: RestaurantCheckResultNutritionSource;
 }

@@ -83,6 +83,7 @@ export * from "./postThresholdsResponse";
 export * from "./remainingDailyBudget";
 export * from "./restaurantCheckRequest";
 export * from "./restaurantCheckResult";
+export * from "./restaurantCheckResultNutritionSource";
 export * from "./restaurantCheckResultSafetyRating";
 export * from "./thresholdSuggestion";
 export * from "./updatePreferencesRequest";

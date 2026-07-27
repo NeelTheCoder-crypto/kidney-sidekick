@@ -11,6 +11,8 @@ import { verifyToken } from "../middlewares/auth";
 import { checkFoodWithAI, checkRestaurantItemWithAI, getRestaurantAlternativeWithAI } from "../lib/ai";
 import { getUserAIContext } from "../lib/userContext";
 import { makerCheckerFoodCheck } from "../lib/makerChecker";
+import { getRestaurantNutrition } from "../lib/restaurantDb";
+import type { NutritionSource } from "../lib/restaurantDb";
 import { validateAndRespond, FoodCheckResponseSchema, RestaurantCheckResponseSchema } from "../lib/responseValidation";
 
 import { FOOD_DATABASE, FoodEntry, SafetyRating, scaleNutrients, findFood } from "@workspace/food-db";
@@ -337,6 +339,166 @@ router.post("/food/restaurant-check", async (req, res) => {
     return;
   }
 
+  // ── Step 1: Try official restaurant nutrition DB first ──────────────────────
+  const dbLookup = await getRestaurantNutrition(restaurant_name, menu_item);
+
+  if (dbLookup.found) {
+    // We have official data — merge with AI only for missing fields
+    const db = dbLookup;
+
+    // All required nutrients — any missing one triggers AI backfill
+    const REQUIRED_NUTRIENTS_KEYS = ["calories", "protein_g", "potassium_mg", "sodium_mg", "phosphorus_mg"] as const;
+    const allRequiredPresent = REQUIRED_NUTRIENTS_KEYS.every((k) => db[k] != null);
+
+    // Nutrients assembled from DB (null means not in DB — never use 0 as a sentinel)
+    let mergedNutrients: {
+      calories: number | null;
+      protein_g: number | null;
+      potassium_mg: number | null;
+      sodium_mg: number | null;
+      phosphorus_mg: number | null;
+      fluid_ml: number | null;
+    } = {
+      calories:      db.calories      ?? null,
+      protein_g:     db.protein_g     ?? null,
+      potassium_mg:  db.potassium_mg  ?? null,
+      sodium_mg:     db.sodium_mg     ?? null,
+      phosphorus_mg: db.phosphorus_mg ?? null,
+      fluid_ml:      db.fluid_ml      ?? null,
+    };
+
+    let nutritionSource: NutritionSource = db.nutrition_source;
+    let portionGuidance = db.serving_size
+      ? `Official serving size: ${db.serving_size}. Consult your renal dietitian for personalized portion advice.`
+      : "Consult your renal dietitian for personalized portion advice.";
+    let explanation = `Official nutrition data for ${db.menu_item} at ${db.restaurant}.`;
+    let aiGeneratedFlag = false;
+
+    if (!allRequiredPresent) {
+      // Partial match — attempt AI fill for any missing required nutrient.
+      // If AI fill fails, fall through to the full AI workflow to avoid computing a
+      // safety rating from incomplete data.
+      let aiResult;
+      try {
+        aiResult = await checkRestaurantItemWithAI(restaurant_name, menu_item, aiContext);
+      } catch {
+        aiResult = null;
+      }
+
+      if (!aiResult) {
+        // AI fill failed — required nutrients remain null.
+        // The guard below will catch this and fall through to the full AI workflow.
+      } else {
+        // Merge: official DB values take precedence; AI fills only the gaps
+        if (mergedNutrients.calories      == null) mergedNutrients.calories      = aiResult.calories;
+        if (mergedNutrients.protein_g     == null) mergedNutrients.protein_g     = aiResult.protein_g;
+        if (mergedNutrients.potassium_mg  == null) mergedNutrients.potassium_mg  = aiResult.potassium_mg;
+        if (mergedNutrients.sodium_mg     == null) mergedNutrients.sodium_mg     = aiResult.sodium_mg;
+        if (mergedNutrients.phosphorus_mg == null) mergedNutrients.phosphorus_mg = aiResult.phosphorus_mg;
+        if (mergedNutrients.fluid_ml      == null) mergedNutrients.fluid_ml      = aiResult.fluid_ml;
+        portionGuidance = aiResult.portion_guidance;
+        explanation = aiResult.explanation;
+        aiGeneratedFlag = true;
+        nutritionSource = "Official + AI Estimated Nutrients";
+      }
+    }
+
+    // Only proceed with DB path if ALL required nutrients are now present (either from
+    // DB or successfully AI-filled). Any remaining null means the AI fill failed and we
+    // must fall through to the full AI workflow unconditionally.
+    if (
+      mergedNutrients.calories      != null &&
+      mergedNutrients.protein_g     != null &&
+      mergedNutrients.potassium_mg  != null &&
+      mergedNutrients.sodium_mg     != null &&
+      mergedNutrients.phosphorus_mg != null
+    ) {
+      const { computeBaseRating: rateNutrients } = await import("../lib/usda");
+      const baseRating = rateNutrients({
+        sodium_mg:     mergedNutrients.sodium_mg,
+        potassium_mg:  mergedNutrients.potassium_mg,
+        phosphorus_mg: mergedNutrients.phosphorus_mg,
+      });
+
+      let finalRating = baseRating;
+      let warnings: string[] = [];
+
+      if (userId) {
+        const checked = await makerCheckerFoodCheck(
+          userId,
+          baseRating,
+          {
+            protein_g:     mergedNutrients.protein_g     ?? undefined,
+            potassium_mg:  mergedNutrients.potassium_mg,
+            sodium_mg:     mergedNutrients.sodium_mg,
+            phosphorus_mg: mergedNutrients.phosphorus_mg,
+          },
+          thresholds,
+          todayTotals,
+          false
+        );
+        finalRating = checked.rating;
+        warnings = checked.warnings;
+      } else {
+        // Non-authenticated: flag items that use a large share of typical daily limits
+        const checkAnon = (label: string, amount: number, max: number) => {
+          if (amount / max > 0.5) {
+            warnings.push(`This item contains a significant portion of a typical daily ${label} limit`);
+          }
+        };
+        checkAnon("sodium",    mergedNutrients.sodium_mg,    2300);
+        checkAnon("potassium", mergedNutrients.potassium_mg, 2500);
+        checkAnon("phosphorus",mergedNutrients.phosphorus_mg, 900);
+      }
+
+      let best_alternative = null;
+      if (finalRating === "Yellow" || finalRating === "Red") {
+        try {
+          best_alternative = await getRestaurantAlternativeWithAI(
+            restaurant_name,
+            menu_item,
+            finalRating,
+            aiContext,
+            {
+              calories:      mergedNutrients.calories      ?? 0,
+              protein_g:     mergedNutrients.protein_g     ?? 0,
+              potassium_mg:  mergedNutrients.potassium_mg,
+              sodium_mg:     mergedNutrients.sodium_mg,
+              phosphorus_mg: mergedNutrients.phosphorus_mg,
+            }
+          );
+        } catch {
+          best_alternative = null;
+        }
+      }
+
+      validateAndRespond(req, res, RestaurantCheckResponseSchema, {
+        food_name: menu_item,
+        restaurant_name,
+        safety_rating: finalRating,
+        nutrient_breakdown: {
+          calories:      mergedNutrients.calories      ?? undefined,
+          protein_g:     mergedNutrients.protein_g     ?? undefined,
+          potassium_mg:  mergedNutrients.potassium_mg,
+          sodium_mg:     mergedNutrients.sodium_mg,
+          phosphorus_mg: mergedNutrients.phosphorus_mg,
+          fluid_ml:      mergedNutrients.fluid_ml      ?? undefined,
+        },
+        portion_guidance: portionGuidance,
+        explanation,
+        personalized: !!userId,
+        warnings,
+        ai_generated: aiGeneratedFlag,
+        best_alternative,
+        nutrition_source: nutritionSource,
+      });
+      return;
+    }
+    // If we land here, required rating nutrients are still null (AI fill failed on a partial
+    // DB row) — fall through to the full AI workflow below.
+  }
+
+  // ── Step 2: No DB match — run full AI workflow ──────────────────────────────
   try {
     const aiResult = await checkRestaurantItemWithAI(restaurant_name, menu_item, aiContext);
 
@@ -413,6 +575,7 @@ router.post("/food/restaurant-check", async (req, res) => {
       warnings,
       ai_generated: true,
       best_alternative,
+      nutrition_source: "AI Estimated",
     });
   } catch {
     res.status(500).json({

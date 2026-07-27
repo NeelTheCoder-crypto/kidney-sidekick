@@ -133,6 +133,16 @@ export const RestaurantCheckResponse = zod.object({
       calories: zod.number().nullish(),
     })
     .nullish(),
+  nutrition_source: zod
+    .enum([
+      "Official Restaurant Database",
+      "Official + AI Estimated Nutrients",
+      "AI Estimated",
+    ])
+    .nullish()
+    .describe(
+      "Indicates the origin of the nutrient data for this restaurant check",
+    ),
 });
 
 /**

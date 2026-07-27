@@ -647,6 +647,11 @@ components:
         best_alternative:
           $ref: "#/components/schemas/BestAlternative"
           nullable: true
+        nutrition_source:
+          type: string
+          enum: ["Official Restaurant Database", "Official + AI Estimated Nutrients", "AI Estimated"]
+          nullable: true
+          description: Indicates the origin of the nutrient data for this restaurant check
       required:
         - food_name
         - restaurant_name

@@ -46,6 +46,7 @@ export interface FoodCheckResult {
   ai_generated?: boolean;
   personalized?: boolean;
   best_alternative?: BestAlternative | null;
+  nutrition_source?: "Official Restaurant Database" | "Official + AI Estimated Nutrients" | "AI Estimated" | null;
 }
 
 interface FoodResultCardProps {
@@ -146,7 +147,33 @@ export function FoodResultCard({ result, onDismiss, onLogFood }: FoodResultCardP
             {nb.phosphorus_mg != null && <NutrientRow label="Phosphorus" value={nb.phosphorus_mg} unit="mg" color="#ef4444" />}
             {nb.protein_g != null && <NutrientRow label="Protein" value={nb.protein_g} unit="g" color="#10b981" />}
             {nb.fluid_ml != null && nb.fluid_ml > 0 && <NutrientRow label="Fluid" value={nb.fluid_ml} unit="ml" color="#0891b2" />}
-            {result.ai_generated && (
+            {result.restaurant_name && result.nutrition_source && (
+              <View style={[styles.nutritionSourceBadge, {
+                backgroundColor:
+                  result.nutrition_source === "Official Restaurant Database" ? "#eff6ff" :
+                  result.nutrition_source === "Official + AI Estimated Nutrients" ? "#f0fdf4" : "#fafafa",
+                borderColor:
+                  result.nutrition_source === "Official Restaurant Database" ? "#bfdbfe" :
+                  result.nutrition_source === "Official + AI Estimated Nutrients" ? "#bbf7d0" : "#e2e8f0",
+              }]}>
+                <Feather
+                  name={result.nutrition_source === "Official Restaurant Database" ? "check-circle" : result.nutrition_source === "Official + AI Estimated Nutrients" ? "git-merge" : "cpu"}
+                  size={11}
+                  color={
+                    result.nutrition_source === "Official Restaurant Database" ? "#1d4ed8" :
+                    result.nutrition_source === "Official + AI Estimated Nutrients" ? "#15803d" : "#64748b"
+                  }
+                />
+                <Text style={[styles.nutritionSourceText, {
+                  color:
+                    result.nutrition_source === "Official Restaurant Database" ? "#1d4ed8" :
+                    result.nutrition_source === "Official + AI Estimated Nutrients" ? "#15803d" : "#64748b",
+                }]}>
+                  {result.nutrition_source}
+                </Text>
+              </View>
+            )}
+            {!result.restaurant_name && result.ai_generated && (
               <Text style={styles.aiNote}>* AI-estimated values for this food</Text>
             )}
           </View>
@@ -315,4 +342,16 @@ const styles = StyleSheet.create({
   modText: { flex: 1, fontSize: 12, fontFamily: "Rubik_400Regular", color: "#166534", lineHeight: 18 },
   estimatedRating: { alignSelf: "flex-start" as const, borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 3, marginTop: 4 },
   estimatedRatingText: { fontSize: 11, fontFamily: "Rubik_600SemiBold" },
+  nutritionSourceBadge: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    gap: 5,
+    alignSelf: "flex-start" as const,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    marginTop: 8,
+  },
+  nutritionSourceText: { fontSize: 11, fontFamily: "Rubik_500Medium" },
 });

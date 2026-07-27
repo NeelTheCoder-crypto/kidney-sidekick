@@ -171,6 +171,19 @@ export const RestaurantCheckResultSafetyRating = {
   Red: "Red",
 } as const;
 
+/**
+ * Indicates the origin of the nutrient data for this restaurant check
+ */
+export type RestaurantCheckResultNutritionSource =
+  | (typeof RestaurantCheckResultNutritionSource)[keyof typeof RestaurantCheckResultNutritionSource]
+  | null;
+
+export const RestaurantCheckResultNutritionSource = {
+  Official_Restaurant_Database: "Official Restaurant Database",
+  "Official_+_AI_Estimated_Nutrients": "Official + AI Estimated Nutrients",
+  AI_Estimated: "AI Estimated",
+} as const;
+
 export interface RestaurantCheckResult {
   food_name: string;
   restaurant_name: string;
@@ -182,6 +195,8 @@ export interface RestaurantCheckResult {
   warnings: string[];
   ai_generated: boolean;
   best_alternative?: BestAlternative | null;
+  /** Indicates the origin of the nutrient data for this restaurant check */
+  nutrition_source?: RestaurantCheckResultNutritionSource;
 }
 
 export type LoggedFoodMealType =

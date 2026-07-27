@@ -1,0 +1,2 @@
+- [Restaurant DB gviz parsing](restaurant-db-gviz.md) — Google Sheets gviz responses are JS-wrapped (not pure JSON); must strip the callback wrapper before JSON.parse.
+- [computeBaseRating signature](usda-rating.md) — only accepts { sodium_mg, potassium_mg, phosphorus_mg }; no calories/protein/fluid fields.
