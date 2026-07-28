@@ -210,6 +210,7 @@ describe("POST /api/food/restaurant-check", () => {
       fluid_ml: null,
       nutrition_source: "Official Restaurant Database",
       estimated_fields: [],
+      data_source: "sheet",
     });
 
     const aiSpy = vi.mocked(checkRestaurantItemWithAI);
@@ -229,6 +230,7 @@ describe("POST /api/food/restaurant-check", () => {
 
     expect(res.body.ai_generated).toBe(false);
     expect(res.body.nutrition_source).toBe("Official Restaurant Database");
+    expect(res.body.data_source).toBe("sheet");
     expect(res.body.nutrient_breakdown.sodium_mg).toBe(1010);
     expect(res.body.nutrient_breakdown.potassium_mg).toBe(400);
     expect(res.body.nutrient_breakdown.phosphorus_mg).toBe(260);
@@ -254,6 +256,7 @@ describe("POST /api/food/restaurant-check", () => {
       fluid_ml: null,
       nutrition_source: "Official + AI Estimated Nutrients",
       estimated_fields: ["protein_g"],
+      data_source: "sheet+ai",
     });
 
     vi.mocked(checkRestaurantItemWithAI).mockResolvedValueOnce({
@@ -279,6 +282,7 @@ describe("POST /api/food/restaurant-check", () => {
 
     expect(res.body.nutrition_source).toBe("Official + AI Estimated Nutrients");
     expect(res.body.ai_generated).toBe(true);
+    expect(res.body.data_source).toBe("sheet+ai");
     // Official DB values must not be overwritten
     expect(res.body.nutrient_breakdown.sodium_mg).toBe(850);
     expect(res.body.nutrient_breakdown.potassium_mg).toBe(330);
@@ -306,6 +310,7 @@ describe("POST /api/food/restaurant-check", () => {
       fluid_ml: null,
       nutrition_source: "Official + AI Estimated Nutrients",
       estimated_fields: ["protein_g", "potassium_mg", "phosphorus_mg"],
+      data_source: "sheet+ai",
     });
 
     // First call: AI fill attempt — simulate failure
@@ -358,6 +363,7 @@ describe("POST /api/food/restaurant-check", () => {
       fluid_ml: null,
       nutrition_source: "Official + AI Estimated Nutrients",
       estimated_fields: ["calories", "protein_g"],
+      data_source: "sheet+ai",
     });
 
     // AI fill attempt fails
@@ -412,6 +418,7 @@ describe("POST /api/food/restaurant-check", () => {
       fluid_ml: null,
       nutrition_source: "Official Restaurant Database",
       estimated_fields: [],
+      data_source: "sheet",
     });
 
     const res = await request(app)

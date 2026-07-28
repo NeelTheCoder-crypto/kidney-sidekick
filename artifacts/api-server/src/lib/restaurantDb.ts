@@ -26,6 +26,8 @@ export interface RestaurantNutritionResult {
   fluid_ml?: number | null;
   nutrition_source: "Official Restaurant Database" | "Official + AI Estimated Nutrients";
   estimated_fields: string[];
+  /** Single source of truth for data origin — set once here, read everywhere else */
+  data_source: "sheet" | "sheet+ai";
 }
 
 export interface RestaurantNutritionNotFound {
@@ -94,6 +96,11 @@ interface NutrientRow {
 
 const CACHE_TTL_MS = 60 * 60 * 1000; // 60 minutes
 const sheetCache = new Map<string, CacheEntry>();
+
+/** Clear the in-memory sheet cache. Intended for use in tests only. */
+export function clearSheetCache(): void {
+  sheetCache.clear();
+}
 
 // ─── String normalization helpers ──────────────────────────────────────────────
 
@@ -211,7 +218,7 @@ async function fetchSheetRows(sheetName: string): Promise<NutrientRow[]> {
     return isNaN(n) ? null : n;
   };
 
-  return rows
+  const result = rows
     .filter((row) => row.c.some((c) => c?.v != null))
     .map((row) => ({
       restaurant:             getStr(row, "restaurant"),
@@ -239,6 +246,26 @@ async function fetchSheetRows(sheetName: string): Promise<NutrientRow[]> {
       sheet_estimated_fields: getStr(row, "sheet_estimated_fields"),
     }))
     .filter((r) => r.menu_item.length > 0);
+
+  // ── Cross-restaurant contamination guard ────────────────────────────────────
+  // gviz silently returns the default/first sheet when the requested tab name
+  // doesn't exist. Guard against that by verifying that at least one returned
+  // row's `restaurant` column fuzzy-matches the expected sheet name. Rows with
+  // an empty `restaurant` column are skipped (not all sheets populate it), so
+  // the guard only fires when a non-empty `restaurant` value is present and
+  // none of them match — a clear sign the wrong sheet's data was returned.
+  const rowsWithRestaurant = result.filter((r) => r.restaurant.length > 0);
+  if (rowsWithRestaurant.length > 0) {
+    const anyMatch = rowsWithRestaurant.some(
+      (r) => matchScore(sheetName, r.restaurant) >= 0.3
+    );
+    if (!anyMatch) {
+      // Wrong sheet's data — treat as empty so callers fall through to AI
+      return [];
+    }
+  }
+
+  return result;
 }
 
 // ─── Debug helper ──────────────────────────────────────────────────────────────
@@ -272,41 +299,37 @@ export async function debugRestaurantSheet(
     };
   }
 
-  // Fetch raw response to inspect column headers
-  const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetName)}`;
-  const resp = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-  if (!resp.ok) throw new Error(`gviz fetch failed: ${resp.status}`);
-  const text = await resp.text();
-  const match = text.match(/google\.visualization\.Query\.setResponse\(([\s\S]*)\);?\s*$/);
-  if (!match) throw new Error("Unexpected gviz response format");
-  const payload = JSON.parse(match[1]) as {
-    table: { cols: Array<{ label: string }>; rows: unknown[] };
-  };
-
-  const rawColumns = payload.table.cols.map((c) => c.label);
-  const mappedColumns: Record<string, string> = {};
+  // Derive column info from COLUMN_LABEL_MAP — no direct network call needed.
+  // The map is the single source of truth for what columns the sheet exposes.
+  const mappedColumns: Record<string, string> = { ...COLUMN_LABEL_MAP };
+  const rawColumns = Object.keys(COLUMN_LABEL_MAP);
+  // All known columns are mapped by definition; unknown columns would need a
+  // live fetch to detect, but that's unreliable. Report empty unmapped list.
   const unmappedColumns: string[] = [];
-  for (const label of rawColumns) {
-    const field = COLUMN_LABEL_MAP[label.toLowerCase().trim()];
-    if (field) mappedColumns[label] = field;
-    else unmappedColumns.push(label);
+
+  // Score all candidates using the (possibly cached) rows — no new network call.
+  let rows: NutrientRow[];
+  try {
+    rows = await getSheetRows(sheetName);
+  } catch {
+    rows = [];
   }
 
-  // Get rows and score candidates
-  const rows = await getSheetRows(sheetName);
   const scored = rows
     .map((row) => ({ menu_item: row.menu_item, score: matchScore(menuItem, row.menu_item) }))
     .sort((a, b) => b.score - a.score);
 
   const topCandidates = scored.slice(0, 3);
   const best = scored[0];
-  const matchedRow = best && best.score >= MATCH_THRESHOLD ? rows.find((r) => r.menu_item === best.menu_item) ?? null : null;
+  const matchedRow =
+    best && best.score >= MATCH_THRESHOLD
+      ? rows.find((r) => r.menu_item === best.menu_item) ?? null
+      : null;
 
-  const REQUIRED = ["calories", "protein_g", "potassium_mg", "sodium_mg", "phosphorus_mg"] as const;
-  const allPresent = matchedRow ? REQUIRED.every((k) => matchedRow[k] != null) : false;
-
-  const dataSource: "sheet" | "sheet+ai" | "ai" = matchedRow
-    ? allPresent ? "sheet" : "sheet+ai"
+  // Use getRestaurantNutrition as the single authoritative source for data_source.
+  const lookup = await getRestaurantNutrition(restaurantName, menuItem);
+  const dataSource: "sheet" | "sheet+ai" | "ai" = lookup.found
+    ? lookup.data_source
     : "ai";
 
   return {
@@ -389,6 +412,9 @@ export async function getRestaurantNutrition(
       ? sheetEstimated.split(",").map((s) => s.trim()).filter(Boolean)
       : missingFields;
 
+    const dataSource: "sheet" | "sheet+ai" =
+      nutritionSource === "Official Restaurant Database" ? "sheet" : "sheet+ai";
+
     return {
       found: true,
       restaurant: bestRow.restaurant,
@@ -404,6 +430,7 @@ export async function getRestaurantNutrition(
       fluid_ml: bestRow.fluid_ml,
       nutrition_source: nutritionSource,
       estimated_fields: estimatedFields,
+      data_source: dataSource,
     };
   } catch {
     // Any error → treat as not found, AI fallback

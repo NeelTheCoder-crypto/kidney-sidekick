@@ -510,7 +510,7 @@ router.post("/food/restaurant-check", async (req, res) => {
         ai_generated: aiGeneratedFlag,
         best_alternative,
         nutrition_source: nutritionSource,
-        data_source: nutritionSource === "Official Restaurant Database" ? "sheet" : "sheet+ai",
+        data_source: db.data_source,
       });
       return;
     }
