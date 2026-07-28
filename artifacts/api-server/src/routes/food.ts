@@ -11,7 +11,7 @@ import { verifyToken } from "../middlewares/auth";
 import { checkFoodWithAI, checkRestaurantItemWithAI, getRestaurantAlternativeWithAI } from "../lib/ai";
 import { getUserAIContext } from "../lib/userContext";
 import { makerCheckerFoodCheck } from "../lib/makerChecker";
-import { getRestaurantNutrition } from "../lib/restaurantDb";
+import { getRestaurantNutrition, debugRestaurantSheet } from "../lib/restaurantDb";
 import type { NutritionSource } from "../lib/restaurantDb";
 import { validateAndRespond, FoodCheckResponseSchema, RestaurantCheckResponseSchema } from "../lib/responseValidation";
 
@@ -267,6 +267,25 @@ const RestaurantCheckRequestSchema = z.object({
   menu_item: z.string().min(1),
 });
 
+// ── Restaurant debug endpoint ──────────────────────────────────────────────────
+router.get("/food/restaurant-debug", async (req, res) => {
+  const restaurant = req.query["restaurant"] as string | undefined;
+  const item = req.query["item"] as string | undefined;
+
+  if (!restaurant || !item) {
+    res.status(400).json({ error: "Missing required query params: restaurant, item" });
+    return;
+  }
+
+  try {
+    const debug = await debugRestaurantSheet(restaurant, item);
+    res.json(debug);
+  } catch (err) {
+    req.log.error({ err }, "Restaurant debug endpoint error");
+    res.status(500).json({ error: "Failed to fetch debug info from restaurant sheet" });
+  }
+});
+
 router.post("/food/restaurant-check", async (req, res) => {
   const authHeader = req.headers["authorization"];
   const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
@@ -491,6 +510,7 @@ router.post("/food/restaurant-check", async (req, res) => {
         ai_generated: aiGeneratedFlag,
         best_alternative,
         nutrition_source: nutritionSource,
+        data_source: nutritionSource === "Official Restaurant Database" ? "sheet" : "sheet+ai",
       });
       return;
     }
@@ -576,6 +596,7 @@ router.post("/food/restaurant-check", async (req, res) => {
       ai_generated: true,
       best_alternative,
       nutrition_source: "AI Estimated",
+      data_source: "ai",
     });
   } catch {
     res.status(500).json({

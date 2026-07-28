@@ -23,4 +23,6 @@ export interface RestaurantCheckResult {
   best_alternative?: BestAlternative | null;
   /** Indicates the origin of the nutrient data for this restaurant check */
   nutrition_source?: RestaurantCheckResultNutritionSource;
+  /** Machine-readable data source — "sheet" (all values from official DB), "sheet+ai" (hybrid), "ai" (fully AI-estimated) */
+  data_source?: "sheet" | "sheet+ai" | "ai" | null;
 }

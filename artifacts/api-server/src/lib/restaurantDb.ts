@@ -74,10 +74,19 @@ interface NutrientRow {
   protein_g: number | null;
   carbohydrates_g: number | null;
   fat_g: number | null;
+  saturated_fat_g: number | null;
+  trans_fat_g: number | null;
+  cholesterol_mg: number | null;
   sodium_mg: number | null;
   potassium_mg: number | null;
   phosphorus_mg: number | null;
+  fiber_g: number | null;
+  sugar_g: number | null;
+  added_sugar_g: string; // can be "<1g" or a number
   fluid_ml: number | null;
+  caffeine_mg: number | null;
+  allergens: string;
+  ingredients: string;
   // Columns the spreadsheet itself provides
   sheet_nutrition_source: string;
   sheet_estimated_fields: string;
@@ -134,20 +143,29 @@ function matchScore(query: string, candidate: string): number {
 // The spreadsheet uses human-readable headers like "Calories (kcal)" and "Sodium (mg)"
 // which a generic label-normalization pass cannot resolve correctly.
 const COLUMN_LABEL_MAP: Record<string, string> = {
-  "restaurant":          "restaurant",
-  "category":            "category",
-  "menu item":           "menu_item",
-  "serving size":        "serving_size",
-  "calories (kcal)":     "calories",
-  "protein (g)":         "protein_g",
-  "carbohydrates (g)":   "carbohydrates_g",
-  "fat (g)":             "fat_g",
-  "sodium (mg)":         "sodium_mg",
-  "potassium (mg)":      "potassium_mg",
-  "phosphorus (mg)":     "phosphorus_mg",
-  "fluid amount (ml)":   "fluid_ml",
-  "nutrition source":    "sheet_nutrition_source",
-  "estimated fields":    "sheet_estimated_fields",
+  "restaurant":            "restaurant",
+  "category":              "category",
+  "menu item":             "menu_item",
+  "serving size":          "serving_size",
+  "calories (kcal)":       "calories",
+  "protein (g)":           "protein_g",
+  "carbohydrates (g)":     "carbohydrates_g",
+  "fat (g)":               "fat_g",
+  "saturated fat (g)":     "saturated_fat_g",
+  "trans fat (g)":         "trans_fat_g",
+  "cholesterol (mg)":      "cholesterol_mg",
+  "sodium (mg)":           "sodium_mg",
+  "potassium (mg)":        "potassium_mg",
+  "phosphorus (mg)":       "phosphorus_mg",
+  "fiber (g)":             "fiber_g",
+  "sugar (g)":             "sugar_g",
+  "added sugar (g)":       "added_sugar_g",
+  "fluid amount (ml)":     "fluid_ml",
+  "caffeine (mg)":         "caffeine_mg",
+  "allergens":             "allergens",
+  "ingredients":           "ingredients",
+  "nutrition source":      "sheet_nutrition_source",
+  "estimated fields":      "sheet_estimated_fields",
 };
 
 async function fetchSheetRows(sheetName: string): Promise<NutrientRow[]> {
@@ -204,14 +222,103 @@ async function fetchSheetRows(sheetName: string): Promise<NutrientRow[]> {
       protein_g:              getNum(row, "protein_g"),
       carbohydrates_g:        getNum(row, "carbohydrates_g"),
       fat_g:                  getNum(row, "fat_g"),
+      saturated_fat_g:        getNum(row, "saturated_fat_g"),
+      trans_fat_g:            getNum(row, "trans_fat_g"),
+      cholesterol_mg:         getNum(row, "cholesterol_mg"),
       sodium_mg:              getNum(row, "sodium_mg"),
       potassium_mg:           getNum(row, "potassium_mg"),
       phosphorus_mg:          getNum(row, "phosphorus_mg"),
+      fiber_g:                getNum(row, "fiber_g"),
+      sugar_g:                getNum(row, "sugar_g"),
+      added_sugar_g:          getStr(row, "added_sugar_g"),
       fluid_ml:               getNum(row, "fluid_ml"),
+      caffeine_mg:            getNum(row, "caffeine_mg"),
+      allergens:              getStr(row, "allergens"),
+      ingredients:            getStr(row, "ingredients"),
       sheet_nutrition_source: getStr(row, "sheet_nutrition_source"),
       sheet_estimated_fields: getStr(row, "sheet_estimated_fields"),
     }))
     .filter((r) => r.menu_item.length > 0);
+}
+
+// ─── Debug helper ──────────────────────────────────────────────────────────────
+
+export interface RestaurantDebugResult {
+  restaurant_resolved: string | null;
+  raw_columns: string[];
+  mapped_columns: Record<string, string>;   // label → field
+  unmapped_columns: string[];
+  top_candidates: Array<{ menu_item: string; score: number }>;
+  matched_row: NutrientRow | null;
+  match_score: number;
+  data_source: "sheet" | "sheet+ai" | "ai";
+}
+
+export async function debugRestaurantSheet(
+  restaurantName: string,
+  menuItem: string
+): Promise<RestaurantDebugResult> {
+  const sheetName = resolveSheetName(restaurantName);
+  if (!sheetName) {
+    return {
+      restaurant_resolved: null,
+      raw_columns: [],
+      mapped_columns: {},
+      unmapped_columns: [],
+      top_candidates: [],
+      matched_row: null,
+      match_score: 0,
+      data_source: "ai",
+    };
+  }
+
+  // Fetch raw response to inspect column headers
+  const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetName)}`;
+  const resp = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+  if (!resp.ok) throw new Error(`gviz fetch failed: ${resp.status}`);
+  const text = await resp.text();
+  const match = text.match(/google\.visualization\.Query\.setResponse\(([\s\S]*)\);?\s*$/);
+  if (!match) throw new Error("Unexpected gviz response format");
+  const payload = JSON.parse(match[1]) as {
+    table: { cols: Array<{ label: string }>; rows: unknown[] };
+  };
+
+  const rawColumns = payload.table.cols.map((c) => c.label);
+  const mappedColumns: Record<string, string> = {};
+  const unmappedColumns: string[] = [];
+  for (const label of rawColumns) {
+    const field = COLUMN_LABEL_MAP[label.toLowerCase().trim()];
+    if (field) mappedColumns[label] = field;
+    else unmappedColumns.push(label);
+  }
+
+  // Get rows and score candidates
+  const rows = await getSheetRows(sheetName);
+  const scored = rows
+    .map((row) => ({ menu_item: row.menu_item, score: matchScore(menuItem, row.menu_item) }))
+    .sort((a, b) => b.score - a.score);
+
+  const topCandidates = scored.slice(0, 3);
+  const best = scored[0];
+  const matchedRow = best && best.score >= MATCH_THRESHOLD ? rows.find((r) => r.menu_item === best.menu_item) ?? null : null;
+
+  const REQUIRED = ["calories", "protein_g", "potassium_mg", "sodium_mg", "phosphorus_mg"] as const;
+  const allPresent = matchedRow ? REQUIRED.every((k) => matchedRow[k] != null) : false;
+
+  const dataSource: "sheet" | "sheet+ai" | "ai" = matchedRow
+    ? allPresent ? "sheet" : "sheet+ai"
+    : "ai";
+
+  return {
+    restaurant_resolved: sheetName,
+    raw_columns: rawColumns,
+    mapped_columns: mappedColumns,
+    unmapped_columns: unmappedColumns,
+    top_candidates: topCandidates,
+    matched_row: matchedRow,
+    match_score: best?.score ?? 0,
+    data_source: dataSource,
+  };
 }
 
 async function getSheetRows(sheetName: string): Promise<NutrientRow[]> {

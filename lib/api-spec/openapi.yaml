@@ -68,6 +68,36 @@ paths:
           description: Invalid request
         "500":
           description: Server error
+  /food/restaurant-debug:
+    get:
+      operationId: restaurantDebug
+      tags: [food]
+      summary: Debug restaurant nutrition DB lookup
+      description: Returns raw column headers from the Google Sheet, which ones mapped to fields, top match candidates with scores, the matched row's raw values, and whether the result would come from the sheet or AI. Useful for diagnosing data retrieval issues.
+      parameters:
+        - name: restaurant
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Restaurant name (e.g. "McDonald's")
+        - name: item
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Menu item name (e.g. "Big Mac")
+      responses:
+        "200":
+          description: Debug information for the restaurant DB lookup
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantDebugResult"
+        "400":
+          description: Missing required query parameters
+        "500":
+          description: Server error
   /food/daily-guidance:
     post:
       operationId: getDailyGuidance
@@ -652,6 +682,11 @@ components:
           enum: ["Official Restaurant Database", "Official + AI Estimated Nutrients", "AI Estimated"]
           nullable: true
           description: Indicates the origin of the nutrient data for this restaurant check
+        data_source:
+          type: string
+          enum: ["sheet", "sheet+ai", "ai"]
+          nullable: true
+          description: Machine-readable data source — "sheet" (all values from official DB), "sheet+ai" (hybrid), "ai" (fully AI-estimated)
       required:
         - food_name
         - restaurant_name
@@ -661,6 +696,62 @@ components:
         - warnings
         - ai_generated
         - personalized
+    RestaurantDebugResult:
+      type: object
+      description: Debug information for a restaurant DB lookup
+      properties:
+        restaurant_resolved:
+          type: string
+          nullable: true
+          description: The sheet name resolved from the restaurant input, or null if not recognized
+        raw_columns:
+          type: array
+          items:
+            type: string
+          description: Column headers exactly as returned by the Google Sheet
+        mapped_columns:
+          type: object
+          additionalProperties:
+            type: string
+          description: Map of sheet column label → internal field name for columns that matched
+        unmapped_columns:
+          type: array
+          items:
+            type: string
+          description: Column labels that had no mapping in COLUMN_LABEL_MAP
+        top_candidates:
+          type: array
+          description: Top 3 menu items by match score
+          items:
+            type: object
+            properties:
+              menu_item:
+                type: string
+              score:
+                type: number
+            required:
+              - menu_item
+              - score
+        matched_row:
+          type: object
+          nullable: true
+          description: Raw nutrient values of the best-matching row from the sheet, or null if no row met the threshold
+          additionalProperties: true
+        match_score:
+          type: number
+          description: Score of the best-matching row (0–1)
+        data_source:
+          type: string
+          enum: ["sheet", "sheet+ai", "ai"]
+          description: Where the data would come from for this lookup
+      required:
+        - restaurant_resolved
+        - raw_columns
+        - mapped_columns
+        - unmapped_columns
+        - top_candidates
+        - match_score
+        - data_source
     LoggedFood:
       type: object
       description: A food entry that has been logged to a daily log

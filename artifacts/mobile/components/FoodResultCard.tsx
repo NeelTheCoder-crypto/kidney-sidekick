@@ -47,6 +47,7 @@ export interface FoodCheckResult {
   personalized?: boolean;
   best_alternative?: BestAlternative | null;
   nutrition_source?: "Official Restaurant Database" | "Official + AI Estimated Nutrients" | "AI Estimated" | null;
+  data_source?: "sheet" | "sheet+ai" | "ai" | null;
 }
 
 interface FoodResultCardProps {
@@ -147,32 +148,29 @@ export function FoodResultCard({ result, onDismiss, onLogFood }: FoodResultCardP
             {nb.phosphorus_mg != null && <NutrientRow label="Phosphorus" value={nb.phosphorus_mg} unit="mg" color="#ef4444" />}
             {nb.protein_g != null && <NutrientRow label="Protein" value={nb.protein_g} unit="g" color="#10b981" />}
             {nb.fluid_ml != null && nb.fluid_ml > 0 && <NutrientRow label="Fluid" value={nb.fluid_ml} unit="ml" color="#0891b2" />}
-            {result.restaurant_name && result.nutrition_source && (
-              <View style={[styles.nutritionSourceBadge, {
-                backgroundColor:
-                  result.nutrition_source === "Official Restaurant Database" ? "#eff6ff" :
-                  result.nutrition_source === "Official + AI Estimated Nutrients" ? "#f0fdf4" : "#fafafa",
-                borderColor:
-                  result.nutrition_source === "Official Restaurant Database" ? "#bfdbfe" :
-                  result.nutrition_source === "Official + AI Estimated Nutrients" ? "#bbf7d0" : "#e2e8f0",
-              }]}>
-                <Feather
-                  name={result.nutrition_source === "Official Restaurant Database" ? "check-circle" : result.nutrition_source === "Official + AI Estimated Nutrients" ? "git-merge" : "cpu"}
-                  size={11}
-                  color={
-                    result.nutrition_source === "Official Restaurant Database" ? "#1d4ed8" :
-                    result.nutrition_source === "Official + AI Estimated Nutrients" ? "#15803d" : "#64748b"
-                  }
-                />
-                <Text style={[styles.nutritionSourceText, {
-                  color:
-                    result.nutrition_source === "Official Restaurant Database" ? "#1d4ed8" :
-                    result.nutrition_source === "Official + AI Estimated Nutrients" ? "#15803d" : "#64748b",
-                }]}>
-                  {result.nutrition_source}
-                </Text>
-              </View>
-            )}
+            {result.restaurant_name && (result.data_source || result.nutrition_source) && (() => {
+              const ds = result.data_source;
+              const isSheet    = ds === "sheet";
+              const isHybrid   = ds === "sheet+ai" || result.nutrition_source === "Official + AI Estimated Nutrients";
+              const isAI       = ds === "ai"        || result.nutrition_source === "AI Estimated";
+              const bg    = isSheet ? "#eff6ff" : isHybrid ? "#f0fdf4" : "#fafafa";
+              const border = isSheet ? "#bfdbfe" : isHybrid ? "#bbf7d0" : "#e2e8f0";
+              const fg    = isSheet ? "#1d4ed8" : isHybrid ? "#15803d" : "#64748b";
+              const icon  = isSheet ? "check-circle" : isHybrid ? "git-merge" : "cpu";
+              const label = isSheet
+                ? "From restaurant database"
+                : isHybrid
+                ? "Restaurant data + AI estimates"
+                : isAI
+                ? "AI estimated"
+                : result.nutrition_source ?? "AI estimated";
+              return (
+                <View style={[styles.nutritionSourceBadge, { backgroundColor: bg, borderColor: border }]}>
+                  <Feather name={icon} size={11} color={fg} />
+                  <Text style={[styles.nutritionSourceText, { color: fg }]}>{label}</Text>
+                </View>
+              );
+            })()}
             {!result.restaurant_name && result.ai_generated && (
               <Text style={styles.aiNote}>* AI-estimated values for this food</Text>
             )}

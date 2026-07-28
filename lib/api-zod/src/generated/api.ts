@@ -143,6 +143,27 @@ export const RestaurantCheckResponse = zod.object({
     .describe(
       "Indicates the origin of the nutrient data for this restaurant check",
     ),
+  /** Machine-readable data source — "sheet" (all values from official DB), "sheet+ai" (hybrid), "ai" (fully AI-estimated) */
+  data_source: zod.enum(["sheet", "sheet+ai", "ai"]).nullish(),
+});
+
+/**
+ * Debug information for a restaurant DB lookup
+ * @summary Debug restaurant nutrition DB lookup
+ */
+export const RestaurantDebugResponse = zod.object({
+  restaurant_resolved: zod.string().nullable(),
+  raw_columns: zod.array(zod.string()),
+  mapped_columns: zod.record(zod.string()),
+  unmapped_columns: zod.array(zod.string()),
+  top_candidates: zod.array(zod.object({
+    menu_item: zod.string(),
+    score: zod.number(),
+  })),
+  /** Raw nutrient values of the best-matching row from the sheet, or null if no row met the threshold */
+  matched_row: zod.record(zod.unknown()).nullable(),
+  match_score: zod.number(),
+  data_source: zod.enum(["sheet", "sheet+ai", "ai"]),
 });
 
 /**
