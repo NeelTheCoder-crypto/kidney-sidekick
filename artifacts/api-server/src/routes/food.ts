@@ -397,6 +397,10 @@ router.post("/food/restaurant-check", async (req, res) => {
       // Partial match — attempt AI fill for any missing required nutrient.
       // If AI fill fails, fall through to the full AI workflow to avoid computing a
       // safety rating from incomplete data.
+      //
+      // INVARIANT: AI values only fill null slots — any field the sheet already
+      // provided is never overwritten. The `== null` guard on every assignment
+      // below is the enforcement point for this invariant.
       let aiResult;
       try {
         aiResult = await checkRestaurantItemWithAI(restaurant_name, menu_item, aiContext);
@@ -408,7 +412,10 @@ router.post("/food/restaurant-check", async (req, res) => {
         // AI fill failed — required nutrients remain null.
         // The guard below will catch this and fall through to the full AI workflow.
       } else {
-        // Merge: official DB values take precedence; AI fills only the gaps
+        // Sheet values take absolute precedence — AI may only fill fields that
+        // are still null after the sheet lookup. Do NOT replace this pattern
+        // with unconditional assignment; doing so would silently overwrite
+        // official nutrition data with AI estimates.
         if (mergedNutrients.calories      == null) mergedNutrients.calories      = aiResult.calories;
         if (mergedNutrients.protein_g     == null) mergedNutrients.protein_g     = aiResult.protein_g;
         if (mergedNutrients.potassium_mg  == null) mergedNutrients.potassium_mg  = aiResult.potassium_mg;

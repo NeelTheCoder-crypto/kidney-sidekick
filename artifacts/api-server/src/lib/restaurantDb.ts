@@ -112,36 +112,73 @@ function normalize(s: string): string {
     .trim();
 }
 
+/**
+ * Words stripped before matching menu-item names.
+ * These appear across many items and don't help identify which item the user
+ * means (e.g. drink sizes, order modifiers, articles).
+ */
+const MENU_NOISE_WORDS = new Set([
+  // coffee/drink sizes
+  "venti", "grande", "tall", "short",
+  // generic size words
+  "small", "medium", "large", "xl", "sm",
+  // order modifiers
+  "no", "without", "extra", "add",
+  // articles and connectors
+  "with", "the", "a", "an", "and",
+]);
+
+/** Tokenize for menu-item matching: normalize + strip noise words. */
+function tokenizeForMatch(s: string): string[] {
+  return normalize(s)
+    .split(" ")
+    .filter((w) => w.length > 1 && !MENU_NOISE_WORDS.has(w));
+}
+
 function resolveSheetName(restaurantName: string): string | null {
   const norm = normalize(restaurantName);
   return RESTAURANT_SHEET_MAP[norm] ?? null;
 }
 
-// Tokenize into words for partial matching
-function tokenize(s: string): string[] {
-  return normalize(s).split(" ").filter(Boolean);
-}
-
 /**
- * Score how well `candidate` matches `query`.
- * Returns 0–1: 1.0 = exact normalized match.
+ * Score how well `candidate` matches `query` (0–1).
+ *
+ * Three-tier approach:
+ * 1. Exact normalized match → 1.0
+ * 2. All query tokens found in candidate (user typed a subset of the item name,
+ *    e.g. "Strawberry Frappuccino" → "Strawberry Cream Frappuccino Blended
+ *    Beverage") → 0.65–0.90 scaled by token-coverage.
+ * 3. Partial overlap → F1 score (harmonic mean of precision and recall).
+ *    Unlike the old matched/max-length, F1 does not unfairly penalize short
+ *    queries against long candidate names.
  */
 function matchScore(query: string, candidate: string): number {
   const qNorm = normalize(query);
   const cNorm = normalize(candidate);
 
-  // Exact match
+  // Tier 1: exact match after basic normalization
   if (qNorm === cNorm) return 1.0;
 
-  // One contains the other
-  if (cNorm.includes(qNorm) || qNorm.includes(cNorm)) return 0.9;
+  const qTokens = tokenizeForMatch(query);
+  const cTokens = tokenizeForMatch(candidate);
+  if (qTokens.length === 0 || cTokens.length === 0) return 0;
 
-  // Token overlap
-  const qTokens = tokenize(query);
-  const cTokens = new Set(tokenize(candidate));
-  const matched = qTokens.filter((t) => cTokens.has(t)).length;
+  const cSet = new Set(cTokens);
+  const matched = qTokens.filter((t) => cSet.has(t)).length;
   if (matched === 0) return 0;
-  return matched / Math.max(qTokens.length, cTokens.size);
+
+  // Tier 2: all query tokens appear in the candidate (query is a subset)
+  if (matched === qTokens.length && qTokens.length >= 2) {
+    // Scale by coverage so "Chicken" vs "Grilled Chicken Deluxe" scores lower
+    // than "Chicken Sandwich" vs "Crispy Chicken Sandwich".
+    const coverage = qTokens.length / cTokens.length; // approaches 1.0 as lengths converge
+    return 0.65 + 0.25 * coverage; // range: 0.65–0.90
+  }
+
+  // Tier 3: partial overlap → F1 (balanced precision × recall)
+  const recall    = matched / qTokens.length;
+  const precision = matched / cTokens.length;
+  return (2 * recall * precision) / (recall + precision);
 }
 
 // ─── gviz fetch & parse ────────────────────────────────────────────────────────
@@ -364,7 +401,13 @@ const REQUIRED_NUTRIENTS: Array<keyof NutrientRow> = [
   "phosphorus_mg",
 ];
 
-const MATCH_THRESHOLD = 0.5;
+/**
+ * Minimum match score to accept a row from the sheet.
+ * Lowered from 0.5 to 0.4 because the new F1-based scorer is more accurate —
+ * the old threshold was reached with `matched / max(qLen, cLen)` which unfairly
+ * penalised short queries against long candidate names.
+ */
+const MATCH_THRESHOLD = 0.4;
 
 export async function getRestaurantNutrition(
   restaurantName: string,
