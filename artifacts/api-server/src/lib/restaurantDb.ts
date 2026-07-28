@@ -77,6 +77,10 @@ interface NutrientRow {
   sodium_mg: number | null;
   potassium_mg: number | null;
   phosphorus_mg: number | null;
+  fluid_ml: number | null;
+  // Columns the spreadsheet itself provides
+  sheet_nutrition_source: string;
+  sheet_estimated_fields: string;
 }
 
 const CACHE_TTL_MS = 60 * 60 * 1000; // 60 minutes
@@ -126,6 +130,26 @@ function matchScore(query: string, candidate: string): number {
 
 // ─── gviz fetch & parse ────────────────────────────────────────────────────────
 
+// Explicit map from the spreadsheet's actual column labels → internal field names.
+// The spreadsheet uses human-readable headers like "Calories (kcal)" and "Sodium (mg)"
+// which a generic label-normalization pass cannot resolve correctly.
+const COLUMN_LABEL_MAP: Record<string, string> = {
+  "restaurant":          "restaurant",
+  "category":            "category",
+  "menu item":           "menu_item",
+  "serving size":        "serving_size",
+  "calories (kcal)":     "calories",
+  "protein (g)":         "protein_g",
+  "carbohydrates (g)":   "carbohydrates_g",
+  "fat (g)":             "fat_g",
+  "sodium (mg)":         "sodium_mg",
+  "potassium (mg)":      "potassium_mg",
+  "phosphorus (mg)":     "phosphorus_mg",
+  "fluid amount (ml)":   "fluid_ml",
+  "nutrition source":    "sheet_nutrition_source",
+  "estimated fields":    "sheet_estimated_fields",
+};
+
 async function fetchSheetRows(sheetName: string): Promise<NutrientRow[]> {
   const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetName)}`;
   const resp = await fetch(url, { signal: AbortSignal.timeout(10_000) });
@@ -146,10 +170,11 @@ async function fetchSheetRows(sheetName: string): Promise<NutrientRow[]> {
 
   const { cols, rows } = payload.table;
 
-  // Build column index map (case-insensitive label → col index)
+  // Build column index map: internal field name → column index
   const colIndex: Record<string, number> = {};
   cols.forEach((c, i) => {
-    colIndex[c.label.toLowerCase().replace(/\s+/g, "_")] = i;
+    const fieldName = COLUMN_LABEL_MAP[c.label.toLowerCase().trim()];
+    if (fieldName) colIndex[fieldName] = i;
   });
 
   const getStr = (row: typeof rows[0], key: string): string => {
@@ -171,17 +196,20 @@ async function fetchSheetRows(sheetName: string): Promise<NutrientRow[]> {
   return rows
     .filter((row) => row.c.some((c) => c?.v != null))
     .map((row) => ({
-      restaurant:      getStr(row, "restaurant"),
-      category:        getStr(row, "category"),
-      menu_item:       getStr(row, "menu_item"),
-      serving_size:    getStr(row, "serving_size"),
-      calories:        getNum(row, "calories"),
-      protein_g:       getNum(row, "protein_g"),
-      carbohydrates_g: getNum(row, "carbohydrates_g"),
-      fat_g:           getNum(row, "fat_g"),
-      sodium_mg:       getNum(row, "sodium_mg"),
-      potassium_mg:    getNum(row, "potassium_mg"),
-      phosphorus_mg:   getNum(row, "phosphorus_mg"),
+      restaurant:             getStr(row, "restaurant"),
+      category:               getStr(row, "category"),
+      menu_item:              getStr(row, "menu_item"),
+      serving_size:           getStr(row, "serving_size"),
+      calories:               getNum(row, "calories"),
+      protein_g:              getNum(row, "protein_g"),
+      carbohydrates_g:        getNum(row, "carbohydrates_g"),
+      fat_g:                  getNum(row, "fat_g"),
+      sodium_mg:              getNum(row, "sodium_mg"),
+      potassium_mg:           getNum(row, "potassium_mg"),
+      phosphorus_mg:          getNum(row, "phosphorus_mg"),
+      fluid_ml:               getNum(row, "fluid_ml"),
+      sheet_nutrition_source: getStr(row, "sheet_nutrition_source"),
+      sheet_estimated_fields: getStr(row, "sheet_estimated_fields"),
     }))
     .filter((r) => r.menu_item.length > 0);
 }
@@ -233,15 +261,26 @@ export async function getRestaurantNutrition(
 
     if (!bestRow || bestScore < MATCH_THRESHOLD) return { found: false };
 
-    // Determine which required nutrients are present vs missing
+    // Prefer the sheet's own "Nutrition Source" and "Estimated Fields" columns.
+    // Fall back to computed values when the sheet columns are absent or empty.
     const missingFields: string[] = REQUIRED_NUTRIENTS.filter(
       (k) => bestRow![k] == null
     ) as string[];
 
+    const sheetSource = bestRow.sheet_nutrition_source.trim();
+    const sheetEstimated = bestRow.sheet_estimated_fields.trim();
+
     const nutritionSource: RestaurantNutritionResult["nutrition_source"] =
-      missingFields.length > 0
+      sheetSource === "Official Restaurant Database" ||
+      sheetSource === "Official + AI Estimated Nutrients"
+        ? (sheetSource as RestaurantNutritionResult["nutrition_source"])
+        : missingFields.length > 0
         ? "Official + AI Estimated Nutrients"
         : "Official Restaurant Database";
+
+    const estimatedFields: string[] = sheetEstimated
+      ? sheetEstimated.split(",").map((s) => s.trim()).filter(Boolean)
+      : missingFields;
 
     return {
       found: true,
@@ -255,9 +294,9 @@ export async function getRestaurantNutrition(
       sodium_mg: bestRow.sodium_mg,
       potassium_mg: bestRow.potassium_mg,
       phosphorus_mg: bestRow.phosphorus_mg,
-      fluid_ml: null, // not in the spreadsheet; always AI-estimated if needed
+      fluid_ml: bestRow.fluid_ml,
       nutrition_source: nutritionSource,
-      estimated_fields: missingFields,
+      estimated_fields: estimatedFields,
     };
   } catch {
     // Any error → treat as not found, AI fallback
