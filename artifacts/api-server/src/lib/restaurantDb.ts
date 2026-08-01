@@ -89,9 +89,9 @@ interface NutrientRow {
   caffeine_mg: number | null;
   allergens: string;
   ingredients: string;
-  // Columns the spreadsheet itself provides
-  sheet_nutrition_source: string;
-  sheet_estimated_fields: string;
+  // Columns the spreadsheet itself may provide (optional — not all sheets have them)
+  sheet_nutrition_source: string | undefined;
+  sheet_estimated_fields: string | undefined;
 }
 
 const CACHE_TTL_MS = 60 * 60 * 1000; // 60 minutes
@@ -440,8 +440,8 @@ export async function getRestaurantNutrition(
       (k) => bestRow![k] == null
     ) as string[];
 
-    const sheetSource = bestRow.sheet_nutrition_source.trim();
-    const sheetEstimated = bestRow.sheet_estimated_fields.trim();
+    const sheetSource = bestRow.sheet_nutrition_source?.trim() ?? "";
+    const sheetEstimated = bestRow.sheet_estimated_fields?.trim() ?? "";
 
     const nutritionSource: RestaurantNutritionResult["nutrition_source"] =
       sheetSource === "Official Restaurant Database" ||
@@ -475,8 +475,9 @@ export async function getRestaurantNutrition(
       estimated_fields: estimatedFields,
       data_source: dataSource,
     };
-  } catch {
-    // Any error → treat as not found, AI fallback
+  } catch (err) {
+    // Any error → treat as not found so AI can fall back, but log so it's visible
+    console.error("[restaurantDb] getRestaurantNutrition error:", err);
     return { found: false };
   }
 }
