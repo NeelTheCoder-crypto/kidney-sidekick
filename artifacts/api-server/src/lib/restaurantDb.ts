@@ -135,9 +135,17 @@ function tokenizeForMatch(s: string): string[] {
     .filter((w) => w.length > 1 && !MENU_NOISE_WORDS.has(w));
 }
 
+// Pre-normalize all map keys once at module load so the lookup always compares
+// normalized strings to normalized strings. Without this, apostrophes and
+// hyphens in user input (e.g. "McDonald's" → "mcdonald s") would never match
+// map keys that were written before normalization was applied.
+const NORMALIZED_SHEET_MAP: Record<string, string> = Object.fromEntries(
+  Object.entries(RESTAURANT_SHEET_MAP).map(([k, v]) => [normalize(k), v])
+);
+
 function resolveSheetName(restaurantName: string): string | null {
   const norm = normalize(restaurantName);
-  return RESTAURANT_SHEET_MAP[norm] ?? null;
+  return NORMALIZED_SHEET_MAP[norm] ?? null;
 }
 
 /**
