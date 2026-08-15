@@ -1,9 +1,11 @@
 /**
  * Unit tests for restaurantDb.ts
- * Focus: cross-restaurant contamination guard and data_source single source of truth
+ * Focus: cross-restaurant contamination guard, data_source single source of truth,
+ *        and startup column-presence validation.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { getRestaurantNutrition, clearSheetCache } from "../../lib/restaurantDb.js";
+import { getRestaurantNutrition, clearSheetCache, validateSheetColumns, runStartupColumnValidation } from "../../lib/restaurantDb.js";
+import { logger } from "../../lib/logger.js";
 
 // ── gviz response builder ─────────────────────────────────────────────────────
 
@@ -106,5 +108,158 @@ describe("getRestaurantNutrition — data_source single source of truth", () => 
     // No fetch needed — resolveSheetName returns null for unknown restaurants
     const result = await getRestaurantNutrition("Unknown Diner", "Mystery Burger");
     expect(result.found).toBe(false);
+  });
+});
+
+// ─── validateSheetColumns — startup column-presence validation ─────────────────
+
+/**
+ * Build a minimal gviz response payload whose columns exactly match the
+ * provided label strings.  All columns are typed as "string" for simplicity —
+ * the validator only inspects labels, not types.
+ */
+function buildGvizWithColumns(labels: string[]): string {
+  const cols = labels.map((label, i) => ({
+    id: String.fromCharCode(65 + i),
+    label,
+    type: "string",
+  }));
+  const json = JSON.stringify({ status: "ok", table: { cols, rows: [] } });
+  return `google.visualization.Query.setResponse(${json});`;
+}
+
+/** All column labels the code currently expects (lowercase, as in COLUMN_LABEL_MAP). */
+const ALL_EXPECTED_LABELS = [
+  "restaurant",
+  "category",
+  "menu item",
+  "serving size",
+  "calories (kcal)",
+  "protein (g)",
+  "carbohydrates (g)",
+  "fat (g)",
+  "saturated fat (g)",
+  "trans fat (g)",
+  "cholesterol (mg)",
+  "sodium (mg)",
+  "potassium (mg)",
+  "phosphorus (mg)",
+  "fiber (g)",
+  "sugar (g)",
+  "added sugar (g)",
+  "fluid amount (ml)",
+  "caffeine (mg)",
+  "allergens",
+  "ingredients",
+  "nutrition source",
+  "estimated fields",
+];
+
+describe("validateSheetColumns — startup column-presence check", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("returns an empty array when all expected columns are present", async () => {
+    // Simulate a sheet whose headers match every key in COLUMN_LABEL_MAP.
+    // The real sheet uses title-case (e.g. "Sodium (mg)"); the validator
+    // lowercases before comparing, so passing lowercase here is equivalent.
+    vi.stubGlobal("fetch", mockFetch(buildGvizWithColumns(ALL_EXPECTED_LABELS)));
+    const missing = await validateSheetColumns("McDonald's");
+    expect(missing).toEqual([]);
+  });
+
+  it("returns the names of columns that are absent from the sheet", async () => {
+    // Remove the three critical CKD nutrient columns to simulate a renamed header
+    const partialLabels = ALL_EXPECTED_LABELS.filter(
+      (l) => !["sodium (mg)", "potassium (mg)", "phosphorus (mg)"].includes(l)
+    );
+    vi.stubGlobal("fetch", mockFetch(buildGvizWithColumns(partialLabels)));
+    const missing = await validateSheetColumns("McDonald's");
+    expect(missing).toContain("sodium (mg)");
+    expect(missing).toContain("potassium (mg)");
+    expect(missing).toContain("phosphorus (mg)");
+    expect(missing).toHaveLength(3);
+  });
+
+  it("is case-insensitive — sheet headers in Title Case are still matched", async () => {
+    // Real Google Sheet uses "Sodium (mg)", "Potassium (mg)" etc.
+    const titleCaseLabels = ALL_EXPECTED_LABELS.map(
+      (l) => l.replace(/\b\w/g, (c) => c.toUpperCase())
+    );
+    vi.stubGlobal("fetch", mockFetch(buildGvizWithColumns(titleCaseLabels)));
+    const missing = await validateSheetColumns("McDonald's");
+    expect(missing).toEqual([]);
+  });
+
+  it("throws when the sheet fetch returns a non-OK HTTP status", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 403, text: () => Promise.resolve("") }));
+    await expect(validateSheetColumns("McDonald's")).rejects.toThrow("gviz fetch failed: 403");
+  });
+});
+
+// ─── runStartupColumnValidation — covers all registered tabs ──────────────────
+
+describe("runStartupColumnValidation — validates every registered sheet tab", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("emits a structured warning only for the tab that has missing columns, not for healthy tabs", async () => {
+    // Simulate: McDonald's is healthy, Chick-fil-A is missing two CKD-critical columns.
+    const healthyBody = buildGvizWithColumns(ALL_EXPECTED_LABELS);
+    const chickFilaMissingCols = ALL_EXPECTED_LABELS.filter(
+      (l) => !["potassium (mg)", "phosphorus (mg)"].includes(l)
+    );
+    const chickFilaBody = buildGvizWithColumns(chickFilaMissingCols);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) => {
+        const body = url.includes(encodeURIComponent("Chick-fil-A"))
+          ? chickFilaBody
+          : healthyBody;
+        return Promise.resolve({ ok: true, text: () => Promise.resolve(body) });
+      })
+    );
+
+    const warnSpy = vi.spyOn(logger, "warn");
+    const infoSpy = vi.spyOn(logger, "info");
+
+    await runStartupColumnValidation();
+
+    // Should have logged a warning that names Chick-fil-A and lists the missing columns
+    const chickFilaWarningCall = warnSpy.mock.calls.find(
+      ([meta]) => typeof meta === "object" && meta !== null && (meta as Record<string,unknown>)["sheet"] === "Chick-fil-A"
+    );
+    expect(chickFilaWarningCall).toBeDefined();
+    const meta = chickFilaWarningCall![0] as Record<string, unknown>;
+    expect(meta["missingColumns"]).toContain("potassium (mg)");
+    expect(meta["missingColumns"]).toContain("phosphorus (mg)");
+
+    // McDonald's (and other healthy tabs) should have produced info, not warn
+    const mcdonaldsWarnCall = warnSpy.mock.calls.find(
+      ([m]) => typeof m === "object" && m !== null && (m as Record<string,unknown>)["sheet"] === "McDonald's"
+    );
+    expect(mcdonaldsWarnCall).toBeUndefined();
+
+    const mcdonaldsInfoCall = infoSpy.mock.calls.find(
+      ([m]) => typeof m === "object" && m !== null && (m as Record<string,unknown>)["sheet"] === "McDonald's"
+    );
+    expect(mcdonaldsInfoCall).toBeDefined();
+  });
+
+  it("logs info (not warn) for every tab when all columns are present everywhere", async () => {
+    vi.stubGlobal("fetch", mockFetch(buildGvizWithColumns(ALL_EXPECTED_LABELS)));
+    const warnSpy = vi.spyOn(logger, "warn");
+
+    await runStartupColumnValidation();
+
+    // No warning calls should reference a sheet (column-missing warnings always include {sheet})
+    const sheetWarns = warnSpy.mock.calls.filter(
+      ([m]) => typeof m === "object" && m !== null && "sheet" in (m as object)
+    );
+    expect(sheetWarns).toHaveLength(0);
   });
 });

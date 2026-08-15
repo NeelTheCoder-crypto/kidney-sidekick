@@ -5,6 +5,7 @@
  * using the gviz JSON endpoint (no API key required for public sheets).
  * Caches the full dataset in memory with a 60-minute TTL.
  */
+import { logger } from "./logger";
 
 export type NutritionSource =
   | "Official Restaurant Database"
@@ -311,6 +312,75 @@ async function fetchSheetRows(sheetName: string): Promise<NutrientRow[]> {
   }
 
   return result;
+}
+
+// ─── Startup column validation ─────────────────────────────────────────────────
+
+/**
+ * Fetch the column headers from `sheetName` and return any COLUMN_LABEL_MAP
+ * keys that are absent.  An empty array means all expected columns are present.
+ *
+ * Exported so it can be unit-tested with a mocked fetch.
+ */
+export async function validateSheetColumns(sheetName: string): Promise<string[]> {
+  const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetName)}`;
+  const resp = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+  if (!resp.ok) throw new Error(`gviz fetch failed: ${resp.status}`);
+
+  const text = await resp.text();
+  const match = text.match(/google\.visualization\.Query\.setResponse\(([\s\S]*)\);?\s*$/);
+  if (!match) throw new Error("Unexpected gviz response format");
+
+  const payload = JSON.parse(match[1]) as {
+    table: { cols: Array<{ label: string }> };
+  };
+
+  const presentLabels = new Set(
+    payload.table.cols.map((c) => c.label.toLowerCase().trim())
+  );
+  const expectedLabels = Object.keys(COLUMN_LABEL_MAP);
+  return expectedLabels.filter((label) => !presentLabels.has(label));
+}
+
+/**
+ * Run once at server startup: fetch the header row from every registered sheet
+ * tab and log a structured warning for every expected column that is absent.
+ *
+ * A missing column means that nutrient silently returns null for every row of
+ * that chain and the lookup falls through to AI estimation — exactly the class
+ * of bug this check is designed to surface early.
+ *
+ * Validates ALL unique tab names so a column renamed only on one chain's tab is
+ * caught, not just problems on the first sheet.  Never throws.
+ */
+export async function runStartupColumnValidation(): Promise<void> {
+  // Deduplicate: multiple alias keys (e.g. "mcdonalds" and "mcdonald s") point
+  // to the same tab, so validate each tab name exactly once.
+  const uniqueSheets = [...new Set(Object.values(RESTAURANT_SHEET_MAP))];
+
+  for (const sheetName of uniqueSheets) {
+    try {
+      const missing = await validateSheetColumns(sheetName);
+      if (missing.length > 0) {
+        logger.warn(
+          { sheet: sheetName, missingColumns: missing },
+          `[restaurantDb] STARTUP WARNING: ${missing.length} expected column(s) are missing ` +
+          `from the "${sheetName}" sheet — affected nutrients will silently return null ` +
+          `and fall through to AI estimation. Missing: ${missing.join(", ")}`
+        );
+      } else {
+        logger.info(
+          { sheet: sheetName, columnCount: Object.keys(COLUMN_LABEL_MAP).length },
+          `[restaurantDb] Startup check OK — all expected columns present in "${sheetName}".`
+        );
+      }
+    } catch (err) {
+      logger.warn(
+        { sheet: sheetName, err },
+        `[restaurantDb] Startup column validation could not run for "${sheetName}" (sheet unreachable).`
+      );
+    }
+  }
 }
 
 // ─── Debug helper ──────────────────────────────────────────────────────────────

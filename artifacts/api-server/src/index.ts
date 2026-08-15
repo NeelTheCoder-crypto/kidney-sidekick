@@ -1,5 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { runStartupColumnValidation } from "./lib/restaurantDb";
 
 const rawPort = process.env["PORT"];
 
@@ -22,4 +23,12 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+
+  // Non-blocking: verify the Google Sheet column headers match what the code
+  // expects. Logs a clear warning if any required column is absent so the
+  // problem surfaces at startup rather than silently falling through to AI.
+  runStartupColumnValidation().catch(() => {
+    // already logged inside runStartupColumnValidation — swallow here so an
+    // unhandled-rejection never crashes the process.
+  });
 });
