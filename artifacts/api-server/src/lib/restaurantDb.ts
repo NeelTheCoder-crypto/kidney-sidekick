@@ -4,6 +4,13 @@
  * Fetches official nutrition data from the public Google Sheets restaurant DB
  * using the gviz JSON endpoint (no API key required for public sheets).
  * Caches the full dataset in memory with a 60-minute TTL.
+ *
+ * Data layout: the spreadsheet has a single tab containing all restaurants.
+ * Each row has a "Restaurant" column that identifies the chain. The code
+ * fetches the whole sheet once, caches it, then filters by the Restaurant
+ * column value when looking up a specific chain. This avoids the gviz
+ * "silent default tab" bug where requesting a non-existent tab name causes
+ * the API to silently return the first tab's data instead.
  */
 import { logger } from "./logger";
 
@@ -41,24 +48,41 @@ export type RestaurantNutritionLookup = RestaurantNutritionResult | RestaurantNu
 
 const SPREADSHEET_ID = "1gTQ0Dn3_Mrp6j1OqseLogoqRFl0_ZrA_F4JSK6Wvnvg";
 
-// Map of normalized restaurant name → sheet name in the spreadsheet
-const RESTAURANT_SHEET_MAP: Record<string, string> = {
-  "chick-fil-a": "Chick-fil-A",
-  "chickfila": "Chick-fil-A",
-  "chick fil a": "Chick-fil-A",
-  "bojangles": "Bojangles",
-  "bojangles'": "Bojangles",
-  "mcdonalds": "McDonald's",
-  "mcdonald's": "McDonald's",
-  "mc donalds": "McDonald's",
-  "chipotle": "Chipotle",
-  "chipotle mexican grill": "Chipotle",
-  "subway": "Subway",
-  "taco bell": "Taco Bell",
-  "tacobell": "Taco Bell",
-  "shake shack": "Shake Shack",
-  "shakeshack": "Shake Shack",
-  "starbucks": "Starbucks",
+/**
+ * Map of user-facing name alias → canonical Restaurant column value in the sheet.
+ *
+ * The canonical name must exactly match the string stored in the sheet's
+ * "Restaurant" column — this is what the code filters on after fetching all rows.
+ * It is NOT a tab name; the sheet has a single tab containing all chains.
+ *
+ * Aliases cover common misspellings, apostrophe variants, and spacing differences.
+ * New chains can be registered here once their rows are added to the spreadsheet.
+ */
+const RESTAURANT_ALIAS_MAP: Record<string, string> = {
+  // McDonald's
+  "mcdonald's":              "McDonald's",
+  "mcdonalds":               "McDonald's",
+  "mc donalds":              "McDonald's",
+  // Chick-fil-A
+  "chick-fil-a":             "Chick-fil-A",
+  "chickfila":               "Chick-fil-A",
+  "chick fil a":             "Chick-fil-A",
+  // Bojangles
+  "bojangles":               "Bojangles",
+  "bojangles'":              "Bojangles",
+  // Chipotle
+  "chipotle":                "Chipotle",
+  "chipotle mexican grill":  "Chipotle",
+  // Subway
+  "subway":                  "Subway",
+  // Taco Bell
+  "taco bell":               "Taco Bell",
+  "tacobell":                "Taco Bell",
+  // Shake Shack
+  "shake shack":             "Shake Shack",
+  "shakeshack":              "Shake Shack",
+  // Starbucks
+  "starbucks":               "Starbucks",
 };
 
 // ─── In-memory cache ───────────────────────────────────────────────────────────
@@ -96,11 +120,11 @@ interface NutrientRow {
 }
 
 const CACHE_TTL_MS = 60 * 60 * 1000; // 60 minutes
-const sheetCache = new Map<string, CacheEntry>();
+let allRowsCache: CacheEntry | null = null;
 
 /** Clear the in-memory sheet cache. Intended for use in tests only. */
 export function clearSheetCache(): void {
-  sheetCache.clear();
+  allRowsCache = null;
 }
 
 // ─── String normalization helpers ──────────────────────────────────────────────
@@ -136,17 +160,21 @@ function tokenizeForMatch(s: string): string[] {
     .filter((w) => w.length > 1 && !MENU_NOISE_WORDS.has(w));
 }
 
-// Pre-normalize all map keys once at module load so the lookup always compares
-// normalized strings to normalized strings. Without this, apostrophes and
-// hyphens in user input (e.g. "McDonald's" → "mcdonald s") would never match
-// map keys that were written before normalization was applied.
-const NORMALIZED_SHEET_MAP: Record<string, string> = Object.fromEntries(
-  Object.entries(RESTAURANT_SHEET_MAP).map(([k, v]) => [normalize(k), v])
+// Pre-normalize all alias map keys once at module load so the lookup always
+// compares normalized strings to normalized strings. Without this, apostrophes
+// and hyphens in user input (e.g. "McDonald's" → "mcdonald s") would never
+// match map keys written before normalization was applied.
+const NORMALIZED_ALIAS_MAP: Record<string, string> = Object.fromEntries(
+  Object.entries(RESTAURANT_ALIAS_MAP).map(([k, v]) => [normalize(k), v])
 );
 
-function resolveSheetName(restaurantName: string): string | null {
+/**
+ * Resolve user-supplied restaurant name to the canonical name used in the
+ * sheet's "Restaurant" column.  Returns null for unrecognized chains.
+ */
+function resolveRestaurantName(restaurantName: string): string | null {
   const norm = normalize(restaurantName);
-  return NORMALIZED_SHEET_MAP[norm] ?? null;
+  return NORMALIZED_ALIAS_MAP[norm] ?? null;
 }
 
 /**
@@ -221,8 +249,13 @@ const COLUMN_LABEL_MAP: Record<string, string> = {
   "estimated fields":      "sheet_estimated_fields",
 };
 
-async function fetchSheetRows(sheetName: string): Promise<NutrientRow[]> {
-  const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetName)}`;
+/**
+ * Fetch all rows from the spreadsheet's default (and only) tab.
+ * No `sheet=` parameter is used — the spreadsheet has a single tab containing
+ * all restaurant chains, differentiated by the "Restaurant" column.
+ */
+async function fetchAllRows(): Promise<NutrientRow[]> {
+  const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json`;
   const resp = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   if (!resp.ok) throw new Error(`gviz fetch failed: ${resp.status}`);
 
@@ -264,7 +297,7 @@ async function fetchSheetRows(sheetName: string): Promise<NutrientRow[]> {
     return isNaN(n) ? null : n;
   };
 
-  const result = rows
+  return rows
     .filter((row) => row.c.some((c) => c?.v != null))
     .map((row) => ({
       restaurant:             getStr(row, "restaurant"),
@@ -288,42 +321,31 @@ async function fetchSheetRows(sheetName: string): Promise<NutrientRow[]> {
       caffeine_mg:            getNum(row, "caffeine_mg"),
       allergens:              getStr(row, "allergens"),
       ingredients:            getStr(row, "ingredients"),
-      sheet_nutrition_source: getStr(row, "sheet_nutrition_source"),
-      sheet_estimated_fields: getStr(row, "sheet_estimated_fields"),
+      sheet_nutrition_source: getStr(row, "sheet_nutrition_source") || undefined,
+      sheet_estimated_fields: getStr(row, "sheet_estimated_fields") || undefined,
     }))
     .filter((r) => r.menu_item.length > 0);
-
-  // ── Cross-restaurant contamination guard ────────────────────────────────────
-  // gviz silently returns the default/first sheet when the requested tab name
-  // doesn't exist. Guard against that by verifying that at least one returned
-  // row's `restaurant` column fuzzy-matches the expected sheet name. Rows with
-  // an empty `restaurant` column are skipped (not all sheets populate it), so
-  // the guard only fires when a non-empty `restaurant` value is present and
-  // none of them match — a clear sign the wrong sheet's data was returned.
-  const rowsWithRestaurant = result.filter((r) => r.restaurant.length > 0);
-  if (rowsWithRestaurant.length > 0) {
-    const anyMatch = rowsWithRestaurant.some(
-      (r) => matchScore(sheetName, r.restaurant) >= 0.3
-    );
-    if (!anyMatch) {
-      // Wrong sheet's data — treat as empty so callers fall through to AI
-      return [];
-    }
-  }
-
-  return result;
 }
 
-// ─── Startup column validation ─────────────────────────────────────────────────
+async function getAllRows(): Promise<NutrientRow[]> {
+  if (allRowsCache && Date.now() - allRowsCache.fetchedAt < CACHE_TTL_MS) {
+    return allRowsCache.rows;
+  }
+  const rows = await fetchAllRows();
+  allRowsCache = { rows, fetchedAt: Date.now() };
+  return rows;
+}
+
+// ─── Startup validation ─────────────────────────────────────────────────────────
 
 /**
- * Fetch the column headers from `sheetName` and return any COLUMN_LABEL_MAP
- * keys that are absent.  An empty array means all expected columns are present.
+ * Fetch the column headers from the sheet and return any COLUMN_LABEL_MAP keys
+ * that are absent.  An empty array means all expected columns are present.
  *
  * Exported so it can be unit-tested with a mocked fetch.
  */
-export async function validateSheetColumns(sheetName: string): Promise<string[]> {
-  const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetName)}`;
+export async function validateSheetColumns(): Promise<string[]> {
+  const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json`;
   const resp = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   if (!resp.ok) throw new Error(`gviz fetch failed: ${resp.status}`);
 
@@ -343,43 +365,59 @@ export async function validateSheetColumns(sheetName: string): Promise<string[]>
 }
 
 /**
- * Run once at server startup: fetch the header row from every registered sheet
- * tab and log a structured warning for every expected column that is absent.
+ * Run once at server startup: validate that the sheet has all expected columns
+ * AND that each registered restaurant chain has at least one data row.
  *
- * A missing column means that nutrient silently returns null for every row of
- * that chain and the lookup falls through to AI estimation — exactly the class
- * of bug this check is designed to surface early.
+ * A missing column means that nutrient silently returns null for every row.
+ * A chain with 0 rows means every lookup for that chain will fall through to AI
+ * estimation — the user sees AI-estimated values presented as official data.
  *
- * Validates ALL unique tab names so a column renamed only on one chain's tab is
- * caught, not just problems on the first sheet.  Never throws.
+ * Never throws — warnings are the right response, not a crash.
  */
-export async function runStartupColumnValidation(): Promise<void> {
-  // Deduplicate: multiple alias keys (e.g. "mcdonalds" and "mcdonald s") point
-  // to the same tab, so validate each tab name exactly once.
-  const uniqueSheets = [...new Set(Object.values(RESTAURANT_SHEET_MAP))];
+export async function runStartupValidation(): Promise<void> {
+  // ── 1. Column check ─────────────────────────────────────────────────────────
+  try {
+    const missing = await validateSheetColumns();
+    if (missing.length > 0) {
+      logger.warn(
+        { missingColumns: missing },
+        `[restaurantDb] STARTUP: ${missing.length} expected column(s) missing from sheet — ` +
+        `affected nutrients will return null. Missing: ${missing.join(", ")}`
+      );
+    } else {
+      logger.info(
+        { columnCount: Object.keys(COLUMN_LABEL_MAP).length },
+        "[restaurantDb] Startup column check OK — all expected columns present."
+      );
+    }
+  } catch (err) {
+    logger.warn({ err }, "[restaurantDb] Startup column check could not run (sheet unreachable).");
+  }
 
-  for (const sheetName of uniqueSheets) {
-    try {
-      const missing = await validateSheetColumns(sheetName);
-      if (missing.length > 0) {
+  // ── 2. Per-chain row-count check ────────────────────────────────────────────
+  // Warn for any registered chain that has no rows in the sheet — those lookups
+  // will always fall through to AI estimation until data is added (Task #59).
+  try {
+    const allRows = await getAllRows();
+    const canonicalNames = [...new Set(Object.values(RESTAURANT_ALIAS_MAP))];
+
+    for (const name of canonicalNames) {
+      const count = allRows.filter((r) => r.restaurant === name).length;
+      if (count === 0) {
         logger.warn(
-          { sheet: sheetName, missingColumns: missing },
-          `[restaurantDb] STARTUP WARNING: ${missing.length} expected column(s) are missing ` +
-          `from the "${sheetName}" sheet — affected nutrients will silently return null ` +
-          `and fall through to AI estimation. Missing: ${missing.join(", ")}`
+          { restaurant: name },
+          `[restaurantDb] STARTUP: No rows found for "${name}" in the sheet — ` +
+          `all lookups for this chain will fall through to AI estimation until data is added.`
         );
       } else {
         logger.info(
-          { sheet: sheetName, columnCount: Object.keys(COLUMN_LABEL_MAP).length },
-          `[restaurantDb] Startup check OK — all expected columns present in "${sheetName}".`
+          { restaurant: name, rowCount: count },
+          `[restaurantDb] Startup data check OK — ${count} rows found for "${name}".`
         );
       }
-    } catch (err) {
-      logger.warn(
-        { sheet: sheetName, err },
-        `[restaurantDb] Startup column validation could not run for "${sheetName}" (sheet unreachable).`
-      );
     }
+  } catch (err) {
+    logger.warn({ err }, "[restaurantDb] Startup row-count check could not run (sheet unreachable).");
   }
 }
 
@@ -400,8 +438,8 @@ export async function debugRestaurantSheet(
   restaurantName: string,
   menuItem: string
 ): Promise<RestaurantDebugResult> {
-  const sheetName = resolveSheetName(restaurantName);
-  if (!sheetName) {
+  const canonicalName = resolveRestaurantName(restaurantName);
+  if (!canonicalName) {
     return {
       restaurant_resolved: null,
       raw_columns: [],
@@ -415,22 +453,20 @@ export async function debugRestaurantSheet(
   }
 
   // Derive column info from COLUMN_LABEL_MAP — no direct network call needed.
-  // The map is the single source of truth for what columns the sheet exposes.
   const mappedColumns: Record<string, string> = { ...COLUMN_LABEL_MAP };
   const rawColumns = Object.keys(COLUMN_LABEL_MAP);
-  // All known columns are mapped by definition; unknown columns would need a
-  // live fetch to detect, but that's unreliable. Report empty unmapped list.
   const unmappedColumns: string[] = [];
 
-  // Score all candidates using the (possibly cached) rows — no new network call.
-  let rows: NutrientRow[];
+  // Score candidates from the chain's rows only.
+  let chainRows: NutrientRow[];
   try {
-    rows = await getSheetRows(sheetName);
+    const allRows = await getAllRows();
+    chainRows = allRows.filter((r) => r.restaurant === canonicalName);
   } catch {
-    rows = [];
+    chainRows = [];
   }
 
-  const scored = rows
+  const scored = chainRows
     .map((row) => ({ menu_item: row.menu_item, score: matchScore(menuItem, row.menu_item) }))
     .sort((a, b) => b.score - a.score);
 
@@ -438,7 +474,7 @@ export async function debugRestaurantSheet(
   const best = scored[0];
   const matchedRow =
     best && best.score >= MATCH_THRESHOLD
-      ? rows.find((r) => r.menu_item === best.menu_item) ?? null
+      ? chainRows.find((r) => r.menu_item === best.menu_item) ?? null
       : null;
 
   // Use getRestaurantNutrition as the single authoritative source for data_source.
@@ -448,7 +484,7 @@ export async function debugRestaurantSheet(
     : "ai";
 
   return {
-    restaurant_resolved: sheetName,
+    restaurant_resolved: canonicalName,
     raw_columns: rawColumns,
     mapped_columns: mappedColumns,
     unmapped_columns: unmappedColumns,
@@ -457,16 +493,6 @@ export async function debugRestaurantSheet(
     match_score: best?.score ?? 0,
     data_source: dataSource,
   };
-}
-
-async function getSheetRows(sheetName: string): Promise<NutrientRow[]> {
-  const cached = sheetCache.get(sheetName);
-  if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
-    return cached.rows;
-  }
-  const rows = await fetchSheetRows(sheetName);
-  sheetCache.set(sheetName, { rows, fetchedAt: Date.now() });
-  return rows;
 }
 
 // ─── Public API ────────────────────────────────────────────────────────────────
@@ -492,17 +518,22 @@ export async function getRestaurantNutrition(
   menuItem: string
 ): Promise<RestaurantNutritionLookup> {
   try {
-    const sheetName = resolveSheetName(restaurantName);
-    if (!sheetName) return { found: false };
+    // Resolve to the exact canonical name used in the sheet's Restaurant column.
+    const canonicalName = resolveRestaurantName(restaurantName);
+    if (!canonicalName) return { found: false };
 
-    const rows = await getSheetRows(sheetName);
-    if (rows.length === 0) return { found: false };
+    // Fetch all rows from the single-tab sheet, then filter to this chain only.
+    // This prevents cross-chain contamination: if a chain has no rows yet, it
+    // cleanly returns not-found and the caller falls through to AI estimation.
+    const allRows = await getAllRows();
+    const chainRows = allRows.filter((r) => r.restaurant === canonicalName);
+    if (chainRows.length === 0) return { found: false };
 
-    // Find best-matching row
+    // Find best-matching row within this chain's rows
     let bestRow: NutrientRow | null = null;
     let bestScore = 0;
 
-    for (const row of rows) {
+    for (const row of chainRows) {
       const score = matchScore(menuItem, row.menu_item);
       if (score > bestScore) {
         bestScore = score;
@@ -555,7 +586,7 @@ export async function getRestaurantNutrition(
     };
   } catch (err) {
     // Any error → treat as not found so AI can fall back, but log so it's visible
-    console.error("[restaurantDb] getRestaurantNutrition error:", err);
+    logger.error({ err }, "[restaurantDb] getRestaurantNutrition error");
     return { found: false };
   }
 }
