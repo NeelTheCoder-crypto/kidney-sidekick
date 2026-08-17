@@ -3,14 +3,13 @@
  *
  * Fetches official nutrition data from the public Google Sheets restaurant DB
  * using the gviz JSON endpoint (no API key required for public sheets).
- * Caches the full dataset in memory with a 60-minute TTL.
  *
- * Data layout: the spreadsheet has a single tab containing all restaurants.
- * Each row has a "Restaurant" column that identifies the chain. The code
- * fetches the whole sheet once, caches it, then filters by the Restaurant
- * column value when looking up a specific chain. This avoids the gviz
- * "silent default tab" bug where requesting a non-existent tab name causes
- * the API to silently return the first tab's data instead.
+ * Data layout: the spreadsheet has ONE TAB PER RESTAURANT CHAIN, each identified
+ * by a numeric GID (e.g. gid=1610936027 → Taco Bell tab with 132 rows).
+ * The gviz API silently ignores an invalid `sheet=TabName` parameter and returns
+ * the first tab — so we MUST use `?gid=<number>` to reach the correct tab.
+ *
+ * Each chain's tab is fetched independently and cached for 60 minutes.
  */
 import { logger } from "./logger";
 
@@ -49,14 +48,41 @@ export type RestaurantNutritionLookup = RestaurantNutritionResult | RestaurantNu
 const SPREADSHEET_ID = "1gTQ0Dn3_Mrp6j1OqseLogoqRFl0_ZrA_F4JSK6Wvnvg";
 
 /**
- * Map of user-facing name alias → canonical Restaurant column value in the sheet.
+ * Numeric GID for each restaurant chain's tab in the spreadsheet.
  *
- * The canonical name must exactly match the string stored in the sheet's
- * "Restaurant" column — this is what the code filters on after fetching all rows.
- * It is NOT a tab name; the sheet has a single tab containing all chains.
+ * The gviz API silently falls back to the first tab when given an invalid
+ * `sheet=Name` parameter. The only reliable way to reach a specific tab is
+ * `?gid=<number>`.  These GIDs were confirmed by fetching the spreadsheet HTML
+ * and probing each GID — DO NOT change them without re-verifying against the
+ * live sheet.
+ *
+ * GID     | Restaurant   | Rows (as of confirmation)
+ * --------+--------------+--------------------------
+ * 2108602743 | McDonald's  | 343
+ * 1530826361 | Subway      | 239
+ * 1969148883 | Starbucks   | 1,097
+ * 1403839902 | Shake Shack | 223
+ * 1739520168 | Bojangles   | 149
+ * 1721403605 | Chick-fil-A | 68
+ * 1610936027 | Taco Bell   | 132
+ *  732716810 | Chipotle    | 133
+ */
+const RESTAURANT_GID_MAP: Record<string, string> = {
+  "McDonald's":  "2108602743",
+  "Subway":      "1530826361",
+  "Starbucks":   "1969148883",
+  "Shake Shack": "1403839902",
+  "Bojangles":   "1739520168",
+  "Chick-fil-A": "1721403605",
+  "Taco Bell":   "1610936027",
+  "Chipotle":    "732716810",
+};
+
+/**
+ * Map of user-facing name alias → canonical name (key in RESTAURANT_GID_MAP).
  *
  * Aliases cover common misspellings, apostrophe variants, and spacing differences.
- * New chains can be registered here once their rows are added to the spreadsheet.
+ * The canonical name must exactly match a key in RESTAURANT_GID_MAP.
  */
 const RESTAURANT_ALIAS_MAP: Record<string, string> = {
   // McDonald's
@@ -120,11 +146,13 @@ interface NutrientRow {
 }
 
 const CACHE_TTL_MS = 60 * 60 * 1000; // 60 minutes
-let allRowsCache: CacheEntry | null = null;
 
-/** Clear the in-memory sheet cache. Intended for use in tests only. */
+/** Per-restaurant cache keyed by canonical restaurant name. */
+const restaurantCache = new Map<string, CacheEntry>();
+
+/** Clear all per-restaurant caches. Intended for use in tests only. */
 export function clearSheetCache(): void {
-  allRowsCache = null;
+  restaurantCache.clear();
 }
 
 // ─── String normalization helpers ──────────────────────────────────────────────
@@ -169,8 +197,8 @@ const NORMALIZED_ALIAS_MAP: Record<string, string> = Object.fromEntries(
 );
 
 /**
- * Resolve user-supplied restaurant name to the canonical name used in the
- * sheet's "Restaurant" column.  Returns null for unrecognized chains.
+ * Resolve user-supplied restaurant name to the canonical name used as the key
+ * in RESTAURANT_GID_MAP.  Returns null for unrecognized chains.
  */
 function resolveRestaurantName(restaurantName: string): string | null {
   const norm = normalize(restaurantName);
@@ -250,12 +278,11 @@ const COLUMN_LABEL_MAP: Record<string, string> = {
 };
 
 /**
- * Fetch all rows from the spreadsheet's default (and only) tab.
- * No `sheet=` parameter is used — the spreadsheet has a single tab containing
- * all restaurant chains, differentiated by the "Restaurant" column.
+ * Fetch and parse all rows from a specific spreadsheet tab identified by GID.
+ * The gviz response is JS-wrapped (not pure JSON) — strip the callback before parsing.
  */
-async function fetchAllRows(): Promise<NutrientRow[]> {
-  const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json`;
+async function fetchRestaurantRows(gid: string): Promise<NutrientRow[]> {
+  const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&gid=${gid}`;
   const resp = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   if (!resp.ok) throw new Error(`gviz fetch failed: ${resp.status}`);
 
@@ -274,11 +301,26 @@ async function fetchAllRows(): Promise<NutrientRow[]> {
 
   const { cols, rows } = payload.table;
 
-  // Build column index map: internal field name → column index
+  // Build column index map: internal field name → column index.
+  // Some tabs (e.g. Chipotle) have malformed labels where the header cell
+  // contains extra text appended to the real label (e.g. "Menu Item Burrito
+  // Burrito Bowl Salad Tacos").  We first try an exact match, then fall back
+  // to a prefix match (sorted longest-key-first to avoid short keys stealing
+  // matches that belong to longer keys like "added sugar (g)" vs "sugar (g)").
+  const sortedKeys = Object.keys(COLUMN_LABEL_MAP).sort((a, b) => b.length - a.length);
   const colIndex: Record<string, number> = {};
   cols.forEach((c, i) => {
-    const fieldName = COLUMN_LABEL_MAP[c.label.toLowerCase().trim()];
-    if (fieldName) colIndex[fieldName] = i;
+    const labelLower = c.label.toLowerCase().trim();
+    // Exact match first
+    const exact = COLUMN_LABEL_MAP[labelLower];
+    if (exact) { colIndex[exact] = i; return; }
+    // Prefix match fallback — handles labels that have extra text appended
+    for (const key of sortedKeys) {
+      if (labelLower.startsWith(key) && !colIndex[COLUMN_LABEL_MAP[key]]) {
+        colIndex[COLUMN_LABEL_MAP[key]] = i;
+        break;
+      }
+    }
   });
 
   const getStr = (row: typeof rows[0], key: string): string => {
@@ -327,25 +369,35 @@ async function fetchAllRows(): Promise<NutrientRow[]> {
     .filter((r) => r.menu_item.length > 0);
 }
 
-async function getAllRows(): Promise<NutrientRow[]> {
-  if (allRowsCache && Date.now() - allRowsCache.fetchedAt < CACHE_TTL_MS) {
-    return allRowsCache.rows;
+/**
+ * Return rows for a restaurant chain, using the per-restaurant in-memory cache.
+ * Fetches from the chain's dedicated spreadsheet tab (by GID) on a cache miss.
+ */
+async function getRestaurantRows(canonical: string, gid: string): Promise<NutrientRow[]> {
+  const cached = restaurantCache.get(canonical);
+  if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
+    return cached.rows;
   }
-  const rows = await fetchAllRows();
-  allRowsCache = { rows, fetchedAt: Date.now() };
+  const rows = await fetchRestaurantRows(gid);
+  restaurantCache.set(canonical, { rows, fetchedAt: Date.now() });
   return rows;
 }
 
 // ─── Startup validation ─────────────────────────────────────────────────────────
 
 /**
- * Fetch the column headers from the sheet and return any COLUMN_LABEL_MAP keys
- * that are absent.  An empty array means all expected columns are present.
+ * Fetch the column headers from the McDonald's tab (representative tab) and
+ * return any COLUMN_LABEL_MAP keys that are absent.  An empty array means all
+ * expected columns are present.
+ *
+ * Uses the McDonald's GID as the representative tab — all tabs share the same
+ * column structure.
  *
  * Exported so it can be unit-tested with a mocked fetch.
  */
 export async function validateSheetColumns(): Promise<string[]> {
-  const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json`;
+  const mcdonaldsGid = RESTAURANT_GID_MAP["McDonald's"];
+  const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&gid=${mcdonaldsGid}`;
   const resp = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   if (!resp.ok) throw new Error(`gviz fetch failed: ${resp.status}`);
 
@@ -366,7 +418,7 @@ export async function validateSheetColumns(): Promise<string[]> {
 
 /**
  * Run once at server startup: validate that the sheet has all expected columns
- * AND that each registered restaurant chain has at least one data row.
+ * AND that each registered restaurant chain's tab has at least one data row.
  *
  * A missing column means that nutrient silently returns null for every row.
  * A chain with 0 rows means every lookup for that chain will fall through to AI
@@ -375,7 +427,7 @@ export async function validateSheetColumns(): Promise<string[]> {
  * Never throws — warnings are the right response, not a crash.
  */
 export async function runStartupValidation(): Promise<void> {
-  // ── 1. Column check ─────────────────────────────────────────────────────────
+  // ── 1. Column check (uses McDonald's tab as representative) ─────────────────
   try {
     const missing = await validateSheetColumns();
     if (missing.length > 0) {
@@ -394,30 +446,30 @@ export async function runStartupValidation(): Promise<void> {
     logger.warn({ err }, "[restaurantDb] Startup column check could not run (sheet unreachable).");
   }
 
-  // ── 2. Per-chain row-count check ────────────────────────────────────────────
-  // Warn for any registered chain that has no rows in the sheet — those lookups
-  // will always fall through to AI estimation until data is added (Task #59).
-  try {
-    const allRows = await getAllRows();
-    const canonicalNames = [...new Set(Object.values(RESTAURANT_ALIAS_MAP))];
-
-    for (const name of canonicalNames) {
-      const count = allRows.filter((r) => r.restaurant === name).length;
+  // ── 2. Per-chain row-count check (each chain fetched by its own GID) ────────
+  // Warn for any registered chain whose tab has no rows.
+  for (const [canonical, gid] of Object.entries(RESTAURANT_GID_MAP)) {
+    try {
+      const rows = await getRestaurantRows(canonical, gid);
+      const count = rows.length;
       if (count === 0) {
         logger.warn(
-          { restaurant: name },
-          `[restaurantDb] STARTUP: No rows found for "${name}" in the sheet — ` +
-          `all lookups for this chain will fall through to AI estimation until data is added.`
+          { restaurant: canonical },
+          `[restaurantDb] STARTUP: No rows found for "${canonical}" (gid=${gid}) — ` +
+          `all lookups for this chain will fall through to AI estimation.`
         );
       } else {
         logger.info(
-          { restaurant: name, rowCount: count },
-          `[restaurantDb] Startup data check OK — ${count} rows found for "${name}".`
+          { restaurant: canonical, rowCount: count },
+          `[restaurantDb] Startup data check OK — ${count} rows found for "${canonical}".`
         );
       }
+    } catch (err) {
+      logger.warn(
+        { err, restaurant: canonical },
+        `[restaurantDb] Startup row-count check failed for "${canonical}" (gid=${gid}).`
+      );
     }
-  } catch (err) {
-    logger.warn({ err }, "[restaurantDb] Startup row-count check could not run (sheet unreachable).");
   }
 }
 
@@ -457,11 +509,11 @@ export async function debugRestaurantSheet(
   const rawColumns = Object.keys(COLUMN_LABEL_MAP);
   const unmappedColumns: string[] = [];
 
-  // Score candidates from the chain's rows only.
+  // Score candidates from the chain's own tab.
   let chainRows: NutrientRow[];
   try {
-    const allRows = await getAllRows();
-    chainRows = allRows.filter((r) => r.restaurant === canonicalName);
+    const gid = RESTAURANT_GID_MAP[canonicalName];
+    chainRows = gid ? await getRestaurantRows(canonicalName, gid) : [];
   } catch {
     chainRows = [];
   }
@@ -518,15 +570,17 @@ export async function getRestaurantNutrition(
   menuItem: string
 ): Promise<RestaurantNutritionLookup> {
   try {
-    // Resolve to the exact canonical name used in the sheet's Restaurant column.
+    // Resolve to the canonical name used as the key in RESTAURANT_GID_MAP.
     const canonicalName = resolveRestaurantName(restaurantName);
     if (!canonicalName) return { found: false };
 
-    // Fetch all rows from the single-tab sheet, then filter to this chain only.
-    // This prevents cross-chain contamination: if a chain has no rows yet, it
-    // cleanly returns not-found and the caller falls through to AI estimation.
-    const allRows = await getAllRows();
-    const chainRows = allRows.filter((r) => r.restaurant === canonicalName);
+    // Look up the GID for this chain's dedicated spreadsheet tab.
+    const gid = RESTAURANT_GID_MAP[canonicalName];
+    if (!gid) return { found: false };
+
+    // Fetch this chain's tab by GID (cached per restaurant, 60-min TTL).
+    // Each tab contains only that chain's rows — no Restaurant-column filtering needed.
+    const chainRows = await getRestaurantRows(canonicalName, gid);
     if (chainRows.length === 0) return { found: false };
 
     // Find best-matching row within this chain's rows

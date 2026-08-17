@@ -2,10 +2,10 @@
  * Unit tests for restaurantDb.ts
  *
  * Covers:
- * - Restaurant-column filtering (no cross-chain contamination)
- * - Taco Bell / non-McDonald's returns not-found when sheet has no rows for them
+ * - GID-based routing — each restaurant chain is fetched via its own gid= tab ID
+ * - Taco Bell, Chipotle, and other non-McDonald's chains return their real data
  * - data_source single source of truth
- * - validateSheetColumns — startup column-presence check
+ * - validateSheetColumns — startup column-presence check (uses McDonald's GID)
  * - runStartupValidation — column check + per-chain row-count warnings
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -16,6 +16,19 @@ import {
   runStartupValidation,
 } from "../../lib/restaurantDb.js";
 import { logger } from "../../lib/logger.js";
+
+// ── GID constants (must match RESTAURANT_GID_MAP in restaurantDb.ts) ──────────
+
+const GIDS = {
+  "McDonald's":  "2108602743",
+  "Subway":      "1530826361",
+  "Starbucks":   "1969148883",
+  "Shake Shack": "1403839902",
+  "Bojangles":   "1739520168",
+  "Chick-fil-A": "1721403605",
+  "Taco Bell":   "1610936027",
+  "Chipotle":    "732716810",
+} as const;
 
 // ── gviz response builders ────────────────────────────────────────────────────
 
@@ -54,46 +67,42 @@ function buildGvizPayload(
   return `google.visualization.Query.setResponse(${json});`;
 }
 
-/** Build a multi-restaurant payload for testing cross-chain filtering. */
-function buildMultiRestaurantPayload(
-  entries: Array<{
-    restaurant: string;
-    menu_item: string;
-    sodium_mg: number;
-    potassium_mg: number;
-    phosphorus_mg: number;
-    calories: number;
-    protein_g: number;
-  }>
-) {
-  const cols = [
-    { label: "Restaurant",      id: "A", type: "string" },
-    { label: "Menu Item",       id: "B", type: "string" },
-    { label: "Sodium (mg)",     id: "C", type: "number" },
-    { label: "Potassium (mg)",  id: "D", type: "number" },
-    { label: "Phosphorus (mg)", id: "E", type: "number" },
-    { label: "Calories (kcal)", id: "F", type: "number" },
-    { label: "Protein (g)",     id: "G", type: "number" },
-  ];
-  const rows = entries.map((e) => ({
-    c: [
-      { v: e.restaurant },
-      { v: e.menu_item },
-      { v: e.sodium_mg },
-      { v: e.potassium_mg },
-      { v: e.phosphorus_mg },
-      { v: e.calories },
-      { v: e.protein_g },
-    ],
-  }));
-  const json = JSON.stringify({ status: "ok", table: { cols, rows } });
+/** Build a minimal gviz response with no data rows (just column headers). */
+function buildEmptyGvizPayload(withAllColumns = false): string {
+  const cols = withAllColumns
+    ? ALL_EXPECTED_LABELS.map((label, i) => ({
+        id: String.fromCharCode(65 + i),
+        label,
+        type: "string",
+      }))
+    : [
+        { label: "Restaurant", id: "A", type: "string" },
+        { label: "Menu Item",  id: "B", type: "string" },
+      ];
+  const json = JSON.stringify({ status: "ok", table: { cols, rows: [] } });
   return `google.visualization.Query.setResponse(${json});`;
 }
 
+/** Simple mock: returns the same body for every URL. */
 function mockFetch(body: string, ok = true) {
   return vi.fn().mockResolvedValue({
     ok,
     text: () => Promise.resolve(body),
+  });
+}
+
+/**
+ * GID-aware mock: routes fetch calls by the `gid=` URL parameter.
+ * Calls whose URL does not match any key in `gidMap` receive `fallback`.
+ */
+function mockFetchByGid(gidMap: Record<string, string>, fallback = "") {
+  return vi.fn().mockImplementation((url: string) => {
+    const gidMatch = String(url).match(/[?&]gid=(\d+)/);
+    const gid = gidMatch ? gidMatch[1] : "default";
+    const body = Object.prototype.hasOwnProperty.call(gidMap, gid)
+      ? gidMap[gid]
+      : fallback;
+    return Promise.resolve({ ok: true, text: () => Promise.resolve(body) });
   });
 }
 
@@ -111,61 +120,19 @@ afterEach(() => {
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
-describe("getRestaurantNutrition — Restaurant-column filtering", () => {
-  it("returns not-found when the sheet has no rows for the requested chain", async () => {
-    // Sheet contains only McDonald's rows — Bojangles has 0 rows.
-    // Before this fix, the code would fetch McDonald's data for any tab name
-    // and fuzzy-match a Bojangles item against McDonald's menu.
-    const mcdonaldsData = buildGvizPayload("McDonald's", [
-      { menu_item: "Big Mac",  sodium_mg: 1040, potassium_mg: 510, phosphorus_mg: 400, calories: 550, protein_g: 25 },
-      { menu_item: "McDouble", sodium_mg: 850,  potassium_mg: 380, phosphorus_mg: 280, calories: 400, protein_g: 22 },
-    ]);
-    vi.stubGlobal("fetch", mockFetch(mcdonaldsData));
+describe("getRestaurantNutrition — GID-based tab routing", () => {
+  it("returns Taco Bell nutrition from the Taco Bell GID tab", async () => {
+    // This is the core regression test for the Crispy Potato Soft Taco bug:
+    // the app was silently fetching the default (McDonald's) tab because the
+    // gviz API ignores an invalid sheet=TabName parameter.
+    // The fix: use gid=1610936027 to reach the Taco Bell tab directly.
+    vi.stubGlobal("fetch", mockFetchByGid({
+      [GIDS["Taco Bell"]]: buildGvizPayload("Taco Bell", [
+        { menu_item: "Crispy Potato Soft Taco", sodium_mg: 520, potassium_mg: 500, phosphorus_mg: 180, calories: 270, protein_g: 6 },
+        { menu_item: "Crunchy Taco",             sodium_mg: 310, potassium_mg: 190, phosphorus_mg: 120, calories: 170, protein_g: 8 },
+      ]),
+    }));
 
-    const result = await getRestaurantNutrition("Bojangles", "Chicken Biscuit");
-    expect(result.found).toBe(false);
-  });
-
-  it("returns not-found for Taco Bell when sheet has only McDonald's rows", async () => {
-    // Regression test for the Crispy Potato Soft Taco bug:
-    // expected Calories 270 / Protein 6g / Sodium 520mg / Potassium 500mg / Phosphorus 180mg
-    // but the app returned AI-estimated values (290 / 19.7g / 542 / 226 / 233)
-    // because Taco Bell's rows were absent — the code was silently searching McDonald's.
-    const mcdonaldsData = buildGvizPayload("McDonald's", [
-      { menu_item: "Hamburger",   sodium_mg: 430, potassium_mg: 250, phosphorus_mg: 170, calories: 250, protein_g: 12 },
-      { menu_item: "Cheeseburger", sodium_mg: 680, potassium_mg: 310, phosphorus_mg: 210, calories: 300, protein_g: 15 },
-    ]);
-    vi.stubGlobal("fetch", mockFetch(mcdonaldsData));
-
-    const result = await getRestaurantNutrition("Taco Bell", "Crispy Potato Soft Taco");
-    // Must return not-found (honest AI fallback), NOT McDonald's data mislabeled as Taco Bell
-    expect(result.found).toBe(false);
-  });
-
-  it("returns found with correct data when the chain has rows in the sheet", async () => {
-    const bojanglesData = buildGvizPayload("Bojangles", [
-      { menu_item: "Chicken Biscuit", sodium_mg: 1090, potassium_mg: 350, phosphorus_mg: 310, calories: 454, protein_g: 19 },
-    ]);
-    vi.stubGlobal("fetch", mockFetch(bojanglesData));
-
-    const result = await getRestaurantNutrition("Bojangles", "Chicken Biscuit");
-    expect(result.found).toBe(true);
-    if (result.found) {
-      expect(result.restaurant).toBe("Bojangles");
-      expect(result.sodium_mg).toBe(1090);
-    }
-  });
-
-  it("filters correctly when the sheet has rows for multiple chains", async () => {
-    // Simulate a realistic single-tab sheet with both McDonald's and Taco Bell data.
-    const multiData = buildMultiRestaurantPayload([
-      { restaurant: "McDonald's", menu_item: "Big Mac",                   sodium_mg: 1040, potassium_mg: 510, phosphorus_mg: 400, calories: 550, protein_g: 25 },
-      { restaurant: "Taco Bell",  menu_item: "Crispy Potato Soft Taco",   sodium_mg: 520,  potassium_mg: 500, phosphorus_mg: 180, calories: 270, protein_g: 6  },
-      { restaurant: "Taco Bell",  menu_item: "Crunchy Taco",              sodium_mg: 310,  potassium_mg: 190, phosphorus_mg: 120, calories: 170, protein_g: 8  },
-    ]);
-    vi.stubGlobal("fetch", mockFetch(multiData));
-
-    // Taco Bell lookup must return Taco Bell nutrition — not McDonald's
     const result = await getRestaurantNutrition("Taco Bell", "Crispy Potato Soft Taco");
     expect(result.found).toBe(true);
     if (result.found) {
@@ -178,27 +145,103 @@ describe("getRestaurantNutrition — Restaurant-column filtering", () => {
     }
   });
 
-  it("McDonald's lookup is unaffected — still returns correct data", async () => {
-    const data = buildGvizPayload("McDonald's", [
-      { menu_item: "Big Mac", sodium_mg: 1040, potassium_mg: 510, phosphorus_mg: 400, calories: 550, protein_g: 25 },
-    ]);
-    vi.stubGlobal("fetch", mockFetch(data));
+  it("returns Chipotle nutrition from the Chipotle GID tab", async () => {
+    vi.stubGlobal("fetch", mockFetchByGid({
+      [GIDS["Chipotle"]]: buildGvizPayload("Chipotle", [
+        { menu_item: "Chicken Bowl", sodium_mg: 1060, potassium_mg: 820, phosphorus_mg: 470, calories: 650, protein_g: 47 },
+        { menu_item: "Veggie",       sodium_mg: 850,  potassium_mg: 700, phosphorus_mg: 400, calories: 500, protein_g: 22 },
+      ]),
+    }));
+
+    const result = await getRestaurantNutrition("Chipotle", "Chicken Bowl");
+    expect(result.found).toBe(true);
+    if (result.found) {
+      expect(result.restaurant).toBe("Chipotle");
+      expect(result.calories).toBe(650);
+      expect(result.sodium_mg).toBe(1060);
+    }
+  });
+
+  it("returns Chick-fil-A nutrition from the Chick-fil-A GID tab", async () => {
+    vi.stubGlobal("fetch", mockFetchByGid({
+      [GIDS["Chick-fil-A"]]: buildGvizPayload("Chick-fil-A", [
+        { menu_item: "Chick-fil-A Chicken Sandwich", sodium_mg: 1350, potassium_mg: 490, phosphorus_mg: 340, calories: 440, protein_g: 28 },
+      ]),
+    }));
+
+    const result = await getRestaurantNutrition("Chick-fil-A", "Chicken Sandwich");
+    expect(result.found).toBe(true);
+    if (result.found) {
+      expect(result.restaurant).toBe("Chick-fil-A");
+      expect(result.sodium_mg).toBe(1350);
+    }
+  });
+
+  it("McDonald's lookup uses the McDonald's GID tab and returns correct data", async () => {
+    vi.stubGlobal("fetch", mockFetchByGid({
+      [GIDS["McDonald's"]]: buildGvizPayload("McDonald's", [
+        { menu_item: "Big Mac", sodium_mg: 1040, potassium_mg: 510, phosphorus_mg: 400, calories: 550, protein_g: 25 },
+      ]),
+    }));
 
     const result = await getRestaurantNutrition("McDonalds", "Big Mac");
     expect(result.found).toBe(true);
     if (result.found) {
       expect(result.restaurant).toBe("McDonald's");
       expect(result.sodium_mg).toBe(1040);
+      expect(result.calories).toBe(550);
+    }
+  });
+
+  it("returns not-found when the chain's GID tab returns empty rows", async () => {
+    // Bojangles tab has no rows yet — lookup must return not-found (honest AI fallback),
+    // not cross-contaminate from another chain's data.
+    vi.stubGlobal("fetch", mockFetch(buildEmptyGvizPayload()));
+
+    const result = await getRestaurantNutrition("Bojangles", "Chicken Biscuit");
+    expect(result.found).toBe(false);
+  });
+
+  it("returns not-found immediately for an unrecognized restaurant (no fetch needed)", async () => {
+    // No fetch stub — if fetch were called it would throw and fail the test.
+    const result = await getRestaurantNutrition("Unknown Diner", "Mystery Burger");
+    expect(result.found).toBe(false);
+  });
+
+  it("returns not-found when the item score is below the match threshold", async () => {
+    vi.stubGlobal("fetch", mockFetchByGid({
+      [GIDS["Subway"]]: buildGvizPayload("Subway", [
+        { menu_item: "Turkey Breast 6 Inch", sodium_mg: 460, potassium_mg: 230, phosphorus_mg: 170, calories: 280, protein_g: 18 },
+      ]),
+    }));
+
+    // "Pizza" has no token overlap with "Turkey Breast 6 Inch"
+    const result = await getRestaurantNutrition("Subway", "Pizza");
+    expect(result.found).toBe(false);
+  });
+
+  it("accepts 'taco bell' (lowercase, no space) as an alias", async () => {
+    vi.stubGlobal("fetch", mockFetchByGid({
+      [GIDS["Taco Bell"]]: buildGvizPayload("Taco Bell", [
+        { menu_item: "Crunchy Taco", sodium_mg: 310, potassium_mg: 190, phosphorus_mg: 120, calories: 170, protein_g: 8 },
+      ]),
+    }));
+
+    const result = await getRestaurantNutrition("tacobell", "Crunchy Taco");
+    expect(result.found).toBe(true);
+    if (result.found) {
+      expect(result.restaurant).toBe("Taco Bell");
     }
   });
 });
 
 describe("getRestaurantNutrition — data_source single source of truth", () => {
   it("returns data_source: 'sheet' for a fully-official row", async () => {
-    const data = buildGvizPayload("McDonald's", [
-      { menu_item: "Big Mac", sodium_mg: 1040, potassium_mg: 510, phosphorus_mg: 400, calories: 550, protein_g: 25 },
-    ]);
-    vi.stubGlobal("fetch", mockFetch(data));
+    vi.stubGlobal("fetch", mockFetchByGid({
+      [GIDS["McDonald's"]]: buildGvizPayload("McDonald's", [
+        { menu_item: "Big Mac", sodium_mg: 1040, potassium_mg: 510, phosphorus_mg: 400, calories: 550, protein_g: 25 },
+      ]),
+    }));
 
     const result = await getRestaurantNutrition("McDonalds", "Big Mac");
     expect(result.found).toBe(true);
@@ -260,6 +303,8 @@ const ALL_EXPECTED_LABELS = [
 
 describe("validateSheetColumns — startup column-presence check", () => {
   it("returns an empty array when all expected columns are present", async () => {
+    // validateSheetColumns now fetches the McDonald's GID tab as the representative.
+    // A simple mockFetch returning the same body for any URL works fine here.
     vi.stubGlobal("fetch", mockFetch(buildGvizWithColumns(ALL_EXPECTED_LABELS)));
     const missing = await validateSheetColumns();
     expect(missing).toEqual([]);
@@ -298,13 +343,19 @@ describe("validateSheetColumns — startup column-presence check", () => {
 // ─── runStartupValidation — column + per-chain row-count checks ───────────────
 
 describe("runStartupValidation — column check + per-chain row-count warnings", () => {
-  it("logs a warning for every registered chain that has 0 rows in the sheet", async () => {
-    // Sheet contains only McDonald's rows — every other registered chain has 0.
-    const mcdonaldsOnlyBody = buildGvizPayload("McDonald's", [
+  it("logs a warning for every registered chain whose GID tab has 0 rows", async () => {
+    // McDonald's GID (2108602743) returns real data — used for both the column
+    // check AND the McDonald's row-count check.
+    // All other chain GIDs return empty — their row-count checks should warn.
+    const mcData = buildGvizPayload("McDonald's", [
       { menu_item: "Big Mac", sodium_mg: 1040, potassium_mg: 510, phosphorus_mg: 400, calories: 550, protein_g: 25 },
     ]);
-    // validateSheetColumns also fetches, so use the same payload for all calls.
-    vi.stubGlobal("fetch", mockFetch(mcdonaldsOnlyBody));
+    const emptyData = buildEmptyGvizPayload(true); // empty rows but valid columns
+
+    vi.stubGlobal("fetch", mockFetchByGid(
+      { [GIDS["McDonald's"]]: mcData },
+      emptyData  // fallback: all other GIDs return empty
+    ));
 
     const warnSpy = vi.spyOn(logger, "warn");
     const infoSpy = vi.spyOn(logger, "info");
@@ -322,26 +373,26 @@ describe("runStartupValidation — column check + per-chain row-count warnings",
     );
     expect(mcInfo).toBeDefined();
 
-    // Taco Bell has 0 rows — must produce a warning
+    // Taco Bell has 0 rows (empty tab) — must produce a warning
     const tbWarn = warnSpy.mock.calls.find(
       ([m]) => typeof m === "object" && m !== null && (m as Record<string, unknown>)["restaurant"] === "Taco Bell"
     );
     expect(tbWarn).toBeDefined();
+
+    // Chipotle also has 0 rows — must produce a warning
+    const chipotleWarn = warnSpy.mock.calls.find(
+      ([m]) => typeof m === "object" && m !== null && (m as Record<string, unknown>)["restaurant"] === "Chipotle"
+    );
+    expect(chipotleWarn).toBeDefined();
   });
 
-  it("logs only info (no row-count warnings) when all chains have data", async () => {
-    // Supply at least one row for every registered canonical name.
-    const allChainsData = buildMultiRestaurantPayload([
-      { restaurant: "McDonald's",  menu_item: "Big Mac",          sodium_mg: 1040, potassium_mg: 510, phosphorus_mg: 400, calories: 550, protein_g: 25 },
-      { restaurant: "Chick-fil-A", menu_item: "Chicken Sandwich", sodium_mg: 1350, potassium_mg: 490, phosphorus_mg: 340, calories: 440, protein_g: 28 },
-      { restaurant: "Bojangles",   menu_item: "Chicken Biscuit",  sodium_mg: 1090, potassium_mg: 350, phosphorus_mg: 310, calories: 454, protein_g: 19 },
-      { restaurant: "Chipotle",    menu_item: "Chicken Bowl",     sodium_mg: 1060, potassium_mg: 820, phosphorus_mg: 470, calories: 650, protein_g: 47 },
-      { restaurant: "Subway",      menu_item: "Turkey Breast",    sodium_mg: 460,  potassium_mg: 230, phosphorus_mg: 170, calories: 280, protein_g: 18 },
-      { restaurant: "Taco Bell",   menu_item: "Crunchy Taco",     sodium_mg: 310,  potassium_mg: 190, phosphorus_mg: 120, calories: 170, protein_g: 8  },
-      { restaurant: "Shake Shack", menu_item: "ShackBurger",      sodium_mg: 710,  potassium_mg: 440, phosphorus_mg: 310, calories: 500, protein_g: 24 },
-      { restaurant: "Starbucks",   menu_item: "Caffe Latte",      sodium_mg: 150,  potassium_mg: 380, phosphorus_mg: 200, calories: 190, protein_g: 13 },
+  it("logs only info (no row-count warnings) when all chain GID tabs have data", async () => {
+    // Return a non-empty payload for any GID fetch — every chain will have 1+ rows.
+    // validateSheetColumns also calls fetch (McDonald's GID) — same mock works.
+    const anyData = buildGvizPayload("McDonald's", [
+      { menu_item: "Big Mac", sodium_mg: 1040, potassium_mg: 510, phosphorus_mg: 400, calories: 550, protein_g: 25 },
     ]);
-    vi.stubGlobal("fetch", mockFetch(allChainsData));
+    vi.stubGlobal("fetch", mockFetch(anyData));
 
     const warnSpy = vi.spyOn(logger, "warn");
 
@@ -358,8 +409,8 @@ describe("runStartupValidation — column check + per-chain row-count warnings",
     const missingCritical = ALL_EXPECTED_LABELS.filter(
       (l) => !["potassium (mg)", "phosphorus (mg)"].includes(l)
     );
-    // Use a payload that has these labels missing — but still has at least one row
-    // so the row-count check doesn't also warn (keeps the column test isolated).
+    // All GID fetches return this same payload (columns missing, but has 1 row
+    // so row-count checks don't also warn — keeps the column test isolated).
     const body = buildGvizWithColumns(missingCritical);
     vi.stubGlobal("fetch", mockFetch(body));
 
