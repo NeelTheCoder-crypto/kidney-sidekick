@@ -781,6 +781,27 @@ export default function LogScreen() {
           </View>
         )}
 
+        <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.summaryHeader}>
+            <View>
+              <Text style={[styles.cardTitle, { color: colors.foreground }]}>Today's Progress</Text>
+              <Text style={[styles.summarySubtitle, { color: colors.mutedForeground }]}>
+                Used vs daily limit
+              </Text>
+            </View>
+            {(logsQuery.isLoading || prefsQuery.isLoading) && (
+              <ActivityIndicator size="small" color={colors.primary} />
+            )}
+          </View>
+          <View style={styles.summaryRings}>
+            {nutrientBars.map((n) => (
+              <View key={n.label} style={styles.summaryRing}>
+                <NutrientRing {...n} size={68} strokeWidth={7} />
+              </View>
+            ))}
+          </View>
+        </View>
+
         {warnings.map((w) => (
           <View
             key={w.key}
@@ -1028,6 +1049,30 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   warningText: { fontSize: 13, fontFamily: "Rubik_400Regular", lineHeight: 18 },
+  summaryCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 16,
+    marginBottom: 16,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
+  },
+  summaryHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  summarySubtitle: { fontSize: 12, fontFamily: "Rubik_400Regular", marginTop: 2 },
+  summaryRings: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+  },
+  summaryRing: { flex: 1, alignItems: "center" },
   card: {
     borderRadius: 20,
     borderWidth: 1,
