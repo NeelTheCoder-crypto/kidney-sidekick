@@ -769,37 +769,43 @@ export const UpdatePreferencesResponse = zod.object({
  * Creates or updates the authenticated user's daily nutrient thresholds.
  * @summary Update nutrient thresholds
  */
-export const updateThresholdsBodyProteinGMaxMin = 0;
+export const updateThresholdsBodyProteinGMaxExclusiveMin = 0;
 
-export const updateThresholdsBodyPotassiumMgMaxMin = 0;
+export const updateThresholdsBodyPotassiumMgMaxExclusiveMin = 0;
 
-export const updateThresholdsBodySodiumMgMaxMin = 0;
+export const updateThresholdsBodySodiumMgMaxExclusiveMin = 0;
 
-export const updateThresholdsBodyPhosphorusMgMaxMin = 0;
+export const updateThresholdsBodyPhosphorusMgMaxExclusiveMin = 0;
 
-export const updateThresholdsBodyFluidMlMaxMin = 0;
+export const updateThresholdsBodyFluidMlMaxExclusiveMin = 0;
 
-export const updateThresholdsBodyCaloriesMaxMin = 0;
+export const updateThresholdsBodyCaloriesMaxExclusiveMin = 0;
 
 export const UpdateThresholdsBody = zod.object({
   protein_g_max: zod
     .number()
-    .min(updateThresholdsBodyProteinGMaxMin)
+    .gt(updateThresholdsBodyProteinGMaxExclusiveMin)
     .optional(),
   potassium_mg_max: zod
     .number()
-    .min(updateThresholdsBodyPotassiumMgMaxMin)
+    .gt(updateThresholdsBodyPotassiumMgMaxExclusiveMin)
     .optional(),
   sodium_mg_max: zod
     .number()
-    .min(updateThresholdsBodySodiumMgMaxMin)
+    .gt(updateThresholdsBodySodiumMgMaxExclusiveMin)
     .optional(),
   phosphorus_mg_max: zod
     .number()
-    .min(updateThresholdsBodyPhosphorusMgMaxMin)
+    .gt(updateThresholdsBodyPhosphorusMgMaxExclusiveMin)
     .optional(),
-  fluid_ml_max: zod.number().min(updateThresholdsBodyFluidMlMaxMin).optional(),
-  calories_max: zod.number().min(updateThresholdsBodyCaloriesMaxMin).optional(),
+  fluid_ml_max: zod
+    .number()
+    .gt(updateThresholdsBodyFluidMlMaxExclusiveMin)
+    .optional(),
+  calories_max: zod
+    .number()
+    .gt(updateThresholdsBodyCaloriesMaxExclusiveMin)
+    .optional(),
 });
 
 export const UpdateThresholdsResponse = zod.object({
@@ -822,13 +828,28 @@ export const UpdateThresholdsResponse = zod.object({
  * Adds a food item to the authenticated user's exclusion list.
  * @summary Add a food exclusion
  */
-export const addFoodExclusionBodyFoodItemMax = 100;
+export const addExclusionBodyFoodItemMax = 100;
 
-export const addFoodExclusionBodyReasonMax = 255;
+export const addExclusionBodyReasonMax = 255;
 
-export const AddFoodExclusionBody = zod.object({
-  food_item: zod.string().min(1).max(addFoodExclusionBodyFoodItemMax),
-  reason: zod.string().max(addFoodExclusionBodyReasonMax).optional(),
+export const AddExclusionBody = zod.object({
+  food_item: zod.string().min(1).max(addExclusionBodyFoodItemMax),
+  reason: zod.string().max(addExclusionBodyReasonMax).optional(),
+});
+
+/**
+ * Removes a food item from the authenticated user's exclusion list.
+ * @summary Delete a food exclusion
+ */
+export const DeleteExclusionParams = zod.object({
+  exclusion_id: zod.coerce
+    .string()
+    .uuid()
+    .describe("ID of the exclusion to remove"),
+});
+
+export const DeleteExclusionResponse = zod.object({
+  message: zod.string(),
 });
 
 /**

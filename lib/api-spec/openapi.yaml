@@ -410,7 +410,7 @@ paths:
           description: Unauthorized
   /preferences/exclusions:
     post:
-      operationId: addFoodExclusion
+      operationId: addExclusion
       tags: [preferences]
       summary: Add a food exclusion
       description: Adds a food item to the authenticated user's exclusion list.
@@ -431,6 +431,31 @@ paths:
           description: Invalid request
         "401":
           description: Unauthorized
+  /preferences/exclusions/{exclusion_id}:
+    delete:
+      operationId: deleteExclusion
+      tags: [preferences]
+      summary: Delete a food exclusion
+      description: Removes a food item from the authenticated user's exclusion list.
+      parameters:
+        - name: exclusion_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID of the exclusion to remove
+      responses:
+        "200":
+          description: Exclusion removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteExclusionResponse"
+        "401":
+          description: Unauthorized
+        "404":
+          description: Exclusion not found
   /preferences/comorbidities:
     post:
       operationId: addComorbidity
@@ -1507,22 +1532,22 @@ components:
       properties:
         protein_g_max:
           type: number
-          minimum: 0
+          exclusiveMinimum: 0
         potassium_mg_max:
           type: number
-          minimum: 0
+          exclusiveMinimum: 0
         sodium_mg_max:
           type: number
-          minimum: 0
+          exclusiveMinimum: 0
         phosphorus_mg_max:
           type: number
-          minimum: 0
+          exclusiveMinimum: 0
         fluid_ml_max:
           type: number
-          minimum: 0
+          exclusiveMinimum: 0
         calories_max:
           type: number
-          minimum: 0
+          exclusiveMinimum: 0
     PostThresholdsResponse:
       type: object
       properties:
@@ -1555,6 +1580,13 @@ components:
       required:
         - message
         - exclusion
+    DeleteExclusionResponse:
+      type: object
+      properties:
+        message:
+          type: string
+      required:
+        - message
     AddComorbidityRequest:
       type: object
       properties:

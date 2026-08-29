@@ -18,6 +18,7 @@ import { Feather } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import * as Haptics from "expo-haptics";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useUpdateThresholds, type UpdateThresholdsRequest } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { apiFetch, apiFetchMultipart } from "@/lib/apiClient";
 import Svg, { Polyline, Line, Circle, Text as SvgText } from "react-native-svg";
@@ -467,16 +468,15 @@ export default function LabsScreen() {
     },
   });
 
-  const applyThresholdMutation = useMutation({
-    mutationFn: (suggestion: ThresholdSuggestion) =>
-      apiFetch("/api/preferences/thresholds", {
-        method: "POST",
-        body: JSON.stringify({ [suggestion.nutrient]: suggestion.suggested_max }),
-      }),
-    onSuccess: (_data, suggestion) => {
-      setPendingSuggestions((prev) => prev.filter((s) => s.nutrient !== suggestion.nutrient));
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      setOcrStatus({ message: "Nutrient threshold updated.", type: "success" });
+  const applyThresholdMutation = useUpdateThresholds({
+    mutation: {
+      onSuccess: (_data, variables) => {
+        const nutrient = Object.keys(variables.data)[0];
+        if (!nutrient) return;
+        setPendingSuggestions((prev) => prev.filter((s) => s.nutrient !== nutrient));
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        setOcrStatus({ message: "Nutrient threshold updated.", type: "success" });
+      },
     },
   });
 
@@ -676,7 +676,11 @@ export default function LabsScreen() {
             suggestion={s}
             colors={colors}
             accepting={applyThresholdMutation.isPending}
-            onAccept={() => applyThresholdMutation.mutate(s)}
+            onAccept={() =>
+              applyThresholdMutation.mutate({
+                data: { [s.nutrient]: s.suggested_max } as UpdateThresholdsRequest,
+              })
+            }
             onDismiss={() => setPendingSuggestions((prev) => prev.filter((x) => x.nutrient !== s.nutrient))}
           />
         ))}

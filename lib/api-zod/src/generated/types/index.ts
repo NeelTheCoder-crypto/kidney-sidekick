@@ -24,6 +24,7 @@ export * from "./dailyGuidanceRequestFoodNutrients";
 export * from "./dailyGuidanceResponse";
 export * from "./dailyGuidanceResponseEstimatedImprovedRating";
 export * from "./dailyLog";
+export * from "./deleteExclusionResponse";
 export * from "./foodCheckRequest";
 export * from "./foodCheckRequestMealType";
 export * from "./foodCheckResult";

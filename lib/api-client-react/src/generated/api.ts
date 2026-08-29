@@ -25,6 +25,7 @@ import type {
   CreateMealResponse,
   DailyGuidanceRequest,
   DailyGuidanceResponse,
+  DeleteExclusionResponse,
   FoodCheckRequest,
   FoodCheckResult,
   GetDailyLogsParams,
@@ -1548,15 +1549,15 @@ export const useUpdateThresholds = <
  * Adds a food item to the authenticated user's exclusion list.
  * @summary Add a food exclusion
  */
-export const getAddFoodExclusionUrl = () => {
+export const getAddExclusionUrl = () => {
   return `/api/preferences/exclusions`;
 };
 
-export const addFoodExclusion = async (
+export const addExclusion = async (
   addExclusionRequest: AddExclusionRequest,
   options?: RequestInit,
 ): Promise<PostExclusionResponse> => {
-  return customFetch<PostExclusionResponse>(getAddFoodExclusionUrl(), {
+  return customFetch<PostExclusionResponse>(getAddExclusionUrl(), {
     ...options,
     method: "POST",
     headers: { "Content-Type": "application/json", ...options?.headers },
@@ -1564,24 +1565,24 @@ export const addFoodExclusion = async (
   });
 };
 
-export const getAddFoodExclusionMutationOptions = <
+export const getAddExclusionMutationOptions = <
   TError = ErrorType<void>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof addFoodExclusion>>,
+    Awaited<ReturnType<typeof addExclusion>>,
     TError,
     { data: BodyType<AddExclusionRequest> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof addFoodExclusion>>,
+  Awaited<ReturnType<typeof addExclusion>>,
   TError,
   { data: BodyType<AddExclusionRequest> },
   TContext
 > => {
-  const mutationKey = ["addFoodExclusion"];
+  const mutationKey = ["addExclusion"];
   const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation &&
       "mutationKey" in options.mutation &&
@@ -1591,44 +1592,132 @@ export const getAddFoodExclusionMutationOptions = <
     : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof addFoodExclusion>>,
+    Awaited<ReturnType<typeof addExclusion>>,
     { data: BodyType<AddExclusionRequest> }
   > = (props) => {
     const { data } = props ?? {};
 
-    return addFoodExclusion(data, requestOptions);
+    return addExclusion(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
 };
 
-export type AddFoodExclusionMutationResult = NonNullable<
-  Awaited<ReturnType<typeof addFoodExclusion>>
+export type AddExclusionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof addExclusion>>
 >;
-export type AddFoodExclusionMutationBody = BodyType<AddExclusionRequest>;
-export type AddFoodExclusionMutationError = ErrorType<void>;
+export type AddExclusionMutationBody = BodyType<AddExclusionRequest>;
+export type AddExclusionMutationError = ErrorType<void>;
 
 /**
  * @summary Add a food exclusion
  */
-export const useAddFoodExclusion = <
+export const useAddExclusion = <
   TError = ErrorType<void>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof addFoodExclusion>>,
+    Awaited<ReturnType<typeof addExclusion>>,
     TError,
     { data: BodyType<AddExclusionRequest> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationResult<
-  Awaited<ReturnType<typeof addFoodExclusion>>,
+  Awaited<ReturnType<typeof addExclusion>>,
   TError,
   { data: BodyType<AddExclusionRequest> },
   TContext
 > => {
-  return useMutation(getAddFoodExclusionMutationOptions(options));
+  return useMutation(getAddExclusionMutationOptions(options));
+};
+
+/**
+ * Removes a food item from the authenticated user's exclusion list.
+ * @summary Delete a food exclusion
+ */
+export const getDeleteExclusionUrl = (exclusionId: string) => {
+  return `/api/preferences/exclusions/${exclusionId}`;
+};
+
+export const deleteExclusion = async (
+  exclusionId: string,
+  options?: RequestInit,
+): Promise<DeleteExclusionResponse> => {
+  return customFetch<DeleteExclusionResponse>(
+    getDeleteExclusionUrl(exclusionId),
+    {
+      ...options,
+      method: "DELETE",
+    },
+  );
+};
+
+export const getDeleteExclusionMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteExclusion>>,
+    TError,
+    { exclusionId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteExclusion>>,
+  TError,
+  { exclusionId: string },
+  TContext
+> => {
+  const mutationKey = ["deleteExclusion"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteExclusion>>,
+    { exclusionId: string }
+  > = (props) => {
+    const { exclusionId } = props ?? {};
+
+    return deleteExclusion(exclusionId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteExclusionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteExclusion>>
+>;
+
+export type DeleteExclusionMutationError = ErrorType<void>;
+
+/**
+ * @summary Delete a food exclusion
+ */
+export const useDeleteExclusion = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteExclusion>>,
+    TError,
+    { exclusionId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteExclusion>>,
+  TError,
+  { exclusionId: string },
+  TContext
+> => {
+  return useMutation(getDeleteExclusionMutationOptions(options));
 };
 
 /**

@@ -7,16 +7,16 @@
  */
 
 export interface UpdateThresholdsRequest {
-  /** @minimum 0 */
+  /** @exclusiveMinimum 0 */
   protein_g_max?: number;
-  /** @minimum 0 */
+  /** @exclusiveMinimum 0 */
   potassium_mg_max?: number;
-  /** @minimum 0 */
+  /** @exclusiveMinimum 0 */
   sodium_mg_max?: number;
-  /** @minimum 0 */
+  /** @exclusiveMinimum 0 */
   phosphorus_mg_max?: number;
-  /** @minimum 0 */
+  /** @exclusiveMinimum 0 */
   fluid_ml_max?: number;
-  /** @minimum 0 */
+  /** @exclusiveMinimum 0 */
   calories_max?: number;
 }
