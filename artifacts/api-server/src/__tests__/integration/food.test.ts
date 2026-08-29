@@ -41,6 +41,45 @@ vi.mock("../../lib/restaurantDb.js", () => ({
   getRestaurantNutrition: vi.fn().mockResolvedValue({ found: false }),
 }));
 
+vi.mock("../../lib/foodNutrition.js", () => ({
+  resolveFoodNutrition: vi.fn(async (foodName: string, servings: number) => {
+    if (foodName.includes("pangolin")) {
+      return {
+        found: false,
+        food_name: foodName,
+        servings,
+        serving_label: null,
+        nutrients: null,
+        base_rating: "Yellow",
+        nutrition_source: "Unavailable",
+        data_source: "unavailable",
+        explanation: `Reliable USDA nutrient data could not be found for "${foodName}".`,
+        portion_guidance: "Try a more specific food description or consult your renal dietitian.",
+      };
+    }
+    const multiplier = servings ?? 1;
+    return {
+      found: true,
+      food_name: foodName,
+      servings: multiplier,
+      serving_label: "1 serving (100g)",
+      nutrients: {
+        calories: 52 * multiplier,
+        protein_g: 0.3 * multiplier,
+        potassium_mg: 107 * multiplier,
+        sodium_mg: 1 * multiplier,
+        phosphorus_mg: 11 * multiplier,
+        fluid_ml: 86 * multiplier,
+      },
+      base_rating: "Green",
+      nutrition_source: "USDA FoodData Central",
+      data_source: "usda",
+      explanation: "Nutrients are calculated from USDA FoodData Central.",
+      portion_guidance: "One serving is approximately 100g.",
+    };
+  }),
+}));
+
 beforeAll(() => {
   process.env["NODE_ENV"] = "test";
 });
@@ -61,6 +100,8 @@ describe("POST /api/food/check", () => {
     expect(res.body.nutrient_breakdown).toBeTruthy();
     expect(typeof res.body.explanation).toBe("string");
     expect(Array.isArray(res.body.warnings)).toBe(true);
+    expect(res.body.data_source).toBe("usda");
+    expect(res.body.nutrition_source).toBe("USDA FoodData Central");
   });
 
   it("returns a valid FoodCheckResponse for an unknown food (unauthenticated, no AI context)", async () => {
@@ -75,6 +116,7 @@ describe("POST /api/food/check", () => {
 
     expect(res.body.safety_rating).toBe("Yellow");
     expect(res.body.personalized).toBe(false);
+    expect(res.body.data_source).toBe("unavailable");
   });
 
   it("returns a valid FoodCheckResponse for multiple servings", async () => {
@@ -89,6 +131,37 @@ describe("POST /api/food/check", () => {
 
     expect(res.body.servings).toBe(2);
     expect(res.body.meal_type).toBe("breakfast");
+    expect(res.body.nutrient_breakdown.calories).toBe(104);
+  });
+
+  it("returns summed USDA ingredient nutrition for a composite food", async () => {
+    const { resolveFoodNutrition } = await import("../../lib/foodNutrition.js");
+    vi.mocked(resolveFoodNutrition).mockResolvedValueOnce({
+      found: true,
+      food_name: "hamburger",
+      servings: 1,
+      serving_label: "1 hamburger (220g)",
+      nutrients: {
+        calories: 410,
+        protein_g: 24,
+        potassium_mg: 420,
+        sodium_mg: 680,
+        phosphorus_mg: 245,
+        fluid_ml: 90,
+      },
+      base_rating: "Yellow",
+      nutrition_source: "USDA Ingredient Estimate",
+      data_source: "usda+ai",
+      explanation: "AI identified ingredients; nutrients were summed from USDA matches.",
+      portion_guidance: "One hamburger.",
+    });
+
+    const res = await request(app).post("/api/food/check").send({ food_name: "hamburger", servings: 1 });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data_source).toBe("usda+ai");
+    expect(res.body.ai_generated).toBe(true);
+    expect(res.body.nutrient_breakdown.calories).toBe(410);
   });
 
   it("returns 400 for missing food_name", async () => {

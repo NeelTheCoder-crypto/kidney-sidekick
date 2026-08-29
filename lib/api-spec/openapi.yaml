@@ -529,6 +529,14 @@ components:
             type: string
         ai_generated:
           type: boolean
+        nutrition_source:
+          type: string
+          enum: [USDA FoodData Central, USDA Ingredient Estimate, Unavailable]
+          nullable: true
+        data_source:
+          type: string
+          enum: [usda, usda+ai, unavailable]
+          nullable: true
       required:
         - food_name
         - safety_rating

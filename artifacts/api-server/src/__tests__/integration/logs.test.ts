@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import request from "supertest";
 import app from "../../app.js";
 import { db, usersTable } from "@workspace/db";
@@ -7,6 +7,28 @@ import {
   GetDailyLogsResponse,
   CreateDailyLogResponseSchema,
 } from "@workspace/api-zod";
+
+vi.mock("../../lib/foodNutrition.js", () => ({
+  resolveFoodNutrition: vi.fn(async (foodName: string, servings: number) => ({
+    found: true,
+    food_name: foodName,
+    servings,
+    serving_label: `1 serving of ${foodName} (100g)`,
+    nutrients: {
+      calories: 100 * servings,
+      protein_g: 5 * servings,
+      potassium_mg: 120 * servings,
+      sodium_mg: 40 * servings,
+      phosphorus_mg: 60 * servings,
+      fluid_ml: 70 * servings,
+    },
+    base_rating: "Green",
+    nutrition_source: "USDA FoodData Central",
+    data_source: "usda",
+    explanation: "USDA",
+    portion_guidance: "One serving.",
+  })),
+}));
 
 const TEST_EMAIL = `ckd-integration-test-${Date.now()}@example.invalid`;
 const TEST_PASSWORD = "test-password-123";
@@ -103,6 +125,8 @@ describe("POST /api/logs/daily", () => {
     expect(Array.isArray(res.body.foods)).toBe(true);
     expect(res.body.foods).toHaveLength(1);
     expect(res.body.foods[0].food_name).toBe("apple");
+    expect(res.body.foods[0].calories).toBe(100);
+    expect(res.body.foods[0].serving_label).toContain("apple");
     expect(Array.isArray(res.body.warnings)).toBe(true);
   });
 

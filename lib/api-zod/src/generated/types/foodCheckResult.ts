@@ -5,6 +5,8 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { FoodCheckResultDataSource } from "./foodCheckResultDataSource";
+import type { FoodCheckResultNutritionSource } from "./foodCheckResultNutritionSource";
 import type { FoodCheckResultSafetyRating } from "./foodCheckResultSafetyRating";
 import type { NutrientBreakdown } from "./nutrientBreakdown";
 
@@ -22,4 +24,6 @@ export interface FoodCheckResult {
   personalized?: boolean;
   warnings: string[];
   ai_generated?: boolean;
+  nutrition_source?: FoodCheckResultNutritionSource;
+  data_source?: FoodCheckResultDataSource;
 }

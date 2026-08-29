@@ -398,6 +398,13 @@ interface MenuItemDecomposition {
   portion_guidance: string;
 }
 
+export interface FoodDecomposition {
+  ingredients: Array<{ ingredient: string; amount_g: number }>;
+  serving_label: string;
+  total_weight_g: number;
+  portion_guidance: string;
+}
+
 // ─── Internal helpers ──────────────────────────────────────────────────────────
 
 async function callAIWithTimeout(
@@ -442,6 +449,33 @@ const DECOMP_SYSTEM = `You are a culinary and nutrition expert. Break down resta
 Be specific with ingredient names so they can be matched in USDA's database (e.g. "Hamburger bun, plain, enriched" not "bun"; "Beef, ground, 80% lean" not "beef patty").
 For composite sauces, list their main ingredient equivalents separately.
 Respond ONLY with valid JSON. No markdown, no explanation outside the JSON.`;
+
+const FOOD_DECOMP_SYSTEM = `You identify the physical ingredients and realistic serving weights in foods.
+Use specific USDA FoodData Central compatible ingredient names.
+Never provide or estimate nutrient values; USDA records will supply all nutrient data.
+Respond ONLY with valid JSON. No markdown, no explanation outside the JSON.`;
+
+export async function decomposeFoodForUSDA(foodName: string): Promise<FoodDecomposition> {
+  const prompt = `Break down one standard serving of "${foodName}" into its physical ingredients.
+
+Rules:
+- Include every meaningful component, including bread, protein, cheese, vegetables, sauces, oils, and condiments.
+- Use specific USDA FoodData Central compatible names.
+- Estimate realistic cooked/as-served gram weights.
+- Do not include nutrient values.
+
+Return JSON:
+{
+  "serving_label": "<human-readable standard serving with approximate total grams>",
+  "total_weight_g": <positive number>,
+  "ingredients": [
+    {"ingredient": "<USDA-compatible name>", "amount_g": <positive number>}
+  ],
+  "portion_guidance": "<short serving-size guidance>"
+}`;
+  const content = await callAIWithTimeout(prompt, FOOD_DECOMP_SYSTEM, RESTAURANT_TIMEOUT_MS);
+  return JSON.parse(extractJSON(content)) as FoodDecomposition;
+}
 
 const RESTAURANT_CHECK_FALLBACK_SYSTEM = `You are a clinical nutrition assistant specialized in Chronic Kidney Disease (CKD) dietary guidelines.
 You have knowledge of real restaurant menu items and their nutritional content.

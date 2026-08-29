@@ -4,7 +4,7 @@ import { db } from "@workspace/db";
 import { dailyLogsTable, loggedFoodsTable, nutrientThresholdsTable } from "@workspace/db";
 import { eq, and, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
-import { findFood, scaleNutrients } from "@workspace/food-db";
+import { resolveFoodNutrition } from "../lib/foodNutrition";
 import {
   validateAndRespond,
   GetDailyLogsResponseSchema,
@@ -57,7 +57,7 @@ router.get("/logs/daily", requireAuth, async (req, res) => {
         .from(loggedFoodsTable)
         .where(eq(loggedFoodsTable.log_id, log.log_id));
       const foodsWithLabel = foods.map((f) => {
-        const label = f.serving_label ?? findFood(f.food_name)?.serving_label ?? null;
+        const label = f.serving_label ?? null;
         return { ...f, serving_label: label };
       });
       return { ...log, foods: foodsWithLabel };
@@ -83,7 +83,7 @@ router.post("/logs/daily", requireAuth, async (req, res) => {
 
   const { log_date, foods } = parse.data;
 
-  const resolvedFoods = foods.map((f) => {
+  const resolvedFoods = await Promise.all(foods.map(async (f) => {
     const needsNutrients =
       f.calories == null &&
       f.protein_g == null &&
@@ -91,15 +91,26 @@ router.post("/logs/daily", requireAuth, async (req, res) => {
       f.sodium_mg == null &&
       f.phosphorus_mg == null;
 
-    const entry = findFood(f.food_name);
-    const resolvedServingLabel = f.serving_label ?? entry?.serving_label ?? null;
-
-    if (needsNutrients && f.servings != null && entry) {
-      const scaled = scaleNutrients(entry, f.servings);
-      return { ...f, ...scaled, serving_label: resolvedServingLabel };
+    if (needsNutrients) {
+      const resolution = await resolveFoodNutrition(f.food_name, f.servings ?? 1);
+      if (!resolution.found || !resolution.nutrients) {
+        throw new Error(`Reliable USDA nutrient data is unavailable for "${f.food_name}"`);
+      }
+      return {
+        ...f,
+        ...resolution.nutrients,
+        servings: f.servings ?? 1,
+        serving_label: f.serving_label ?? resolution.serving_label,
+      };
     }
-    return { ...f, serving_label: resolvedServingLabel };
+    return { ...f, serving_label: f.serving_label ?? null };
+  })).catch((error: unknown) => {
+    res.status(422).json({
+      error: error instanceof Error ? error.message : "Reliable USDA nutrient data is unavailable",
+    });
+    return null;
   });
+  if (!resolvedFoods) return;
 
   const totals = resolvedFoods.reduce(
     (acc, f) => ({

@@ -8,14 +8,15 @@ import {
 } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import { verifyToken } from "../middlewares/auth";
-import { checkFoodWithAI, checkRestaurantItemWithAI, getRestaurantAlternativeWithAI } from "../lib/ai";
+import { checkRestaurantItemWithAI, getRestaurantAlternativeWithAI } from "../lib/ai";
 import { getUserAIContext } from "../lib/userContext";
 import { makerCheckerFoodCheck } from "../lib/makerChecker";
 import { getRestaurantNutrition, debugRestaurantSheet } from "../lib/restaurantDb";
 import type { NutritionSource } from "../lib/restaurantDb";
 import { validateAndRespond, FoodCheckResponseSchema, RestaurantCheckResponseSchema } from "../lib/responseValidation";
+import { resolveFoodNutrition } from "../lib/foodNutrition";
 
-import { FOOD_DATABASE, FoodEntry, SafetyRating, scaleNutrients, findFood } from "@workspace/food-db";
+import { FoodEntry, SafetyRating } from "@workspace/food-db";
 
 const router: IRouter = Router();
 
@@ -140,97 +141,39 @@ router.post("/food/check", async (req, res) => {
     return;
   }
 
-  const rawEntry = findFood(food_name);
-
-  if (!rawEntry) {
-    const aiContext = userId
-      ? await getUserAIContext(userId, true).catch(() => null)
-      : null;
-
-    if (!aiContext) {
-      validateAndRespond(req, res, FoodCheckResponseSchema, {
-        food_name,
-        safety_rating: "Yellow",
-        nutrient_breakdown: null,
-        serving_label: null,
-        servings,
-        portion_guidance: "Consult your renal dietitian before consuming unfamiliar foods.",
-        explanation: `"${food_name}" is not in our database. Stick to known kidney-friendly options when in doubt.`,
-        personalized: false,
-        warnings: [],
-        ai_generated: false,
-      });
-      return;
-    }
-
-    try {
-      const aiResult = await checkFoodWithAI(food_name, servings, aiContext);
-      const scaledNutrients = {
-        protein_g: Math.round(aiResult.protein_g_per_serving * servings * 10) / 10,
-        potassium_mg: Math.round(aiResult.potassium_mg_per_serving * servings * 10) / 10,
-        sodium_mg: Math.round(aiResult.sodium_mg_per_serving * servings * 10) / 10,
-        phosphorus_mg: Math.round(aiResult.phosphorus_mg_per_serving * servings * 10) / 10,
-      };
-
-      const checked = await makerCheckerFoodCheck(
-        userId!,
-        aiResult.safety_rating,
-        scaledNutrients,
-        thresholds,
-        todayTotals,
-        false
-      );
-
-      validateAndRespond(req, res, FoodCheckResponseSchema, {
-        food_name,
-        safety_rating: checked.rating,
-        servings,
-        serving_label: aiResult.serving_label,
-        meal_type: meal_type ?? null,
-        nutrient_breakdown: {
-          calories: Math.round(aiResult.calories_per_serving * servings * 10) / 10,
-          protein_g: scaledNutrients.protein_g,
-          potassium_mg: scaledNutrients.potassium_mg,
-          sodium_mg: scaledNutrients.sodium_mg,
-          phosphorus_mg: scaledNutrients.phosphorus_mg,
-          fluid_ml: Math.round(aiResult.fluid_ml_per_serving * servings * 10) / 10,
-        },
-        portion_guidance: aiResult.portion_guidance,
-        explanation: aiResult.explanation,
-        personalized: true,
-        warnings: checked.warnings,
-        ai_generated: true,
-      });
-    } catch {
-      validateAndRespond(req, res, FoodCheckResponseSchema, {
-        food_name,
-        safety_rating: "Yellow",
-        nutrient_breakdown: null,
-        serving_label: null,
-        servings,
-        portion_guidance: "Consult your renal dietitian before consuming unfamiliar foods.",
-        explanation: `We couldn't retrieve data for "${food_name}" right now. When in doubt, consult your dietitian.`,
-        personalized: !!userId,
-        warnings: [],
-        ai_generated: false,
-      });
-    }
+  const resolution = await resolveFoodNutrition(food_name, servings);
+  if (!resolution.found || !resolution.nutrients) {
+    validateAndRespond(req, res, FoodCheckResponseSchema, {
+      food_name,
+      safety_rating: "Yellow",
+      nutrient_breakdown: null,
+      serving_label: null,
+      servings,
+      meal_type: meal_type ?? null,
+      portion_guidance: resolution.portion_guidance,
+      explanation: resolution.explanation,
+      personalized: !!userId,
+      warnings: [],
+      ai_generated: false,
+      nutrition_source: resolution.nutrition_source,
+      data_source: resolution.data_source,
+    });
     return;
   }
 
-  const scaledEntry = scaleNutrients(rawEntry, servings);
-  let finalRating: SafetyRating = rawEntry.base_rating;
+  const nutrients = resolution.nutrients;
+  let finalRating: SafetyRating = resolution.base_rating;
   let warnings: string[] = [];
 
   if (userId) {
     const checkerResult = await makerCheckerFoodCheck(
       userId,
-      rawEntry.base_rating,
+      resolution.base_rating,
       {
-        protein_g: scaledEntry.protein_g,
-        potassium_mg: scaledEntry.potassium_mg,
-        sodium_mg: scaledEntry.sodium_mg,
-        phosphorus_mg: scaledEntry.phosphorus_mg,
+        protein_g: nutrients.protein_g,
+        potassium_mg: nutrients.potassium_mg,
+        sodium_mg: nutrients.sodium_mg,
+        phosphorus_mg: nutrients.phosphorus_mg,
       },
       thresholds,
       todayTotals,
@@ -244,21 +187,16 @@ router.post("/food/check", async (req, res) => {
     food_name,
     safety_rating: finalRating,
     servings,
-    serving_label: rawEntry.serving_label,
+    serving_label: resolution.serving_label,
     meal_type: meal_type ?? null,
-    nutrient_breakdown: {
-      calories: scaledEntry.calories,
-      protein_g: scaledEntry.protein_g,
-      potassium_mg: scaledEntry.potassium_mg,
-      sodium_mg: scaledEntry.sodium_mg,
-      phosphorus_mg: scaledEntry.phosphorus_mg,
-      fluid_ml: scaledEntry.fluid_ml,
-    },
-    portion_guidance: rawEntry.portion_guidance,
-    explanation: rawEntry.explanation,
+    nutrient_breakdown: nutrients,
+    portion_guidance: resolution.portion_guidance,
+    explanation: resolution.explanation,
     personalized: !!userId,
     warnings,
-    ai_generated: false,
+    ai_generated: resolution.data_source === "usda+ai",
+    nutrition_source: resolution.nutrition_source,
+    data_source: resolution.data_source,
   });
 });
 

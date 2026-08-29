@@ -103,6 +103,8 @@ interface AddFoodData {
   sodium_mg?: number;
   phosphorus_mg?: number;
   fluid_ml?: number;
+  nutrition_source?: string | null;
+  data_source?: string | null;
 }
 
 function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodFormProps) {
@@ -117,6 +119,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
     prefill?.checkedNutrients?.serving_label ?? null
   );
   const [checkError, setCheckError] = useState<string | null>(null);
+  const [nutritionSource, setNutritionSource] = useState<string | null>(null);
 
   async function lookupNutrients() {
     if (!foodName.trim()) return;
@@ -125,6 +128,8 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
     try {
       const result = await apiFetch<{
         serving_label?: string | null;
+        nutrition_source?: string | null;
+        data_source?: string | null;
         nutrient_breakdown?: {
           calories?: number;
           protein_g?: number;
@@ -140,6 +145,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
       if (result.nutrient_breakdown) {
         setCheckedNutrients(result.nutrient_breakdown);
         setServingLabel(result.serving_label ?? null);
+        setNutritionSource(result.nutrition_source ?? null);
       } else {
         setCheckError("Nutrient data not available — you can still log it.");
       }
@@ -162,6 +168,8 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
       try {
         const result = await apiFetch<{
           serving_label?: string | null;
+          nutrition_source?: string | null;
+          data_source?: string | null;
           nutrient_breakdown?: {
             calories?: number;
             protein_g?: number;
@@ -179,6 +187,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
           label = result.serving_label ?? null;
           setCheckedNutrients(nutrients);
           setServingLabel(label);
+          setNutritionSource(result.nutrition_source ?? null);
         }
       } catch {
         // Submit without nutrients if lookup fails
@@ -236,6 +245,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
             setFoodName(v);
             setCheckedNutrients(null);
             setServingLabel(null);
+            setNutritionSource(null);
             setCheckError(null);
           }}
           placeholder="Food name (e.g. chicken)"
@@ -288,6 +298,11 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
       {checkedNutrients != null && (
         <View style={[addStyles.nutrientPreview, { backgroundColor: colors.secondary, borderColor: colors.border }]}>
           <Text style={[addStyles.nutrientPreviewTitle, { color: colors.foreground }]}>Nutrients found</Text>
+          {nutritionSource != null && (
+            <Text style={[addStyles.sourceLabel, { color: colors.primary }]}>
+              {nutritionSource}
+            </Text>
+          )}
           {servingLabel != null && (
             <Text style={[addStyles.servingLabelChip, { color: colors.mutedForeground, borderColor: colors.border }]}>
               {servingLabel}
@@ -377,6 +392,7 @@ const addStyles = StyleSheet.create({
   lookupError: { fontSize: 12, fontFamily: "Rubik_400Regular", marginBottom: 10, fontStyle: "italic" },
   nutrientPreview: { borderRadius: 12, borderWidth: 1, padding: 12, marginBottom: 16 },
   nutrientPreviewTitle: { fontSize: 13, fontFamily: "Rubik_600SemiBold", marginBottom: 8 },
+  sourceLabel: { fontSize: 11, fontFamily: "Rubik_500Medium", marginBottom: 8 },
   servingLabelChip: {
     alignSelf: "flex-start",
     paddingHorizontal: 10,

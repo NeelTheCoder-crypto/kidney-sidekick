@@ -59,6 +59,10 @@ export const FoodCheckResponse = zod.object({
   personalized: zod.boolean().optional(),
   warnings: zod.array(zod.string()),
   ai_generated: zod.boolean().optional(),
+  nutrition_source: zod
+    .enum(["USDA FoodData Central", "USDA Ingredient Estimate", "Unavailable"])
+    .nullish(),
+  data_source: zod.enum(["usda", "usda+ai", "unavailable"]).nullish(),
 });
 
 /**
@@ -143,28 +147,64 @@ export const RestaurantCheckResponse = zod.object({
     .describe(
       "Indicates the origin of the nutrient data for this restaurant check",
     ),
-  /** Machine-readable data source — "sheet" (all values from official DB), "sheet+ai" (hybrid), "ai" (fully AI-estimated) */
-  data_source: zod.enum(["sheet", "sheet+ai", "ai"]).nullish(),
+  data_source: zod
+    .enum(["sheet", "sheet+ai", "ai"])
+    .nullish()
+    .describe(
+      'Machine-readable data source — \"sheet\" (all values from official DB), \"sheet+ai\" (hybrid), \"ai\" (fully AI-estimated)',
+    ),
 });
 
 /**
- * Debug information for a restaurant DB lookup
+ * Returns raw column headers from the Google Sheet, which ones mapped to fields, top match candidates with scores, the matched row's raw values, and whether the result would come from the sheet or AI. Useful for diagnosing data retrieval issues.
  * @summary Debug restaurant nutrition DB lookup
  */
-export const RestaurantDebugResponse = zod.object({
-  restaurant_resolved: zod.string().nullable(),
-  raw_columns: zod.array(zod.string()),
-  mapped_columns: zod.record(zod.string()),
-  unmapped_columns: zod.array(zod.string()),
-  top_candidates: zod.array(zod.object({
-    menu_item: zod.string(),
-    score: zod.number(),
-  })),
-  /** Raw nutrient values of the best-matching row from the sheet, or null if no row met the threshold */
-  matched_row: zod.record(zod.unknown()).nullable(),
-  match_score: zod.number(),
-  data_source: zod.enum(["sheet", "sheet+ai", "ai"]),
+export const RestaurantDebugQueryParams = zod.object({
+  restaurant: zod.coerce
+    .string()
+    .describe('Restaurant name (e.g. \"McDonald\'s\")'),
+  item: zod.coerce.string().describe('Menu item name (e.g. \"Big Mac\")'),
 });
+
+export const RestaurantDebugResponse = zod
+  .object({
+    restaurant_resolved: zod
+      .string()
+      .nullable()
+      .describe(
+        "The sheet name resolved from the restaurant input, or null if not recognized",
+      ),
+    raw_columns: zod
+      .array(zod.string())
+      .describe("Column headers exactly as returned by the Google Sheet"),
+    mapped_columns: zod
+      .record(zod.string(), zod.string())
+      .describe(
+        "Map of sheet column label → internal field name for columns that matched",
+      ),
+    unmapped_columns: zod
+      .array(zod.string())
+      .describe("Column labels that had no mapping in COLUMN_LABEL_MAP"),
+    top_candidates: zod
+      .array(
+        zod.object({
+          menu_item: zod.string(),
+          score: zod.number(),
+        }),
+      )
+      .describe("Top 3 menu items by match score"),
+    matched_row: zod
+      .record(zod.string(), zod.unknown())
+      .nullish()
+      .describe(
+        "Raw nutrient values of the best-matching row from the sheet, or null if no row met the threshold",
+      ),
+    match_score: zod.number().describe("Score of the best-matching row (0–1)"),
+    data_source: zod
+      .enum(["sheet", "sheet+ai", "ai"])
+      .describe("Where the data would come from for this lookup"),
+  })
+  .describe("Debug information for a restaurant DB lookup");
 
 /**
  * Combines the food's nutrients with today's logged intake to compute remaining budget and generate AI-powered modification and meal suggestions. Requires authentication.

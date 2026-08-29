@@ -7,6 +7,7 @@
  */
 import type { BestAlternative } from "./bestAlternative";
 import type { NutrientBreakdown } from "./nutrientBreakdown";
+import type { RestaurantCheckResultDataSource } from "./restaurantCheckResultDataSource";
 import type { RestaurantCheckResultNutritionSource } from "./restaurantCheckResultNutritionSource";
 import type { RestaurantCheckResultSafetyRating } from "./restaurantCheckResultSafetyRating";
 
@@ -24,5 +25,5 @@ export interface RestaurantCheckResult {
   /** Indicates the origin of the nutrient data for this restaurant check */
   nutrition_source?: RestaurantCheckResultNutritionSource;
   /** Machine-readable data source — "sheet" (all values from official DB), "sheet+ai" (hybrid), "ai" (fully AI-estimated) */
-  data_source?: "sheet" | "sheet+ai" | "ai" | null;
+  data_source?: RestaurantCheckResultDataSource;
 }

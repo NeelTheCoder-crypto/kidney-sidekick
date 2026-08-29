@@ -46,8 +46,8 @@ export interface FoodCheckResult {
   ai_generated?: boolean;
   personalized?: boolean;
   best_alternative?: BestAlternative | null;
-  nutrition_source?: "Official Restaurant Database" | "Official + AI Estimated Nutrients" | "AI Estimated" | null;
-  data_source?: "sheet" | "sheet+ai" | "ai" | null;
+  nutrition_source?: "USDA FoodData Central" | "USDA Ingredient Estimate" | "Unavailable" | "Official Restaurant Database" | "Official + AI Estimated Nutrients" | "AI Estimated" | null;
+  data_source?: "usda" | "usda+ai" | "unavailable" | "sheet" | "sheet+ai" | "ai" | null;
 }
 
 interface FoodResultCardProps {
@@ -165,16 +165,25 @@ export function FoodResultCard({ result, prefillServingLabel, onDismiss, onLogFo
             {nb.phosphorus_mg != null && <NutrientRow label="Phosphorus" value={nb.phosphorus_mg} unit="mg" color="#ef4444" />}
             {nb.protein_g != null && <NutrientRow label="Protein" value={nb.protein_g} unit="g" color="#10b981" />}
             {nb.fluid_ml != null && nb.fluid_ml > 0 && <NutrientRow label="Fluid" value={nb.fluid_ml} unit="ml" color="#0891b2" />}
-            {result.restaurant_name && (result.data_source || result.nutrition_source) && (() => {
+            {(result.data_source || result.nutrition_source) && (() => {
               const ds = result.data_source;
               const isSheet    = ds === "sheet";
               const isHybrid   = ds === "sheet+ai" || result.nutrition_source === "Official + AI Estimated Nutrients";
               const isAI       = ds === "ai"        || result.nutrition_source === "AI Estimated";
-              const bg    = isSheet ? "#eff6ff" : isHybrid ? "#f0fdf4" : "#fafafa";
-              const border = isSheet ? "#bfdbfe" : isHybrid ? "#bbf7d0" : "#e2e8f0";
-              const fg    = isSheet ? "#1d4ed8" : isHybrid ? "#15803d" : "#64748b";
-              const icon  = isSheet ? "check-circle" : isHybrid ? "git-merge" : "cpu";
-              const label = isSheet
+              const isUSDA = ds === "usda";
+              const isUSDAComposite = ds === "usda+ai";
+              const isUnavailable = ds === "unavailable";
+              const bg    = isSheet || isUSDA ? "#eff6ff" : isHybrid || isUSDAComposite ? "#f0fdf4" : "#fafafa";
+              const border = isSheet || isUSDA ? "#bfdbfe" : isHybrid || isUSDAComposite ? "#bbf7d0" : "#e2e8f0";
+              const fg    = isSheet || isUSDA ? "#1d4ed8" : isHybrid || isUSDAComposite ? "#15803d" : "#64748b";
+              const icon  = isSheet || isUSDA ? "check-circle" : isHybrid || isUSDAComposite ? "git-merge" : isUnavailable ? "alert-circle" : "cpu";
+              const label = isUSDA
+                ? "USDA FoodData Central"
+                : isUSDAComposite
+                ? "USDA nutrients from AI-identified ingredients"
+                : isUnavailable
+                ? "Reliable USDA data unavailable"
+                : isSheet
                 ? "From restaurant database"
                 : isHybrid
                 ? "Restaurant data + AI estimates"
@@ -188,9 +197,6 @@ export function FoodResultCard({ result, prefillServingLabel, onDismiss, onLogFo
                 </View>
               );
             })()}
-            {!result.restaurant_name && result.ai_generated && (
-              <Text style={styles.aiNote}>* AI-estimated values for this food</Text>
-            )}
           </View>
         )}
 

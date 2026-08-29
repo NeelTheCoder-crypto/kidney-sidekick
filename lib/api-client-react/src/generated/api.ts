@@ -46,6 +46,8 @@ import type {
   PostThresholdsResponse,
   RestaurantCheckRequest,
   RestaurantCheckResult,
+  RestaurantDebugParams,
+  RestaurantDebugResult,
   UpdatePreferencesRequest,
   UpdateThresholdsRequest,
 } from "./api.schemas";
@@ -308,6 +310,101 @@ export const useRestaurantCheck = <
 > => {
   return useMutation(getRestaurantCheckMutationOptions(options));
 };
+
+/**
+ * Returns raw column headers from the Google Sheet, which ones mapped to fields, top match candidates with scores, the matched row's raw values, and whether the result would come from the sheet or AI. Useful for diagnosing data retrieval issues.
+ * @summary Debug restaurant nutrition DB lookup
+ */
+export const getRestaurantDebugUrl = (params: RestaurantDebugParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/food/restaurant-debug?${stringifiedParams}`
+    : `/api/food/restaurant-debug`;
+};
+
+export const restaurantDebug = async (
+  params: RestaurantDebugParams,
+  options?: RequestInit,
+): Promise<RestaurantDebugResult> => {
+  return customFetch<RestaurantDebugResult>(getRestaurantDebugUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getRestaurantDebugQueryKey = (params?: RestaurantDebugParams) => {
+  return [`/api/food/restaurant-debug`, ...(params ? [params] : [])] as const;
+};
+
+export const getRestaurantDebugQueryOptions = <
+  TData = Awaited<ReturnType<typeof restaurantDebug>>,
+  TError = ErrorType<void>,
+>(
+  params: RestaurantDebugParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof restaurantDebug>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getRestaurantDebugQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof restaurantDebug>>> = ({
+    signal,
+  }) => restaurantDebug(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof restaurantDebug>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type RestaurantDebugQueryResult = NonNullable<
+  Awaited<ReturnType<typeof restaurantDebug>>
+>;
+export type RestaurantDebugQueryError = ErrorType<void>;
+
+/**
+ * @summary Debug restaurant nutrition DB lookup
+ */
+
+export function useRestaurantDebug<
+  TData = Awaited<ReturnType<typeof restaurantDebug>>,
+  TError = ErrorType<void>,
+>(
+  params: RestaurantDebugParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof restaurantDebug>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getRestaurantDebugQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * Combines the food's nutrients with today's logged intake to compute remaining budget and generate AI-powered modification and meal suggestions. Requires authentication.

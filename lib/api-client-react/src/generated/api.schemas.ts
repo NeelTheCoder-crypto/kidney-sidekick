@@ -52,6 +52,26 @@ export const FoodCheckResultSafetyRating = {
   Red: "Red",
 } as const;
 
+export type FoodCheckResultNutritionSource =
+  | (typeof FoodCheckResultNutritionSource)[keyof typeof FoodCheckResultNutritionSource]
+  | null;
+
+export const FoodCheckResultNutritionSource = {
+  USDA_FoodData_Central: "USDA FoodData Central",
+  USDA_Ingredient_Estimate: "USDA Ingredient Estimate",
+  Unavailable: "Unavailable",
+} as const;
+
+export type FoodCheckResultDataSource =
+  | (typeof FoodCheckResultDataSource)[keyof typeof FoodCheckResultDataSource]
+  | null;
+
+export const FoodCheckResultDataSource = {
+  usda: "usda",
+  "usda+ai": "usda+ai",
+  unavailable: "unavailable",
+} as const;
+
 export interface FoodCheckResult {
   food_name: string;
   safety_rating: FoodCheckResultSafetyRating;
@@ -66,6 +86,8 @@ export interface FoodCheckResult {
   personalized?: boolean;
   warnings: string[];
   ai_generated?: boolean;
+  nutrition_source?: FoodCheckResultNutritionSource;
+  data_source?: FoodCheckResultDataSource;
 }
 
 export type LoggedFoodInputMealType =
@@ -184,6 +206,19 @@ export const RestaurantCheckResultNutritionSource = {
   AI_Estimated: "AI Estimated",
 } as const;
 
+/**
+ * Machine-readable data source — "sheet" (all values from official DB), "sheet+ai" (hybrid), "ai" (fully AI-estimated)
+ */
+export type RestaurantCheckResultDataSource =
+  | (typeof RestaurantCheckResultDataSource)[keyof typeof RestaurantCheckResultDataSource]
+  | null;
+
+export const RestaurantCheckResultDataSource = {
+  sheet: "sheet",
+  "sheet+ai": "sheet+ai",
+  ai: "ai",
+} as const;
+
 export interface RestaurantCheckResult {
   food_name: string;
   restaurant_name: string;
@@ -197,6 +232,57 @@ export interface RestaurantCheckResult {
   best_alternative?: BestAlternative | null;
   /** Indicates the origin of the nutrient data for this restaurant check */
   nutrition_source?: RestaurantCheckResultNutritionSource;
+  /** Machine-readable data source — "sheet" (all values from official DB), "sheet+ai" (hybrid), "ai" (fully AI-estimated) */
+  data_source?: RestaurantCheckResultDataSource;
+}
+
+/**
+ * Map of sheet column label → internal field name for columns that matched
+ */
+export type RestaurantDebugResultMappedColumns = { [key: string]: string };
+
+export type RestaurantDebugResultTopCandidatesItem = {
+  menu_item: string;
+  score: number;
+};
+
+/**
+ * Raw nutrient values of the best-matching row from the sheet, or null if no row met the threshold
+ */
+export type RestaurantDebugResultMatchedRow = { [key: string]: unknown } | null;
+
+/**
+ * Where the data would come from for this lookup
+ */
+export type RestaurantDebugResultDataSource =
+  (typeof RestaurantDebugResultDataSource)[keyof typeof RestaurantDebugResultDataSource];
+
+export const RestaurantDebugResultDataSource = {
+  sheet: "sheet",
+  "sheet+ai": "sheet+ai",
+  ai: "ai",
+} as const;
+
+/**
+ * Debug information for a restaurant DB lookup
+ */
+export interface RestaurantDebugResult {
+  /** The sheet name resolved from the restaurant input, or null if not recognized */
+  restaurant_resolved: string | null;
+  /** Column headers exactly as returned by the Google Sheet */
+  raw_columns: string[];
+  /** Map of sheet column label → internal field name for columns that matched */
+  mapped_columns: RestaurantDebugResultMappedColumns;
+  /** Column labels that had no mapping in COLUMN_LABEL_MAP */
+  unmapped_columns: string[];
+  /** Top 3 menu items by match score */
+  top_candidates: RestaurantDebugResultTopCandidatesItem[];
+  /** Raw nutrient values of the best-matching row from the sheet, or null if no row met the threshold */
+  matched_row?: RestaurantDebugResultMatchedRow;
+  /** Score of the best-matching row (0–1) */
+  match_score: number;
+  /** Where the data would come from for this lookup */
+  data_source: RestaurantDebugResultDataSource;
 }
 
 export type LoggedFoodMealType =
@@ -889,6 +975,17 @@ export interface MealOptimizationResponse {
   future_meal_guidance: FutureMealGuidance[];
   explanation: string;
 }
+
+export type RestaurantDebugParams = {
+  /**
+   * Restaurant name (e.g. "McDonald's")
+   */
+  restaurant: string;
+  /**
+   * Menu item name (e.g. "Big Mac")
+   */
+  item: string;
+};
 
 export type GetDailyLogsParams = {
   /**
