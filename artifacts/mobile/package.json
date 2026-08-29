@@ -7,7 +7,8 @@
     "dev": "bash scripts/dev-with-tunnel.sh",
     "build": "node scripts/build.js",
     "serve": "node server/serve.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "../../scripts/node_modules/.bin/tsx lib/__tests__/servingLabel.test.ts"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",

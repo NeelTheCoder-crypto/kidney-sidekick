@@ -7,7 +7,7 @@ import {
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
-import { scaleServingLabel } from "@/lib/servingLabel";
+import { scaleServingLabel, resolveDisplayServingLabel } from "@/lib/servingLabel";
 
 type SafetyRating = "Green" | "Yellow" | "Red";
 
@@ -52,6 +52,7 @@ export interface FoodCheckResult {
 
 interface FoodResultCardProps {
   result: FoodCheckResult;
+  prefillServingLabel?: string;
   onDismiss: () => void;
   onLogFood?: () => void;
 }
@@ -86,10 +87,13 @@ const nStyles = StyleSheet.create({
   val: { fontSize: 14, fontFamily: "Rubik_600SemiBold" },
 });
 
-export function FoodResultCard({ result, onDismiss, onLogFood }: FoodResultCardProps) {
+export function FoodResultCard({ result, prefillServingLabel, onDismiss, onLogFood }: FoodResultCardProps) {
   const colors = useColors();
   const cfg = RATING_CONFIG[result.safety_rating];
   const nb = result.nutrient_breakdown;
+
+  // Prefer the API-returned label; fall back to the prefill when the API doesn't supply one
+  const displayServingLabel = resolveDisplayServingLabel(result.serving_label, prefillServingLabel);
 
   return (
     <View style={styles.wrapper}>
@@ -105,12 +109,12 @@ export function FoodResultCard({ result, onDismiss, onLogFood }: FoodResultCardP
           <Text style={[styles.heroRestaurant, { color: `${cfg.fg}cc` }]}>{result.restaurant_name}</Text>
         )}
         <Text style={[styles.heroFood, { color: cfg.fg }]}>{result.food_name}</Text>
-        {result.serving_label && (
+        {displayServingLabel && (
           <Text style={[styles.heroQty, { color: `${cfg.fg}bb` }]}>
             {(() => {
               const qty = result.servings ?? 1;
               const unit = qty === 1 ? "serving" : "servings";
-              const scaled = scaleServingLabel(result.serving_label, qty);
+              const scaled = scaleServingLabel(displayServingLabel, qty);
               return `${qty} ${unit} = ${scaled}`;
             })()}
           </Text>
@@ -142,6 +146,19 @@ export function FoodResultCard({ result, onDismiss, onLogFood }: FoodResultCardP
         {nb && (
           <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Nutrient Breakdown</Text>
+            {displayServingLabel && (
+              <View style={[styles.servingLabelRow, { backgroundColor: colors.secondary }]}>
+                <Feather name="layers" size={13} color={colors.primary} />
+                <Text style={[styles.servingLabelText, { color: colors.primary }]}>
+                  {(() => {
+                    const qty = result.servings ?? 1;
+                    const unit = qty === 1 ? "serving" : "servings";
+                    const scaled = scaleServingLabel(displayServingLabel, qty);
+                    return `${qty} ${unit} = ${scaled}`;
+                  })()}
+                </Text>
+              </View>
+            )}
             {nb.calories != null && <NutrientRow label="Calories" value={nb.calories} unit=" kcal" color="#6366f1" />}
             {nb.potassium_mg != null && <NutrientRow label="Potassium" value={nb.potassium_mg} unit="mg" color="#8b5cf6" />}
             {nb.sodium_mg != null && <NutrientRow label="Sodium" value={nb.sodium_mg} unit="mg" color="#f59e0b" />}
@@ -320,6 +337,11 @@ const styles = StyleSheet.create({
   },
   warningText: { fontSize: 12, fontFamily: "Rubik_400Regular", color: "#92400e", lineHeight: 17 },
   aiNote: { fontSize: 11, fontFamily: "Rubik_400Regular", color: "#94a3b8", marginTop: 6, fontStyle: "italic" },
+  servingLabelRow: {
+    flexDirection: "row" as const, alignItems: "center" as const, gap: 6,
+    paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, marginBottom: 8,
+  },
+  servingLabelText: { fontSize: 12, fontFamily: "Rubik_500Medium", flex: 1 },
   actionRow: { flexDirection: "row", gap: 10, marginBottom: 14 },
   dismissBtn: { height: 42, paddingHorizontal: 18, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   dismissBtnText: { fontSize: 13, fontFamily: "Rubik_500Medium" },

@@ -45,3 +45,15 @@ export function formatServingDisplay(servings: number, servingLabel: string): st
   const scaled = scaleServingLabel(servingLabel, servings);
   return `${servings} ${unit} = ${scaled}`;
 }
+
+/**
+ * Picks the serving label to display on the result card.
+ * The API label (from the food-check response) takes precedence; the prefill label
+ * (carried from a log re-check) is the fallback when the API returns nothing.
+ */
+export function resolveDisplayServingLabel(
+  apiLabel: string | null | undefined,
+  prefillLabel: string | null | undefined
+): string | null {
+  return apiLabel ?? prefillLabel ?? null;
+}

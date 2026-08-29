@@ -879,6 +879,23 @@ export default function LogScreen() {
                           </Text>
                         )}
                         <TouchableOpacity
+                          onPress={() =>
+                            router.push({
+                              pathname: "/(tabs)/food",
+                              params: {
+                                prefill_food: food.food_name,
+                                prefill_servings: String(food.servings ?? 1),
+                                prefill_serving_label: food.serving_label ?? "",
+                                prefill_ts: String(Date.now()),
+                              },
+                            })
+                          }
+                          style={styles.recheckBtn}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Feather name="refresh-cw" size={13} color="#6366f1" />
+                        </TouchableOpacity>
+                        <TouchableOpacity
                           onPress={() => confirmDelete(food)}
                           style={styles.deleteFoodBtn}
                           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -1036,6 +1053,7 @@ const styles = StyleSheet.create({
   foodQty: { fontSize: 12, fontFamily: "Rubik_400Regular" },
   foodNutrient: { fontSize: 11, fontFamily: "Rubik_500Medium" },
   deleteFoodBtn: { padding: 4, borderRadius: 6 },
+  recheckBtn: { padding: 4, borderRadius: 6 },
   emptyState: { alignItems: "center", paddingVertical: 32, gap: 8 },
   emptyText: { fontSize: 16, fontFamily: "Rubik_500Medium" },
   emptySubtext: { fontSize: 13, fontFamily: "Rubik_400Regular" },

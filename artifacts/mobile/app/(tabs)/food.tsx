@@ -20,7 +20,7 @@ import { useColors } from "@/hooks/useColors";
 import { apiFetch } from "@/lib/apiClient";
 import { FoodResultCard, type FoodCheckResult } from "@/components/FoodResultCard";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useAuth } from "@/contexts/AuthContext";
 import { MealOptimizationCard, type MealOptimizationResult } from "@/components/MealOptimizationCard";
 
@@ -98,15 +98,44 @@ export default function FoodCheckerScreen() {
   const topPad = isWeb ? 67 : insets.top;
   const bottomPad = isWeb ? 34 + 84 : insets.bottom + 84;
 
+  const params = useLocalSearchParams<{
+    prefill_food?: string;
+    prefill_servings?: string;
+    prefill_serving_label?: string;
+    prefill_ts?: string;
+  }>();
+
   const [mode, setMode] = React.useState<Mode>("food");
 
   const [foodInput, setFoodInput] = React.useState("");
   const [servings, setServings] = React.useState(1);
+  // Bound to the result of a specific check — cleared whenever a non-prefill check runs.
+  const [activeServingLabel, setActiveServingLabel] = React.useState<string | null>(null);
   const [recentFoods, setRecentFoods] = React.useState<string[]>([]);
 
   React.useEffect(() => {
     loadRecents().then(setRecentFoods);
   }, []);
+
+  // Fire a fresh check each time log.tsx (or any screen) navigates here with a new prefill_ts.
+  // prefill_ts is a Date.now() stamp added by the caller, so every distinct tap produces a
+  // unique value — this works even when the tab stays mounted between navigations.
+  React.useEffect(() => {
+    if (!params.prefill_food?.trim()) return;
+    const srv = params.prefill_servings
+      ? Math.max(0.5, parseFloat(params.prefill_servings) || 1)
+      : 1;
+    const label = params.prefill_serving_label || null;
+
+    setFoodInput(params.prefill_food.trim());
+    setServings(srv);
+    setResult(null);
+    setOptimization(null);
+    setLoggedVersion(null);
+    // Pass the label in variables so onSuccess binds it to this specific result.
+    checkMutation.mutate({ food_name: params.prefill_food.trim(), servings: srv, prefillServingLabel: label });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.prefill_ts]);
 
   const [restaurantInput, setRestaurantInput] = React.useState("");
   const [menuItemInput, setMenuItemInput] = React.useState("");
@@ -195,15 +224,17 @@ export default function FoodCheckerScreen() {
   });
 
   const checkMutation = useMutation({
-    mutationFn: (params: { food_name: string; servings: number }) =>
+    mutationFn: ({ food_name, servings }: { food_name: string; servings: number; prefillServingLabel?: string | null }) =>
       apiFetch<FoodCheckResult>("/api/food/check", {
         method: "POST",
-        body: JSON.stringify(params),
+        body: JSON.stringify({ food_name, servings }),
       }),
     onSuccess: (data, variables) => {
       setResult(data);
       setOptimization(null);
       setLoggedVersion(null);
+      // Bind the serving label to this specific result; null for all non-prefill checks.
+      setActiveServingLabel(variables.prefillServingLabel ?? null);
       Haptics.notificationAsync(
         data.safety_rating === "Green"
           ? Haptics.NotificationFeedbackType.Success
@@ -226,6 +257,8 @@ export default function FoodCheckerScreen() {
       setResult(data);
       setOptimization(null);
       setLoggedVersion(null);
+      // Restaurant checks never have a prefill serving label.
+      setActiveServingLabel(null);
       Haptics.notificationAsync(
         data.safety_rating === "Green"
           ? Haptics.NotificationFeedbackType.Success
@@ -242,7 +275,8 @@ export default function FoodCheckerScreen() {
     const srv_ = srv ?? servings;
     if (!name) return;
     setResult(null);
-    checkMutation.mutate({ food_name: name, servings: srv_ });
+    // Manual checks carry no prefill label — clears any leftover from a prior re-check.
+    checkMutation.mutate({ food_name: name, servings: srv_, prefillServingLabel: null });
   }
 
   function handleRestaurantCheck(restaurant?: string, item?: string) {
@@ -269,6 +303,7 @@ export default function FoodCheckerScreen() {
     setResult(null);
     setOptimization(null);
     setLoggedVersion(null);
+    setActiveServingLabel(null);
     checkMutation.reset();
     restaurantMutation.reset();
     mealOptimizationMutation.reset();
@@ -287,6 +322,7 @@ export default function FoodCheckerScreen() {
     setResult(null);
     setOptimization(null);
     setLoggedVersion(null);
+    setActiveServingLabel(null);
     checkMutation.reset();
     restaurantMutation.reset();
     mealOptimizationMutation.reset();
@@ -523,6 +559,7 @@ export default function FoodCheckerScreen() {
         {result && !isBusy && (
           <FoodResultCard
             result={result}
+            prefillServingLabel={activeServingLabel ?? undefined}
             onDismiss={handleDismiss}
             onLogFood={() => {
               if (result) {
