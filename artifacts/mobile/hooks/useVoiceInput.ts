@@ -1,6 +1,11 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { Platform } from "react-native";
-import { Audio } from "expo-av";
+import {
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+} from "expo-audio";
 import { apiFetchMultipart } from "@/lib/apiClient";
 
 type VoiceState = "idle" | "listening" | "processing" | "error";
@@ -41,7 +46,7 @@ export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputR
   const [isSupported, setIsSupported] = useState(false);
 
   const webRecognitionRef = useRef<WebSpeechRecognition | null>(null);
-  const nativeRecordingRef = useRef<Audio.Recording | null>(null);
+  const nativeRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
   useEffect(() => {
     if (Platform.OS === "web") {
@@ -83,37 +88,33 @@ export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputR
 
   const startNative = useCallback(async () => {
     try {
-      const perm = await Audio.requestPermissionsAsync();
+      const perm = await requestRecordingPermissionsAsync();
       if (!perm.granted) {
         setState("error");
         return;
       }
 
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
       });
 
-      const { recording } = await Audio.Recording.createAsync(
-        Audio.RecordingOptionsPresets.HIGH_QUALITY
-      );
-      nativeRecordingRef.current = recording;
+      await nativeRecorder.prepareToRecordAsync();
+      nativeRecorder.record();
       setState("listening");
     } catch {
       setState("error");
     }
-  }, []);
+  }, [nativeRecorder]);
 
   const transcribeNative = useCallback(async (): Promise<string | null> => {
-    const recording = nativeRecordingRef.current;
-    if (!recording) return null;
+    if (!nativeRecorder.isRecording) return null;
 
     try {
-      await recording.stopAndUnloadAsync();
-      await Audio.setAudioModeAsync({ allowsRecordingIOS: false });
+      await nativeRecorder.stop();
+      await setAudioModeAsync({ allowsRecording: false });
 
-      const uri = recording.getURI();
-      nativeRecordingRef.current = null;
+      const uri = nativeRecorder.uri;
 
       if (!uri) return null;
 
@@ -133,7 +134,7 @@ export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputR
     } catch {
       return null;
     }
-  }, []);
+  }, [nativeRecorder]);
 
   const start = useCallback(async () => {
     if (Platform.OS === "web") {
@@ -162,14 +163,16 @@ export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputR
     if (Platform.OS === "web") {
       webRecognitionRef.current?.abort();
     } else {
-      if (nativeRecordingRef.current) {
-        nativeRecordingRef.current.stopAndUnloadAsync().catch(() => {});
-        nativeRecordingRef.current = null;
+      if (nativeRecorder.isRecording) {
+        nativeRecorder
+          .stop()
+          .then(() => setAudioModeAsync({ allowsRecording: false }))
+          .catch(() => {});
       }
     }
     setTranscript("");
     setState("idle");
-  }, []);
+  }, [nativeRecorder]);
 
   return { state, transcript, start, stop, reset, isSupported };
 }
