@@ -6,6 +6,7 @@ import {
   setAudioModeAsync,
   useAudioRecorder,
 } from "expo-audio";
+import { File } from "expo-file-system";
 import { apiFetchMultipart } from "@/lib/apiClient";
 
 type VoiceState = "idle" | "listening" | "processing" | "error";
@@ -126,11 +127,7 @@ export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputR
       if (!uri) return null;
 
       const formData = new FormData();
-      formData.append("audio", {
-        uri,
-        type: "audio/m4a",
-        name: "voice.m4a",
-      } as unknown as Blob);
+      formData.append("audio", new File(uri), "voice.m4a");
 
       const result = await apiFetchMultipart<{ transcript: string }>(
         "/api/voice/transcribe",

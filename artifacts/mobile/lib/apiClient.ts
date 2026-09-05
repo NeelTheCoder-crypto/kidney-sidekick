@@ -1,3 +1,5 @@
+import { fetch as expoFetch } from "expo/fetch";
+
 let _baseUrl: string = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
 let _tokenGetter: (() => string | null) | null = null;
 let _onUnauthorized: (() => void) | null = null;
@@ -28,7 +30,7 @@ export async function apiFetchMultipart<T = unknown>(
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;
   }
-  const res = await fetch(url, { method: "POST", headers, body });
+  const res = await expoFetch(url, { method: "POST", headers, body });
   if (res.status === 401) {
     _onUnauthorized?.();
     throw new Error("Unauthorized");
