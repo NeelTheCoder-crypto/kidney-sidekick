@@ -47,6 +47,7 @@ export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputR
 
   const webRecognitionRef = useRef<WebSpeechRecognition | null>(null);
   const nativeRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const nativeRecordingActiveRef = useRef(false);
 
   useEffect(() => {
     if (Platform.OS === "web") {
@@ -88,6 +89,8 @@ export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputR
 
   const startNative = useCallback(async () => {
     try {
+      if (nativeRecordingActiveRef.current) return;
+
       const perm = await requestRecordingPermissionsAsync();
       if (!perm.granted) {
         setState("error");
@@ -101,14 +104,18 @@ export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputR
 
       await nativeRecorder.prepareToRecordAsync();
       nativeRecorder.record();
+      nativeRecordingActiveRef.current = true;
       setState("listening");
-    } catch {
+    } catch (error) {
+      console.error("[voice] Failed to start native recording", error);
+      nativeRecordingActiveRef.current = false;
       setState("error");
     }
   }, [nativeRecorder]);
 
   const transcribeNative = useCallback(async (): Promise<string | null> => {
-    if (!nativeRecorder.isRecording) return null;
+    if (!nativeRecordingActiveRef.current) return null;
+    nativeRecordingActiveRef.current = false;
 
     try {
       await nativeRecorder.stop();
@@ -131,7 +138,8 @@ export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputR
       );
 
       return result.transcript ?? null;
-    } catch {
+    } catch (error) {
+      console.error("[voice] Failed to stop or transcribe native recording", error);
       return null;
     }
   }, [nativeRecorder]);
@@ -163,7 +171,8 @@ export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputR
     if (Platform.OS === "web") {
       webRecognitionRef.current?.abort();
     } else {
-      if (nativeRecorder.isRecording) {
+      if (nativeRecordingActiveRef.current) {
+        nativeRecordingActiveRef.current = false;
         nativeRecorder
           .stop()
           .then(() => setAudioModeAsync({ allowsRecording: false }))
