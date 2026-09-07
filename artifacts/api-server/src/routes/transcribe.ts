@@ -61,7 +61,7 @@ router.post(
       Object.defineProperty(fileStream, "name", { value: `audio.${ext}` });
 
       const result = await openai.audio.transcriptions.create({
-        model: "whisper-1",
+        model: "gpt-4o-mini-transcribe",
         file: fileStream,
         language: "en",
       });
