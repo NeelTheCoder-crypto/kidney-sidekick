@@ -127,7 +127,12 @@ export function useVoiceInput(onResult?: (text: string) => void): UseVoiceInputR
       if (!uri) return null;
 
       const formData = new FormData();
-      formData.append("audio", new File(uri), "voice.m4a");
+      const audioFile = new File(uri);
+      formData.append(
+        "audio",
+        audioFile.slice(0, audioFile.size, "audio/m4a"),
+        "voice.m4a"
+      );
 
       const result = await apiFetchMultipart<{ transcript: string }>(
         "/api/voice/transcribe",
