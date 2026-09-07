@@ -15,6 +15,7 @@ const upload = multer({
 
 const ALLOWED_AUDIO_MIME = new Set([
   "audio/m4a",
+  "audio/x-m4a",
   "audio/mp4",
   "audio/mpeg",
   "audio/webm",
