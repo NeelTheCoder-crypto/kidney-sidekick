@@ -11,6 +11,7 @@ import {
   TextInput,
   FlatList,
   Platform,
+  Alert,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
@@ -192,6 +193,7 @@ function RecipeDetailModal({
   colors,
   initialLiked,
   onPreferenceChange,
+  onAddIngredient,
 }: {
   meal: Meal | null;
   visible: boolean;
@@ -199,12 +201,15 @@ function RecipeDetailModal({
   colors: ReturnType<typeof useColors>;
   initialLiked: boolean | null;
   onPreferenceChange: (mealId: string, liked: boolean) => void;
+  onAddIngredient: (ingredient: Ingredient) => Promise<void>;
 }) {
   const [liked, setLiked] = useState<boolean | null>(initialLiked);
   const [qaMessages, setQaMessages] = useState<{ role: "user" | "ai"; text: string }[]>([]);
   const [qaInput, setQaInput] = useState("");
   const [qaLoading, setQaLoading] = useState(false);
   const [showQA, setShowQA] = useState(false);
+  const [addingIngredient, setAddingIngredient] = useState<string | null>(null);
+  const [addedIngredients, setAddedIngredients] = useState<Set<string>>(new Set());
   const qaScrollRef = useRef<ScrollView>(null);
   const voice = useVoiceInput((text) => setQaInput(text));
 
@@ -248,7 +253,23 @@ function RecipeDetailModal({
     setQaMessages([]);
     setQaInput("");
     setShowQA(false);
+    setAddingIngredient(null);
+    setAddedIngredients(new Set());
   }, [meal?.meal_id, initialLiked]);
+
+  const addIngredient = async (ingredient: Ingredient) => {
+    const key = ingredient.name.trim().toLowerCase();
+    setAddingIngredient(key);
+    try {
+      await onAddIngredient(ingredient);
+      setAddedIngredients((current) => new Set([...current, key]));
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch {
+      Alert.alert("Couldn’t add ingredient", "Please try adding it to your shopping list again.");
+    } finally {
+      setAddingIngredient(null);
+    }
+  };
 
   if (!meal) return null;
 
@@ -304,12 +325,36 @@ function RecipeDetailModal({
           {meal.ingredients && meal.ingredients.length > 0 && (
             <View style={[rdStyles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>Ingredients</Text>
-              {meal.ingredients.map((ing, i) => (
-                <View key={i} style={[rdStyles.ingRow, i < meal.ingredients!.length - 1 && { borderBottomColor: colors.border, borderBottomWidth: 1 }]}>
-                  <Text style={[rdStyles.ingName, { color: colors.foreground }]}>{ing.name}</Text>
-                  <Text style={[rdStyles.ingQty, { color: colors.mutedForeground }]}>{ing.quantity} {ing.unit}</Text>
-                </View>
-              ))}
+              {meal.ingredients.map((ing, i) => {
+                const key = ing.name.trim().toLowerCase();
+                const isAdding = addingIngredient === key;
+                const isAdded = addedIngredients.has(key);
+                return (
+                  <View key={`${key}-${i}`} style={[rdStyles.ingRow, i < meal.ingredients!.length - 1 && { borderBottomColor: colors.border, borderBottomWidth: 1 }]}>
+                    <Text style={[rdStyles.ingName, { color: colors.foreground }]}>{ing.name}</Text>
+                    <Text style={[rdStyles.ingQty, { color: colors.mutedForeground }]}>{ing.quantity} {ing.unit}</Text>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`${isAdded ? "Added" : "Add"} ${ing.name} to shopping list`}
+                      onPress={() => addIngredient(ing)}
+                      disabled={isAdding || isAdded}
+                      style={[
+                        rdStyles.addIngredientBtn,
+                        {
+                          backgroundColor: isAdded ? colors.primary : colors.background,
+                          borderColor: isAdded ? colors.primary : colors.border,
+                        },
+                      ]}
+                    >
+                      {isAdding ? (
+                        <ActivityIndicator size="small" color={colors.primary} />
+                      ) : (
+                        <Feather name={isAdded ? "check" : "plus"} size={16} color={isAdded ? "#fff" : colors.primary} />
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
             </View>
           )}
 
@@ -411,9 +456,10 @@ const rdStyles = StyleSheet.create({
   nutrientVal: { fontSize: 14, fontFamily: "Rubik_700Bold" },
   nutrientLabel: { fontSize: 11, fontFamily: "Rubik_400Regular", marginTop: 2 },
   section: { borderRadius: 14, borderWidth: 1, padding: 14, marginBottom: 14 },
-  ingRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 8 },
+  ingRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
   ingName: { fontSize: 14, fontFamily: "Rubik_400Regular", flex: 1 },
   ingQty: { fontSize: 13, fontFamily: "Rubik_500Medium" },
+  addIngredientBtn: { width: 34, height: 34, borderRadius: 10, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   stepRow: { flexDirection: "row", gap: 12, marginBottom: 12, alignItems: "flex-start" },
   stepNum: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", flexShrink: 0 },
   stepNumText: { fontSize: 12, fontFamily: "Rubik_700Bold", color: "#fff" },
@@ -690,7 +736,7 @@ export default function MealsScreen() {
 
   const favoritesQuery = useQuery({
     queryKey: ["meals-favorites"],
-    queryFn: () => apiFetch<{ favorites: Meal[] }>("/api/meals/favorites"),
+    queryFn: () => apiFetch<{ meals: Meal[] }>("/api/meals/favorites"),
     staleTime: 60 * 1000,
   });
 
@@ -819,7 +865,7 @@ export default function MealsScreen() {
   });
 
   const meals = mealsQuery.data?.meals ?? [];
-  const favorites = favoritesQuery.data?.favorites ?? [];
+  const favorites = favoritesQuery.data?.meals ?? [];
   const shoppingList = shoppingQuery.data?.shopping_list;
 
   const likedIds = React.useMemo(
@@ -1151,6 +1197,15 @@ export default function MealsScreen() {
         colors={colors}
         initialLiked={selectedMealLiked}
         onPreferenceChange={handlePreferenceChange}
+        onAddIngredient={async (ingredient) => {
+          await addShoppingMutation.mutateAsync({
+            name: ingredient.name,
+            quantity: ingredient.quantity,
+            unit: ingredient.unit,
+            category: "Manual",
+            checked: false,
+          });
+        }}
       />
 
       <SwapModal
