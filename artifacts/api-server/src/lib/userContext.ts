@@ -4,6 +4,7 @@ import {
   nutrientThresholdsTable,
   comorbiditiesTable,
   preferencesTable,
+  foodExclusionsTable,
   dailyLogsTable,
   mealPreferenceLogsTable,
   mealsTable,
@@ -24,10 +25,11 @@ export async function getUserAIContext(
 
   if (!user) return null;
 
-  const [thresholds, comorbidities, prefs] = await Promise.all([
+  const [thresholds, comorbidities, prefs, exclusions] = await Promise.all([
     db.select().from(nutrientThresholdsTable).where(eq(nutrientThresholdsTable.user_id, userId)).limit(1),
     db.select({ name: comorbiditiesTable.comorbidity_name }).from(comorbiditiesTable).where(eq(comorbiditiesTable.user_id, userId)),
     db.select().from(preferencesTable).where(eq(preferencesTable.user_id, userId)).limit(1),
+    db.select({ food_item: foodExclusionsTable.food_item }).from(foodExclusionsTable).where(eq(foodExclusionsTable.user_id, userId)),
   ]);
 
   const context: UserAIContext = {
@@ -39,6 +41,8 @@ export async function getUserAIContext(
     top_cuisines: (prefs[0]?.top_cuisines as Array<{ cuisine_name: string; priority_rank: number }> | null)
       ?.sort((a, b) => a.priority_rank - b.priority_rank)
       .map((c) => c.cuisine_name) ?? [],
+    diet_type: prefs[0]?.diet_type ?? "normal",
+    dietary_restrictions: exclusions.map((row) => row.food_item),
   };
 
   if (includeTodayTotals) {

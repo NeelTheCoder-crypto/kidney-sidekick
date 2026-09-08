@@ -540,6 +540,25 @@ export interface SwapMealResponse {
   replaced_meal_id: string;
 }
 
+export interface MealRegenerationInput {
+  /**
+   * @minLength 3
+   * @maxLength 300
+   */
+  feedback: string;
+}
+
+export interface MealWeekInput {
+  /** @pattern ^\d{4}-\d{2}-\d{2}$ */
+  week_start: string;
+}
+
+export interface MealWeekResponse {
+  meals: Meal[];
+  count: number;
+  week_start: string;
+}
+
 export interface RegenerateMealResponse {
   message: string;
   meal: Meal;

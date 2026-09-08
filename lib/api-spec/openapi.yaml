@@ -307,6 +307,31 @@ paths:
           description: Unauthorized
         "404":
           description: Meal not found
+  /meals/generate-week:
+    post:
+      operationId: generateMealWeek
+      tags: [meals]
+      summary: Generate a complete seven-day meal plan
+      description: Atomically replaces a Monday-Sunday plan with breakfast, lunch, dinner, and snack meals that pass dietary validation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MealWeekInput"
+      responses:
+        "201":
+          description: Complete week generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MealWeekResponse"
+        "400":
+          description: Invalid request or missing profile
+        "401":
+          description: Unauthorized
+        "422":
+          description: A complete safe week could not be generated
   /meals/{meal_id}/swap:
     post:
       operationId: swapMeal
@@ -348,6 +373,12 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MealRegenerationInput"
       responses:
         "201":
           description: Meal regenerated
@@ -1324,6 +1355,38 @@ components:
         - message
         - meal
         - replaced_meal_id
+    MealRegenerationInput:
+      type: object
+      properties:
+        feedback:
+          type: string
+          minLength: 3
+          maxLength: 300
+      required:
+        - feedback
+    MealWeekInput:
+      type: object
+      properties:
+        week_start:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+      required:
+        - week_start
+    MealWeekResponse:
+      type: object
+      properties:
+        meals:
+          type: array
+          items:
+            $ref: "#/components/schemas/Meal"
+        count:
+          type: integer
+        week_start:
+          type: string
+      required:
+        - meals
+        - count
+        - week_start
     RegenerateMealResponse:
       type: object
       properties:

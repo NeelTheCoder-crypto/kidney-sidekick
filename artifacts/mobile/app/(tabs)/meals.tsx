@@ -78,12 +78,14 @@ function toLocalDateStr(d: Date): string {
 function getWeekDays() {
   const today = new Date();
   const days: { label: string; date: string; isToday: boolean }[] = [];
-  for (let i = -1; i <= 5; i++) {
-    const d = new Date(today);
-    d.setDate(today.getDate() + i);
+  const monday = new Date(today);
+  monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(monday);
+    d.setDate(monday.getDate() + i);
     const dateStr = toLocalDateStr(d);
     const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    days.push({ label: dayNames[d.getDay()], date: dateStr, isToday: i === 0 });
+    days.push({ label: dayNames[d.getDay()], date: dateStr, isToday: dateStr === toLocalDateStr(today) });
   }
   return days;
 }
@@ -523,6 +525,70 @@ const swapStyles = StyleSheet.create({
   favCuisine: { fontSize: 13, fontFamily: "Rubik_400Regular", fontStyle: "italic" },
 });
 
+function RegenerateModal({
+  meal,
+  visible,
+  colors,
+  isGenerating,
+  onClose,
+  onSubmit,
+}: {
+  meal: Meal | null;
+  visible: boolean;
+  colors: ReturnType<typeof useColors>;
+  isGenerating: boolean;
+  onClose: () => void;
+  onSubmit: (feedback: string) => void;
+}) {
+  const [feedback, setFeedback] = useState("");
+  React.useEffect(() => setFeedback(""), [meal?.meal_id, visible]);
+  const valid = feedback.trim().length >= 3;
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={regenStyles.backdrop}>
+        <View style={[regenStyles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={regenStyles.header}>
+            <Text style={[regenStyles.title, { color: colors.foreground }]}>Try a different meal</Text>
+            <TouchableOpacity onPress={onClose} disabled={isGenerating}>
+              <Feather name="x" size={22} color={colors.foreground} />
+            </TouchableOpacity>
+          </View>
+          <Text style={[regenStyles.help, { color: colors.mutedForeground }]}>
+            What didn’t work? Your medical limits and food restrictions will still be enforced.
+          </Text>
+          <TextInput
+            value={feedback}
+            onChangeText={setFeedback}
+            placeholder="e.g. I want something warm, less spicy, and without rice"
+            placeholderTextColor={colors.mutedForeground}
+            multiline
+            maxLength={300}
+            autoFocus
+            style={[regenStyles.input, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background }]}
+          />
+          <TouchableOpacity
+            onPress={() => onSubmit(feedback.trim())}
+            disabled={!valid || isGenerating}
+            style={[regenStyles.button, { backgroundColor: colors.primary, opacity: valid ? 1 : 0.5 }]}
+          >
+            {isGenerating ? <ActivityIndicator color="#fff" /> : <Text style={regenStyles.buttonText}>Generate replacement</Text>}
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+const regenStyles = StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", padding: 20 },
+  card: { borderRadius: 18, borderWidth: 1, padding: 18 },
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
+  title: { fontSize: 19, fontFamily: "Rubik_600SemiBold" },
+  help: { fontSize: 14, lineHeight: 20, fontFamily: "Rubik_400Regular", marginBottom: 14 },
+  input: { minHeight: 100, borderWidth: 1.5, borderRadius: 12, padding: 12, textAlignVertical: "top", fontSize: 14, fontFamily: "Rubik_400Regular" },
+  button: { height: 48, borderRadius: 12, alignItems: "center", justifyContent: "center", marginTop: 14 },
+  buttonText: { color: "#fff", fontSize: 15, fontFamily: "Rubik_600SemiBold" },
+});
+
 export default function MealsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -549,6 +615,7 @@ export default function MealsScreen() {
   const [swapMeal, setSwapMeal] = useState<Meal | null>(null);
   const [showSwap, setShowSwap] = useState(false);
   const [regeneratingIds, setRegeneratingIds] = useState<Set<string>>(new Set());
+  const [regenerateMeal, setRegenerateMeal] = useState<Meal | null>(null);
 
   const [addShoppingItem, setAddShoppingItem] = useState("");
 
@@ -620,20 +687,31 @@ export default function MealsScreen() {
   });
 
   const generatePlanMutation = useMutation({
-    mutationFn: (date: string) =>
-      apiFetch<{ meals: Meal[]; ai_generated: boolean }>(`/api/meals?date=${date}&generate=true`),
-    onSuccess: (data, date) => {
-      queryClient.setQueryData(["meals", date], { meals: data.meals ?? [], ai_generated: true });
+    mutationFn: async () => {
+      const data = await apiFetch<{ meals: Array<Meal & { plan_date?: string }>; week_start: string }>("/api/meals/generate-week", {
+        method: "POST",
+        body: JSON.stringify({ week_start: weekStartStr }),
+      });
+      if (data.meals.length !== 28) throw new Error("Incomplete weekly plan");
+      return data.meals;
+    },
+    onSuccess: (generatedMeals) => {
+      for (const day of weekDays) {
+        queryClient.setQueryData(["meals", day.date], {
+          meals: generatedMeals.filter((meal) => meal.plan_date === day.date),
+          ai_generated: true,
+        });
+      }
     },
   });
 
   const regenerateMutation = useMutation({
-    mutationFn: (meal_id: string) =>
-      apiFetch<{ meal: Meal }>(`/api/meals/${meal_id}/regenerate`, { method: "POST" }),
-    onMutate: (meal_id) => {
+    mutationFn: ({ meal_id, feedback }: { meal_id: string; feedback: string }) =>
+      apiFetch<{ meal: Meal }>(`/api/meals/${meal_id}/regenerate`, { method: "POST", body: JSON.stringify({ feedback }) }),
+    onMutate: ({ meal_id }) => {
       setRegeneratingIds((prev) => new Set([...prev, meal_id]));
     },
-    onSuccess: (data, meal_id) => {
+    onSuccess: (data, { meal_id }) => {
       const newMeal = data.meal;
       queryClient.setQueryData<{ meals: Meal[]; ai_generated: boolean }>(["meals", selectedDate], (old) => {
         if (!old) return old;
@@ -643,8 +721,9 @@ export default function MealsScreen() {
         };
       });
       queryClient.invalidateQueries({ queryKey: ["meals-favorites"] });
+      setRegenerateMeal(null);
     },
-    onSettled: (_, __, meal_id) => {
+    onSettled: (_, __, { meal_id }) => {
       setRegeneratingIds((prev) => {
         const next = new Set(prev);
         next.delete(meal_id);
@@ -847,10 +926,10 @@ export default function MealsScreen() {
                   <ActivityIndicator size="small" color={colors.primary} style={{ marginTop: 8 }} />
                 ) : (
                   <TouchableOpacity
-                    onPress={() => generatePlanMutation.mutate(selectedDate)}
+                    onPress={() => generatePlanMutation.mutate()}
                     style={[styles.retryBtn, { backgroundColor: colors.primary, marginTop: 8 }]}
                   >
-                    <Text style={styles.retryBtnText}>Generate Plan</Text>
+                    <Text style={styles.retryBtnText}>Generate Full Week</Text>
                   </TouchableOpacity>
                 )}
                 {generatePlanMutation.isError && (
@@ -869,7 +948,7 @@ export default function MealsScreen() {
                     meal={meal}
                     colors={colors}
                     onPress={() => openRecipe(meal)}
-                    onRegenerate={() => regenerateMutation.mutate(meal.meal_id)}
+                    onRegenerate={() => setRegenerateMeal(meal)}
                     onSwap={() => { setSwapMeal(meal); setShowSwap(true); }}
                     isRegenerating={regeneratingIds.has(meal.meal_id)}
                     isLiked={likedIds.has(meal.meal_id)}
@@ -900,7 +979,7 @@ export default function MealsScreen() {
                   meal={meal}
                   colors={colors}
                   onPress={() => openRecipe(meal)}
-                  onRegenerate={() => regenerateMutation.mutate(meal.meal_id)}
+                  onRegenerate={() => setRegenerateMeal(meal)}
                   onSwap={() => { setSwapMeal(meal); setShowSwap(true); }}
                   isRegenerating={regeneratingIds.has(meal.meal_id)}
                   isLiked={true}
@@ -1022,6 +1101,16 @@ export default function MealsScreen() {
           if (swapMeal) swapGenerateMutation.mutate({ meal_id: swapMeal.meal_id, date: selectedDate });
         }}
         isGenerating={swapGenerateMutation.isPending}
+      />
+      <RegenerateModal
+        meal={regenerateMeal}
+        visible={!!regenerateMeal}
+        colors={colors}
+        isGenerating={regenerateMutation.isPending}
+        onClose={() => setRegenerateMeal(null)}
+        onSubmit={(feedback) => {
+          if (regenerateMeal) regenerateMutation.mutate({ meal_id: regenerateMeal.meal_id, feedback });
+        }}
       />
     </View>
   );

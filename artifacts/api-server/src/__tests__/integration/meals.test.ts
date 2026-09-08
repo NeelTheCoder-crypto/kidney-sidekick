@@ -133,4 +133,14 @@ describe("validated meal responses", () => {
     expect(res.body.meals).toHaveLength(1);
     expect(res.body.meals[0].meal_id).toBe(mealId);
   });
+
+  it("requires user feedback before regenerating a meal", async () => {
+    const res = await request(app)
+      .post(`/api/meals/${mealId}/regenerate`)
+      .set("Authorization", `Bearer ${authToken}`)
+      .send({});
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain("Tell us what you want changed");
+  });
 });

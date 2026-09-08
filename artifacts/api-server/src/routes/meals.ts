@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { db } from "@workspace/db";
 import { mealsTable, mealPreferenceLogsTable } from "@workspace/db";
-import { eq, desc, and } from "drizzle-orm";
+import { eq, desc, and, between } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import { generateMealsWithAI } from "../lib/ai";
 import { getUserAIContext } from "../lib/userContext";
@@ -42,6 +42,65 @@ const MealPreferenceSchema = z.object({
   meal_id: z.string().uuid(),
   liked: z.boolean(),
 });
+
+const RegenerateMealSchema = z.object({
+  feedback: z.string().trim().min(3).max(300),
+});
+
+const GenerateWeekSchema = z.object({
+  week_start: z.string().regex(DATE_RE),
+});
+
+const EXCLUSION_ALIASES: Record<string, string[]> = {
+  dairy: ["milk", "cheese", "yogurt", "butter", "cream", "whey", "casein"],
+  egg: ["egg", "mayonnaise", "mayo", "aioli"],
+  eggs: ["egg", "mayonnaise", "mayo", "aioli"],
+  chicken: ["chicken", "poultry", "chicken broth", "chicken stock"],
+  gluten: ["wheat", "barley", "rye", "malt", "bread", "pasta"],
+  nuts: ["almond", "walnut", "pecan", "cashew", "pistachio", "hazelnut", "peanut"],
+};
+
+export function normalizedMealName(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+export function mealUsesExcludedFood(meal: Awaited<ReturnType<typeof generateMealsWithAI>>[number], exclusions: string[]): boolean {
+  const ingredientText = meal.ingredients.map((ingredient) => normalizedMealName(ingredient.name)).join(" ");
+  return exclusions.some((raw) => {
+    const exclusion = normalizedMealName(raw);
+    const terms = [exclusion, ...(EXCLUSION_ALIASES[exclusion] ?? [])].map(normalizedMealName);
+    return terms.some((term) => term.length > 1 && ingredientText.includes(term));
+  });
+}
+
+function weekBounds(dateString: string): { start: string; end: string } {
+  const date = new Date(`${dateString}T12:00:00`);
+  const monday = new Date(date);
+  monday.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+  return { start: monday.toISOString().slice(0, 10), end: sunday.toISOString().slice(0, 10) };
+}
+
+async function generateAcceptedMeal(
+  user_id: string,
+  context: NonNullable<Awaited<ReturnType<typeof getUserAIContext>>>,
+  mealType: "breakfast" | "lunch" | "dinner" | "snack",
+  avoidMealNames: string[],
+  regenerationFeedback?: string
+) {
+  const avoidSet = new Set(avoidMealNames.map(normalizedMealName));
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const [candidate] = await generateMealsWithAI(context, [mealType], { avoidMealNames, regenerationFeedback });
+    if (!candidate) continue;
+    if (avoidSet.has(normalizedMealName(candidate.meal_name))) continue;
+    if (mealUsesExcludedFood(candidate, context.dietary_restrictions ?? [])) continue;
+    const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, candidate, context.thresholds);
+    if (checkedMeal.review_needed || warnings.length > 0) continue;
+    return candidate;
+  }
+  throw new Error(`${mealType} could not pass dietary validation`);
+}
 
 router.get("/meals", requireAuth, async (req, res) => {
   const { meal_type, cuisine_type, generate, date } = req.query;
@@ -108,39 +167,53 @@ async function generateForDate(
     const MEAL_TYPES = ["breakfast", "lunch", "dinner", "snack"] as const;
     const typesToGenerate = singleMealType ? [singleMealType] : [...MEAL_TYPES];
 
-    const inserted: Array<Record<string, unknown>> = [];
+    const bounds = weekBounds(planDate);
+    const existingWeekMeals = await db
+      .select({ meal_name: mealsTable.meal_name })
+      .from(mealsTable)
+      .where(and(eq(mealsTable.user_id, user_id), between(mealsTable.plan_date, bounds.start, bounds.end)));
+    const avoidMealNames = existingWeekMeals.map((meal) => meal.meal_name);
+    const prepared: Array<{ meal: Awaited<ReturnType<typeof generateMealsWithAI>>[number]; warnings: string[]; reviewNeeded?: boolean }> = [];
     for (const mealType of typesToGenerate) {
+      let accepted = false;
       try {
-        const aiMeals = await generateMealsWithAI(context, [mealType]);
-        for (const m of aiMeals) {
-          const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, m, context.thresholds);
-          const [row] = await db
-            .insert(mealsTable)
-            .values({
-              user_id,
-              plan_date: planDate,
-              meal_name: m.meal_name,
-              meal_type: m.meal_type,
-              cuisine_type: m.cuisine_type,
-              calories: m.calories,
-              protein_g: m.protein_g,
-              potassium_mg: m.potassium_mg,
-              sodium_mg: m.sodium_mg,
-              phosphorus_mg: m.phosphorus_mg,
-              fluid_ml: m.fluid_ml,
-              ingredients: m.ingredients,
-              recipe_steps: m.recipe_steps,
-            })
-            .returning();
-          inserted.push({ ...row, checker_warnings: warnings, review_needed: checkedMeal.review_needed });
-        }
+        const meal = await generateAcceptedMeal(user_id, context, mealType, avoidMealNames);
+        prepared.push({ meal, warnings: [], reviewNeeded: false });
+        avoidMealNames.push(meal.meal_name);
+        accepted = true;
       } catch {
-        // skip this meal type silently; the caller handles empty inserted array
+        accepted = false;
       }
+      if (!accepted) return { success: false, error: `${mealType} could not pass dietary validation` };
     }
 
-    if (inserted.length === 0) {
+    if (prepared.length !== typesToGenerate.length) {
       return { success: false, error: "All meal types failed to generate" };
+    }
+
+    await db.delete(mealsTable).where(and(eq(mealsTable.user_id, user_id), eq(mealsTable.plan_date, planDate)));
+    const inserted: Array<Record<string, unknown>> = [];
+    for (const candidate of prepared) {
+      const m = candidate.meal;
+      const [row] = await db
+        .insert(mealsTable)
+        .values({
+          user_id,
+          plan_date: planDate,
+          meal_name: m.meal_name,
+          meal_type: m.meal_type,
+          cuisine_type: m.cuisine_type,
+          calories: m.calories,
+          protein_g: m.protein_g,
+          potassium_mg: m.potassium_mg,
+          sodium_mg: m.sodium_mg,
+          phosphorus_mg: m.phosphorus_mg,
+          fluid_ml: m.fluid_ml,
+          ingredients: m.ingredients,
+          recipe_steps: m.recipe_steps,
+        })
+        .returning();
+      inserted.push({ ...row, checker_warnings: candidate.warnings, review_needed: candidate.reviewNeeded });
     }
     return { success: true, meals: inserted };
   } catch (err) {
@@ -148,6 +221,44 @@ async function generateForDate(
     return { success: false, error: msg };
   }
 }
+
+router.post("/meals/generate-week", requireAuth, async (req, res) => {
+  const parse = GenerateWeekSchema.safeParse(req.body);
+  if (!parse.success) {
+    res.status(400).json({ error: "week_start must be a valid YYYY-MM-DD date" });
+    return;
+  }
+  const user_id = req.user!.user_id;
+  const context = await getUserAIContext(user_id, false, true);
+  if (!context) {
+    res.status(400).json({ error: "User profile not found" });
+    return;
+  }
+  const bounds = weekBounds(parse.data.week_start);
+  const generated: Array<Awaited<ReturnType<typeof generateMealsWithAI>>[number] & { plan_date: string }> = [];
+  const avoidNames: string[] = [];
+  try {
+    for (let day = 0; day < 7; day += 1) {
+      const date = new Date(`${bounds.start}T12:00:00`);
+      date.setDate(date.getDate() + day);
+      const planDate = date.toISOString().slice(0, 10);
+      for (const mealType of ["breakfast", "lunch", "dinner", "snack"] as const) {
+        const meal = await generateAcceptedMeal(user_id, context, mealType, avoidNames);
+        avoidNames.push(meal.meal_name);
+        generated.push({ ...meal, plan_date: planDate });
+      }
+    }
+
+    const saved = await db.transaction(async (tx) => {
+      await tx.delete(mealsTable).where(and(eq(mealsTable.user_id, user_id), between(mealsTable.plan_date, bounds.start, bounds.end)));
+      return tx.insert(mealsTable).values(generated.map((meal) => ({ ...meal, user_id }))).returning();
+    });
+    res.status(201).json({ meals: saved, count: saved.length, week_start: bounds.start });
+  } catch (error) {
+    req.log.warn({ error: error instanceof Error ? error.message : String(error) }, "Weekly meal generation failed validation");
+    res.status(422).json({ error: "A complete safe week could not be generated. Your existing plan was preserved." });
+  }
+});
 
 router.get("/meals/favorites", requireAuth, async (req, res) => {
   const user_id = req.user!.user_id;
@@ -379,6 +490,11 @@ router.post("/meals/:meal_id/swap", requireAuth, async (req, res) => {
 router.post("/meals/:meal_id/regenerate", requireAuth, async (req, res) => {
   const meal_id = String(req.params["meal_id"]);
   const user_id = req.user!.user_id;
+  const parse = RegenerateMealSchema.safeParse(req.body);
+  if (!parse.success) {
+    res.status(400).json({ error: "Tell us what you want changed (3–300 characters)." });
+    return;
+  }
 
   const [existingMeal] = await db
     .select()
@@ -398,14 +514,20 @@ router.post("/meals/:meal_id/regenerate", requireAuth, async (req, res) => {
   }
 
   try {
-    const aiMeals = await generateMealsWithAI(context, [existingMeal.meal_type]);
-    const aiMeal = aiMeals[0];
-    if (!aiMeal) {
-      res.status(500).json({ error: "AI meal generation produced no result" });
-      return;
-    }
-
-    const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, aiMeal, context.thresholds);
+    const bounds = weekBounds(existingMeal.plan_date ?? new Date().toISOString().slice(0, 10));
+    const otherMeals = await db
+      .select({ meal_name: mealsTable.meal_name })
+      .from(mealsTable)
+      .where(and(eq(mealsTable.user_id, user_id), between(mealsTable.plan_date, bounds.start, bounds.end)));
+    const aiMeal = await generateAcceptedMeal(
+      user_id,
+      context,
+      existingMeal.meal_type,
+      otherMeals.map((meal) => meal.meal_name),
+      parse.data.feedback
+    );
+    const warnings: string[] = [];
+    const checkedMeal = { ...aiMeal, review_needed: false };
 
     const [newMeal] = await db
       .insert(mealsTable)

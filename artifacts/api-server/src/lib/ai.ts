@@ -251,6 +251,8 @@ export interface UserAIContext {
   top_cuisines?: string[];
   liked_meal_names?: string[];
   disliked_meal_names?: string[];
+  dietary_restrictions?: string[];
+  diet_type?: "high" | "normal" | "low";
 }
 
 export async function checkFoodWithAI(
@@ -304,7 +306,8 @@ Return JSON with this exact structure:
 
 function buildMealPrompt(
   mealType: "breakfast" | "lunch" | "dinner" | "snack",
-  context: UserAIContext
+  context: UserAIContext,
+  options?: { avoidMealNames?: string[]; regenerationFeedback?: string }
 ): string {
   const cuisineStr = context.top_cuisines?.length
     ? ` Preferred cuisines: ${context.top_cuisines.join(", ")}.`
@@ -319,17 +322,36 @@ function buildMealPrompt(
   const dislikedStr = context.disliked_meal_names?.length
     ? ` Avoid similarity to: ${context.disliked_meal_names.slice(0, 5).join(", ")}.`
     : "";
-  return `CKD Stage ${context.ckd_stage} patient, ${context.weight_kg}kg. Comorbidities: ${context.comorbidities.join(", ") || "none"}. Limits: ${threshStr || "NKF/KDOQI"}.${cuisineStr}${likedStr}${dislikedStr}
-Generate 1 CKD-safe ${mealType}. Return only JSON: {"meal_name":"","meal_type":"${mealType}","cuisine_type":"","calories":0,"protein_g":0,"potassium_mg":0,"sodium_mg":0,"phosphorus_mg":0,"fluid_ml":0,"ingredients":[{"name":"","quantity":0,"unit":""}],"recipe_steps":[]}`;
+  const restrictions = context.dietary_restrictions?.length
+    ? context.dietary_restrictions.join(", ")
+    : "none";
+  const avoidNames = options?.avoidMealNames?.length
+    ? options.avoidMealNames.join(", ")
+    : "none";
+  const feedback = options?.regenerationFeedback?.trim() || "none";
+  const slotShare = mealType === "breakfast" ? 0.25 : mealType === "lunch" ? 0.3 : mealType === "dinner" ? 0.3 : 0.15;
+  const slotLimits = Object.entries(context.thresholds)
+    .filter(([, value]) => value != null)
+    .map(([key, value]) => `${key}: at most ${Math.floor(Number(value) * slotShare)}`)
+    .join(", ");
+  return `CKD Stage ${context.ckd_stage} patient, ${context.weight_kg}kg. Comorbidities: ${context.comorbidities.join(", ") || "none"}. Daily limits: ${threshStr || "NKF/KDOQI"}.${cuisineStr}${likedStr}${dislikedStr}
+Diet type/protein preference: ${context.diet_type ?? "normal"}.
+ABSOLUTE FOOD EXCLUSIONS: ${restrictions}. Do not use these foods or their derivatives, broths, stocks, powders, sauces, or hidden ingredients.
+This ${mealType} must stay within its share of the daily limits: ${slotLimits || "use conservative CKD-safe portions"}.
+Meals already used this week or otherwise forbidden as near-duplicates: ${avoidNames}.
+Reason the user rejected the prior meal: ${feedback}. Honor this request unless it conflicts with a medical limit or food exclusion.
+Generate exactly 1 realistic CKD-safe ${mealType}. It must not duplicate or closely resemble an avoided meal. Prefer the user's cuisines, but vary cuisine, primary ingredient, cooking method, and texture across the week. Use specific ingredient quantities and verify every nutrient estimate before responding.
+Return only JSON: {"meal_name":"","meal_type":"${mealType}","cuisine_type":"","calories":0,"protein_g":0,"potassium_mg":0,"sodium_mg":0,"phosphorus_mg":0,"fluid_ml":0,"ingredients":[{"name":"","quantity":0,"unit":""}],"recipe_steps":[]}`;
 }
 
 export async function generateMealsWithAI(
   context: UserAIContext,
-  mealTypes: Array<"breakfast" | "lunch" | "dinner" | "snack">
+  mealTypes: Array<"breakfast" | "lunch" | "dinner" | "snack">,
+  options?: { avoidMealNames?: string[]; regenerationFeedback?: string }
 ): Promise<MealAIResult[]> {
   const results: MealAIResult[] = [];
   for (const mealType of mealTypes) {
-    const content = await callAI(buildMealPrompt(mealType, context), MEAL_GEN_SYSTEM);
+    const content = await callAI(buildMealPrompt(mealType, context, options), MEAL_GEN_SYSTEM);
     results.push(JSON.parse(extractJSON(content)) as MealAIResult);
   }
   return results;

@@ -619,6 +619,18 @@ export const RecordMealPreferenceBody = zod.object({
 });
 
 /**
+ * Atomically replaces a Monday-Sunday plan with breakfast, lunch, dinner, and snack meals that pass dietary validation.
+ * @summary Generate a complete seven-day meal plan
+ */
+export const generateMealWeekBodyWeekStartRegExp = new RegExp(
+  "^\\d{4}-\\d{2}-\\d{2}$",
+);
+
+export const GenerateMealWeekBody = zod.object({
+  week_start: zod.string().regex(generateMealWeekBodyWeekStartRegExp),
+});
+
+/**
  * Replaces a meal with a selected favorite or an AI-generated alternative.
  * @summary Swap a meal
  */
@@ -632,6 +644,16 @@ export const SwapMealParams = zod.object({
  */
 export const RegenerateMealParams = zod.object({
   meal_id: zod.coerce.string().uuid(),
+});
+
+export const regenerateMealBodyFeedbackMin = 3;
+export const regenerateMealBodyFeedbackMax = 300;
+
+export const RegenerateMealBody = zod.object({
+  feedback: zod
+    .string()
+    .min(regenerateMealBodyFeedbackMin)
+    .max(regenerateMealBodyFeedbackMax),
 });
 
 /**

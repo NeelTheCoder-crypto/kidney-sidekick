@@ -41,6 +41,9 @@ import type {
   MealOptimizationResponse,
   MealPreferenceRequest,
   MealPreferenceResponse,
+  MealRegenerationInput,
+  MealWeekInput,
+  MealWeekResponse,
   PostComorbidityResponse,
   PostExclusionResponse,
   PostPreferencesResponse,
@@ -1121,6 +1124,93 @@ export const useRecordMealPreference = <
 };
 
 /**
+ * Atomically replaces a Monday-Sunday plan with breakfast, lunch, dinner, and snack meals that pass dietary validation.
+ * @summary Generate a complete seven-day meal plan
+ */
+export const getGenerateMealWeekUrl = () => {
+  return `/api/meals/generate-week`;
+};
+
+export const generateMealWeek = async (
+  mealWeekInput: MealWeekInput,
+  options?: RequestInit,
+): Promise<MealWeekResponse> => {
+  return customFetch<MealWeekResponse>(getGenerateMealWeekUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(mealWeekInput),
+  });
+};
+
+export const getGenerateMealWeekMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof generateMealWeek>>,
+    TError,
+    { data: BodyType<MealWeekInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof generateMealWeek>>,
+  TError,
+  { data: BodyType<MealWeekInput> },
+  TContext
+> => {
+  const mutationKey = ["generateMealWeek"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof generateMealWeek>>,
+    { data: BodyType<MealWeekInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return generateMealWeek(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GenerateMealWeekMutationResult = NonNullable<
+  Awaited<ReturnType<typeof generateMealWeek>>
+>;
+export type GenerateMealWeekMutationBody = BodyType<MealWeekInput>;
+export type GenerateMealWeekMutationError = ErrorType<void>;
+
+/**
+ * @summary Generate a complete seven-day meal plan
+ */
+export const useGenerateMealWeek = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof generateMealWeek>>,
+    TError,
+    { data: BodyType<MealWeekInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof generateMealWeek>>,
+  TError,
+  { data: BodyType<MealWeekInput> },
+  TContext
+> => {
+  return useMutation(getGenerateMealWeekMutationOptions(options));
+};
+
+/**
  * Replaces a meal with a selected favorite or an AI-generated alternative.
  * @summary Swap a meal
  */
@@ -1215,11 +1305,14 @@ export const getRegenerateMealUrl = (mealId: string) => {
 
 export const regenerateMeal = async (
   mealId: string,
+  mealRegenerationInput: MealRegenerationInput,
   options?: RequestInit,
 ): Promise<RegenerateMealResponse> => {
   return customFetch<RegenerateMealResponse>(getRegenerateMealUrl(mealId), {
     ...options,
     method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(mealRegenerationInput),
   });
 };
 
@@ -1230,14 +1323,14 @@ export const getRegenerateMealMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof regenerateMeal>>,
     TError,
-    { mealId: string },
+    { mealId: string; data: BodyType<MealRegenerationInput> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof regenerateMeal>>,
   TError,
-  { mealId: string },
+  { mealId: string; data: BodyType<MealRegenerationInput> },
   TContext
 > => {
   const mutationKey = ["regenerateMeal"];
@@ -1251,11 +1344,11 @@ export const getRegenerateMealMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof regenerateMeal>>,
-    { mealId: string }
+    { mealId: string; data: BodyType<MealRegenerationInput> }
   > = (props) => {
-    const { mealId } = props ?? {};
+    const { mealId, data } = props ?? {};
 
-    return regenerateMeal(mealId, requestOptions);
+    return regenerateMeal(mealId, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1264,7 +1357,7 @@ export const getRegenerateMealMutationOptions = <
 export type RegenerateMealMutationResult = NonNullable<
   Awaited<ReturnType<typeof regenerateMeal>>
 >;
-
+export type RegenerateMealMutationBody = BodyType<MealRegenerationInput>;
 export type RegenerateMealMutationError = ErrorType<void>;
 
 /**
@@ -1277,14 +1370,14 @@ export const useRegenerateMeal = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof regenerateMeal>>,
     TError,
-    { mealId: string },
+    { mealId: string; data: BodyType<MealRegenerationInput> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationResult<
   Awaited<ReturnType<typeof regenerateMeal>>,
   TError,
-  { mealId: string },
+  { mealId: string; data: BodyType<MealRegenerationInput> },
   TContext
 > => {
   return useMutation(getRegenerateMealMutationOptions(options));
