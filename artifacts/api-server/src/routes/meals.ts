@@ -242,8 +242,16 @@ router.post("/meals/generate-week", requireAuth, async (req, res) => {
       const date = new Date(`${bounds.start}T12:00:00`);
       date.setDate(date.getDate() + day);
       const planDate = date.toISOString().slice(0, 10);
-      for (const mealType of ["breakfast", "lunch", "dinner", "snack"] as const) {
-        const meal = await generateAcceptedMeal(user_id, context, mealType, avoidNames);
+      const dayMeals = await Promise.all(
+        (["breakfast", "lunch", "dinner", "snack"] as const).map((mealType) =>
+          generateAcceptedMeal(user_id, context, mealType, avoidNames)
+        )
+      );
+      const uniqueDayNames = new Set(dayMeals.map((meal) => normalizedMealName(meal.meal_name)));
+      if (uniqueDayNames.size !== dayMeals.length) {
+        throw new Error(`Duplicate meals generated for ${planDate}`);
+      }
+      for (const meal of dayMeals) {
         avoidNames.push(meal.meal_name);
         generated.push({ ...meal, plan_date: planDate });
       }

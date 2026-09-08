@@ -1,7 +1,7 @@
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { lookupMealNutrients, computeBaseRating } from "./usda";
 
-const AI_TIMEOUT_MS = 2_500;
+const AI_TIMEOUT_MS = 20_000;
 const RESTAURANT_TIMEOUT_MS = 10_000;
 const OCR_TIMEOUT_MS = 15_000;
 
