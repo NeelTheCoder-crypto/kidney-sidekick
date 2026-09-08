@@ -7,6 +7,7 @@ import { requireAuth } from "../middlewares/auth";
 import { generateMealsWithAI } from "../lib/ai";
 import { getUserAIContext } from "../lib/userContext";
 import { makerCheckerMeal } from "../lib/makerChecker";
+import { logger } from "../lib/logger";
 import {
   validateAndRespond,
   GetMealsResponseSchema,
@@ -91,15 +92,34 @@ async function generateAcceptedMeal(
 ) {
   const avoidSet = new Set(avoidMealNames.map(normalizedMealName));
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const [candidate] = await generateMealsWithAI(context, [mealType], { avoidMealNames, regenerationFeedback });
-    if (!candidate) continue;
-    if (avoidSet.has(normalizedMealName(candidate.meal_name))) continue;
-    if (mealUsesExcludedFood(candidate, context.dietary_restrictions ?? [])) continue;
-    const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, candidate, context.thresholds);
-    if (checkedMeal.review_needed || warnings.length > 0) continue;
-    return candidate;
+    try {
+      const [candidate] = await generateMealsWithAI(context, [mealType], { avoidMealNames, regenerationFeedback });
+      if (!candidate) continue;
+      if (avoidSet.has(normalizedMealName(candidate.meal_name))) continue;
+      if (mealUsesExcludedFood(candidate, context.dietary_restrictions ?? [])) continue;
+      const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, candidate, context.thresholds);
+      if (checkedMeal.review_needed || warnings.length > 0) continue;
+      return candidate;
+    } catch (error) {
+      reqSafeLogGenerationRetry(mealType, attempt, error);
+    }
   }
   throw new Error(`${mealType} could not pass dietary validation`);
+}
+
+function reqSafeLogGenerationRetry(
+  mealType: "breakfast" | "lunch" | "dinner" | "snack",
+  attempt: number,
+  error: unknown
+): void {
+  const message = error instanceof Error ? error.message : String(error);
+  // Avoid logging raw AI output, which can contain user dietary information.
+  if (process.env.NODE_ENV !== "test") {
+    logger.warn(
+      { mealType, attempt: attempt + 1, error: message.slice(0, 160) },
+      "Retrying meal generation"
+    );
+  }
 }
 
 router.get("/meals", requireAuth, async (req, res) => {
