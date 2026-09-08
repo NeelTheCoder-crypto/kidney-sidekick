@@ -307,7 +307,7 @@ Return JSON with this exact structure:
 function buildMealPrompt(
   mealType: "breakfast" | "lunch" | "dinner" | "snack",
   context: UserAIContext,
-  options?: { avoidMealNames?: string[]; regenerationFeedback?: string }
+  options?: { avoidMealNames?: string[]; regenerationFeedback?: string; requestedCuisine?: string }
 ): string {
   const cuisineStr = context.top_cuisines?.length
     ? ` Preferred cuisines: ${context.top_cuisines.join(", ")}.`
@@ -329,6 +329,7 @@ function buildMealPrompt(
     ? options.avoidMealNames.join(", ")
     : "none";
   const feedback = options?.regenerationFeedback?.trim() || "none";
+  const requestedCuisine = options?.requestedCuisine?.trim();
   const slotShare = mealType === "breakfast" ? 0.25 : mealType === "lunch" ? 0.3 : mealType === "dinner" ? 0.3 : 0.15;
   const slotLimits = Object.entries(context.thresholds)
     .filter(([, value]) => value != null)
@@ -340,6 +341,7 @@ ABSOLUTE FOOD EXCLUSIONS: ${restrictions}. Do not use these foods or their deriv
 This ${mealType} must stay within its share of the daily limits: ${slotLimits || "use conservative CKD-safe portions"}.
 Meals already used this week or otherwise forbidden as near-duplicates: ${avoidNames}.
 Reason the user rejected the prior meal: ${feedback}. Honor this request unless it conflicts with a medical limit or food exclusion.
+${requestedCuisine ? `REQUIRED CUISINE: ${requestedCuisine}. The recipe must be a recognizable ${requestedCuisine} dish or a medically safe adaptation of one, use appropriate culinary flavors and techniques, and set cuisine_type to exactly "${requestedCuisine}". Do not substitute another cuisine.` : ""}
 Generate exactly 1 realistic CKD-safe ${mealType}. It must not duplicate or closely resemble an avoided meal. Prefer the user's cuisines, but vary cuisine, primary ingredient, cooking method, and texture across the week. Use specific ingredient quantities and verify every nutrient estimate before responding.
 Return only JSON: {"meal_name":"","meal_type":"${mealType}","cuisine_type":"","calories":0,"protein_g":0,"potassium_mg":0,"sodium_mg":0,"phosphorus_mg":0,"fluid_ml":0,"ingredients":[{"name":"","quantity":0,"unit":""}],"recipe_steps":[]}`;
 }
@@ -347,7 +349,7 @@ Return only JSON: {"meal_name":"","meal_type":"${mealType}","cuisine_type":"","c
 export async function generateMealsWithAI(
   context: UserAIContext,
   mealTypes: Array<"breakfast" | "lunch" | "dinner" | "snack">,
-  options?: { avoidMealNames?: string[]; regenerationFeedback?: string }
+  options?: { avoidMealNames?: string[]; regenerationFeedback?: string; requestedCuisine?: string }
 ): Promise<MealAIResult[]> {
   const results: MealAIResult[] = [];
   for (const mealType of mealTypes) {

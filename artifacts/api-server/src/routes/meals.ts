@@ -65,6 +65,14 @@ export function normalizedMealName(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
+export function mealMatchesRequestedCuisine(
+  meal: { cuisine_type: string },
+  requestedCuisine?: string
+): boolean {
+  if (!requestedCuisine) return true;
+  return meal.cuisine_type.trim().toLowerCase() === requestedCuisine.trim().toLowerCase();
+}
+
 export function mealUsesExcludedFood(meal: Awaited<ReturnType<typeof generateMealsWithAI>>[number], exclusions: string[]): boolean {
   const ingredientText = meal.ingredients.map((ingredient) => normalizedMealName(ingredient.name)).join(" ");
   return exclusions.some((raw) => {
@@ -88,13 +96,19 @@ async function generateAcceptedMeal(
   context: NonNullable<Awaited<ReturnType<typeof getUserAIContext>>>,
   mealType: "breakfast" | "lunch" | "dinner" | "snack",
   avoidMealNames: string[],
-  regenerationFeedback?: string
+  regenerationFeedback?: string,
+  requestedCuisine?: string
 ) {
   const avoidSet = new Set(avoidMealNames.map(normalizedMealName));
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const [candidate] = await generateMealsWithAI(context, [mealType], { avoidMealNames, regenerationFeedback });
+      const [candidate] = await generateMealsWithAI(context, [mealType], {
+        avoidMealNames,
+        regenerationFeedback,
+        requestedCuisine,
+      });
       if (!candidate) continue;
+      if (!mealMatchesRequestedCuisine(candidate, requestedCuisine)) continue;
       if (avoidSet.has(normalizedMealName(candidate.meal_name))) continue;
       if (mealUsesExcludedFood(candidate, context.dietary_restrictions ?? [])) continue;
       const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, candidate, context.thresholds);
@@ -488,7 +502,8 @@ router.post("/meals/:meal_id/swap", requireAuth, async (req, res) => {
       context,
       existingMeal.meal_type,
       otherMeals.map((meal) => meal.meal_name),
-      `The user chose ${parse.data.cuisine} cuisine and is craving or suggesting: ${parse.data.suggestion}. Create a recognizably satisfying but medically safe version.`
+      `The user is craving or suggesting: ${parse.data.suggestion}. Create a recognizably satisfying but medically safe version.`,
+      parse.data.cuisine
     );
     const checkedMeal = { ...aiMeal, review_needed: false };
     const warnings: string[] = [];

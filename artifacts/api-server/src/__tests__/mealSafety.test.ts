@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mealUsesExcludedFood, normalizedMealName } from "../routes/meals";
+import { mealMatchesRequestedCuisine, mealUsesExcludedFood, normalizedMealName } from "../routes/meals";
 import type { MealAIResult } from "../lib/ai";
 
 function mealWith(...ingredients: string[]): MealAIResult {
@@ -35,5 +35,10 @@ describe("meal safety validation", () => {
 
   it("accepts ingredients outside the exclusion list", () => {
     expect(mealUsesExcludedFood(mealWith("tofu", "white rice", "cabbage"), ["chicken", "dairy"])).toBe(false);
+  });
+
+  it("rejects a generated swap from the wrong cuisine", () => {
+    expect(mealMatchesRequestedCuisine({ cuisine_type: "Mediterranean" }, "Indian")).toBe(false);
+    expect(mealMatchesRequestedCuisine({ cuisine_type: "Indian" }, "Indian")).toBe(true);
   });
 });
