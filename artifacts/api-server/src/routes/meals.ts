@@ -12,6 +12,8 @@ import {
   GetMealsResponseSchema,
   CreateMealResponseSchema,
   MealPreferenceResponseSchema,
+  SwapMealResponseSchema,
+  RegenerateMealResponseSchema,
 } from "../lib/responseValidation";
 
 const router: IRouter = Router();
@@ -311,7 +313,13 @@ router.post("/meals/:meal_id/swap", requireAuth, async (req, res) => {
 
     await db.delete(mealsTable).where(eq(mealsTable.meal_id, meal_id));
 
-    res.status(201).json({ message: "Meal swapped with favorite", meal: newMeal, replaced_meal_id: meal_id });
+    validateAndRespond(
+      req,
+      res,
+      SwapMealResponseSchema,
+      { message: "Meal swapped with favorite", meal: newMeal, replaced_meal_id: meal_id },
+      201
+    );
     return;
   }
 
@@ -352,11 +360,17 @@ router.post("/meals/:meal_id/swap", requireAuth, async (req, res) => {
 
     await db.delete(mealsTable).where(eq(mealsTable.meal_id, meal_id));
 
-    res.status(201).json({
-      message: "Meal swapped with AI-generated replacement",
-      meal: { ...newMeal, checker_warnings: warnings, review_needed: checkedMeal.review_needed },
-      replaced_meal_id: meal_id,
-    });
+    validateAndRespond(
+      req,
+      res,
+      SwapMealResponseSchema,
+      {
+        message: "Meal swapped with AI-generated replacement",
+        meal: { ...newMeal, checker_warnings: warnings, review_needed: checkedMeal.review_needed },
+        replaced_meal_id: meal_id,
+      },
+      201
+    );
   } catch {
     res.status(500).json({ error: "AI meal generation failed. Please try again." });
   }
@@ -414,11 +428,17 @@ router.post("/meals/:meal_id/regenerate", requireAuth, async (req, res) => {
 
     await db.delete(mealsTable).where(eq(mealsTable.meal_id, meal_id));
 
-    res.status(201).json({
-      message: "Meal regenerated",
-      meal: { ...newMeal, checker_warnings: warnings, review_needed: checkedMeal.review_needed },
-      replaced_meal_id: meal_id,
-    });
+    validateAndRespond(
+      req,
+      res,
+      RegenerateMealResponseSchema,
+      {
+        message: "Meal regenerated",
+        meal: { ...newMeal, checker_warnings: warnings, review_needed: checkedMeal.review_needed },
+        replaced_meal_id: meal_id,
+      },
+      201
+    );
   } catch {
     res.status(500).json({ error: "AI meal generation failed. Please try again." });
   }

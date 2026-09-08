@@ -1,7 +1,7 @@
 /**
- * Manually maintained schemas for POST /meals (201) and POST /meals/preference (201).
+ * Manually maintained schemas for meal endpoint 201 responses.
  * Orval only generates Zod schemas for 200 responses; 201 responses need manual schemas.
- * Keep in sync with the CreateMealResponse and MealPreferenceResponse schemas in openapi.yaml.
+ * Keep in sync with the corresponding response schemas in openapi.yaml.
  */
 import * as zod from "zod";
 
@@ -49,3 +49,12 @@ export const MealPreferenceResponseSchema = zod.object({
   message: zod.string(),
   preference: MealPreferenceLogSchema,
 });
+
+const MealReplacementResponseSchema = zod.object({
+  message: zod.string(),
+  meal: MealSchema,
+  replaced_meal_id: zod.string().uuid(),
+});
+
+export const SwapMealResponseSchema = MealReplacementResponseSchema;
+export const RegenerateMealResponseSchema = MealReplacementResponseSchema;

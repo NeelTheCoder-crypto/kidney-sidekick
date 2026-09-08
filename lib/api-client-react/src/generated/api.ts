@@ -45,10 +45,12 @@ import type {
   PostExclusionResponse,
   PostPreferencesResponse,
   PostThresholdsResponse,
+  RegenerateMealResponse,
   RestaurantCheckRequest,
   RestaurantCheckResult,
   RestaurantDebugParams,
   RestaurantDebugResult,
+  SwapMealResponse,
   UpdatePreferencesRequest,
   UpdateThresholdsRequest,
 } from "./api.schemas";
@@ -1116,6 +1118,176 @@ export const useRecordMealPreference = <
   TContext
 > => {
   return useMutation(getRecordMealPreferenceMutationOptions(options));
+};
+
+/**
+ * Replaces a meal with a selected favorite or an AI-generated alternative.
+ * @summary Swap a meal
+ */
+export const getSwapMealUrl = (mealId: string) => {
+  return `/api/meals/${mealId}/swap`;
+};
+
+export const swapMeal = async (
+  mealId: string,
+  options?: RequestInit,
+): Promise<SwapMealResponse> => {
+  return customFetch<SwapMealResponse>(getSwapMealUrl(mealId), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getSwapMealMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof swapMeal>>,
+    TError,
+    { mealId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof swapMeal>>,
+  TError,
+  { mealId: string },
+  TContext
+> => {
+  const mutationKey = ["swapMeal"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof swapMeal>>,
+    { mealId: string }
+  > = (props) => {
+    const { mealId } = props ?? {};
+
+    return swapMeal(mealId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SwapMealMutationResult = NonNullable<
+  Awaited<ReturnType<typeof swapMeal>>
+>;
+
+export type SwapMealMutationError = ErrorType<void>;
+
+/**
+ * @summary Swap a meal
+ */
+export const useSwapMeal = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof swapMeal>>,
+    TError,
+    { mealId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof swapMeal>>,
+  TError,
+  { mealId: string },
+  TContext
+> => {
+  return useMutation(getSwapMealMutationOptions(options));
+};
+
+/**
+ * Replaces a meal with a newly AI-generated alternative of the same meal type.
+ * @summary Regenerate a meal
+ */
+export const getRegenerateMealUrl = (mealId: string) => {
+  return `/api/meals/${mealId}/regenerate`;
+};
+
+export const regenerateMeal = async (
+  mealId: string,
+  options?: RequestInit,
+): Promise<RegenerateMealResponse> => {
+  return customFetch<RegenerateMealResponse>(getRegenerateMealUrl(mealId), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getRegenerateMealMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof regenerateMeal>>,
+    TError,
+    { mealId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof regenerateMeal>>,
+  TError,
+  { mealId: string },
+  TContext
+> => {
+  const mutationKey = ["regenerateMeal"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof regenerateMeal>>,
+    { mealId: string }
+  > = (props) => {
+    const { mealId } = props ?? {};
+
+    return regenerateMeal(mealId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RegenerateMealMutationResult = NonNullable<
+  Awaited<ReturnType<typeof regenerateMeal>>
+>;
+
+export type RegenerateMealMutationError = ErrorType<void>;
+
+/**
+ * @summary Regenerate a meal
+ */
+export const useRegenerateMeal = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof regenerateMeal>>,
+    TError,
+    { mealId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof regenerateMeal>>,
+  TError,
+  { mealId: string },
+  TContext
+> => {
+  return useMutation(getRegenerateMealMutationOptions(options));
 };
 
 /**

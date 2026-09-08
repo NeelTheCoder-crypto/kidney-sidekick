@@ -307,6 +307,62 @@ paths:
           description: Unauthorized
         "404":
           description: Meal not found
+  /meals/{meal_id}/swap:
+    post:
+      operationId: swapMeal
+      tags: [meals]
+      summary: Swap a meal
+      description: Replaces a meal with a selected favorite or an AI-generated alternative.
+      parameters:
+        - name: meal_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "201":
+          description: Meal swapped
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SwapMealResponse"
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+        "404":
+          description: Meal or replacement meal not found
+        "500":
+          description: AI meal generation failed
+  /meals/{meal_id}/regenerate:
+    post:
+      operationId: regenerateMeal
+      tags: [meals]
+      summary: Regenerate a meal
+      description: Replaces a meal with a newly AI-generated alternative of the same meal type.
+      parameters:
+        - name: meal_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "201":
+          description: Meal regenerated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegenerateMealResponse"
+        "400":
+          description: User profile not found
+        "401":
+          description: Unauthorized
+        "404":
+          description: Meal not found
+        "500":
+          description: AI meal generation failed
   /labs/upload:
     post:
       operationId: uploadLabs
@@ -1254,6 +1310,34 @@ components:
       required:
         - message
         - preference
+    SwapMealResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        meal:
+          $ref: "#/components/schemas/Meal"
+        replaced_meal_id:
+          type: string
+          format: uuid
+      required:
+        - message
+        - meal
+        - replaced_meal_id
+    RegenerateMealResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        meal:
+          $ref: "#/components/schemas/Meal"
+        replaced_meal_id:
+          type: string
+          format: uuid
+      required:
+        - message
+        - meal
+        - replaced_meal_id
     LabTrendAnalysis:
       type: object
       description: Trend analysis embedded in a lab report

@@ -534,6 +534,18 @@ export interface MealPreferenceResponse {
   preference: MealPreferenceLog;
 }
 
+export interface SwapMealResponse {
+  message: string;
+  meal: Meal;
+  replaced_meal_id: string;
+}
+
+export interface RegenerateMealResponse {
+  message: string;
+  meal: Meal;
+  replaced_meal_id: string;
+}
+
 export type LabTrendAnalysisTrend =
   (typeof LabTrendAnalysisTrend)[keyof typeof LabTrendAnalysisTrend];
 

@@ -619,6 +619,22 @@ export const RecordMealPreferenceBody = zod.object({
 });
 
 /**
+ * Replaces a meal with a selected favorite or an AI-generated alternative.
+ * @summary Swap a meal
+ */
+export const SwapMealParams = zod.object({
+  meal_id: zod.coerce.string().uuid(),
+});
+
+/**
+ * Replaces a meal with a newly AI-generated alternative of the same meal type.
+ * @summary Regenerate a meal
+ */
+export const RegenerateMealParams = zod.object({
+  meal_id: zod.coerce.string().uuid(),
+});
+
+/**
  * Returns lab result trends for the authenticated user, optionally filtered by lab type.
  * @summary Get lab trends
  */

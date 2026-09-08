@@ -8,6 +8,8 @@ import {
   GetMealsResponse,
   CreateMealResponseSchema,
   MealPreferenceResponseSchema,
+  SwapMealResponseSchema,
+  RegenerateMealResponseSchema,
   GetLabTrendsResponse,
   LabUploadResponseSchema,
   GetPreferencesResponse,
@@ -26,6 +28,8 @@ export { CreateDailyLogResponseSchema };
 export { GetMealsResponse as GetMealsResponseSchema };
 export { CreateMealResponseSchema };
 export { MealPreferenceResponseSchema };
+export { SwapMealResponseSchema };
+export { RegenerateMealResponseSchema };
 export { GetLabTrendsResponse as GetLabTrendsResponseSchema };
 export { LabUploadResponseSchema };
 export { GetPreferencesResponse as GetPreferencesResponseSchema };
