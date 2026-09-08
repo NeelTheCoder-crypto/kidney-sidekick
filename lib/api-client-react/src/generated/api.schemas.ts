@@ -540,6 +540,22 @@ export interface SwapMealResponse {
   replaced_meal_id: string;
 }
 
+export interface SwapMealInput {
+  replacement_meal_id?: string;
+  /** @pattern ^\d{4}-\d{2}-\d{2}$ */
+  date?: string;
+  /**
+   * @minLength 2
+   * @maxLength 50
+   */
+  cuisine?: string;
+  /**
+   * @minLength 2
+   * @maxLength 200
+   */
+  suggestion?: string;
+}
+
 export interface MealRegenerationInput {
   /**
    * @minLength 3

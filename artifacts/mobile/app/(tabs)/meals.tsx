@@ -449,10 +449,20 @@ function SwapModal({
   colors: ReturnType<typeof useColors>;
   favorites: Meal[];
   onSwapWithFavorite: (replacement: Meal) => void;
-  onGenerateNew: () => void;
+  onGenerateNew: (preferences: { cuisine: string; suggestion: string }) => void;
   isGenerating: boolean;
 }) {
+  const cuisines = ["American", "Italian", "Mexican", "Mediterranean", "Asian", "Indian"];
+  const [cuisine, setCuisine] = useState("");
+  const [suggestion, setSuggestion] = useState("");
+  React.useEffect(() => {
+    if (visible) {
+      setCuisine("");
+      setSuggestion("");
+    }
+  }, [visible, meal?.meal_id]);
   const compatibleFavorites = favorites.filter((f) => f.meal_type === meal?.meal_type);
+  const canGenerate = cuisine.length >= 2 && suggestion.trim().length >= 2;
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={[swapStyles.container, { backgroundColor: colors.background }]}>
@@ -469,20 +479,65 @@ function SwapModal({
           data={compatibleFavorites}
           keyExtractor={(item) => item.meal_id}
           ListHeaderComponent={
-            <TouchableOpacity
-              style={[swapStyles.generateBtn, { backgroundColor: colors.primary, opacity: isGenerating ? 0.8 : 1 }]}
-              onPress={onGenerateNew}
-              disabled={isGenerating}
-            >
-              {isGenerating ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <>
-                  <Feather name="zap" size={16} color="#fff" />
-                  <Text style={swapStyles.generateBtnText}>Generate New Alternative</Text>
-                </>
+            <View>
+              <Text style={[swapStyles.promptTitle, { color: colors.foreground }]}>What sounds good?</Text>
+              <Text style={[swapStyles.promptHelp, { color: colors.mutedForeground }]}>
+                Choose a cuisine and share a craving. We’ll make a version that fits your kidney-friendly limits.
+              </Text>
+              <Text style={[swapStyles.fieldLabel, { color: colors.foreground }]}>Cuisine</Text>
+              <View style={swapStyles.cuisineGrid}>
+                {cuisines.map((option) => {
+                  const selected = cuisine === option;
+                  return (
+                    <TouchableOpacity
+                      key={option}
+                      onPress={() => setCuisine(option)}
+                      style={[
+                        swapStyles.cuisineChip,
+                        {
+                          backgroundColor: selected ? colors.primary : colors.card,
+                          borderColor: selected ? colors.primary : colors.border,
+                        },
+                      ]}
+                    >
+                      <Text style={[swapStyles.cuisineText, { color: selected ? "#fff" : colors.foreground }]}>{option}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <Text style={[swapStyles.fieldLabel, { color: colors.foreground }]}>What are you craving?</Text>
+              <TextInput
+                value={suggestion}
+                onChangeText={setSuggestion}
+                placeholder="e.g. Pizza with a crispy crust"
+                placeholderTextColor={colors.mutedForeground}
+                maxLength={200}
+                style={[
+                  swapStyles.suggestionInput,
+                  { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border },
+                ]}
+              />
+              <TouchableOpacity
+                style={[
+                  swapStyles.generateBtn,
+                  { backgroundColor: colors.primary, opacity: canGenerate && !isGenerating ? 1 : 0.5 },
+                ]}
+                onPress={() => onGenerateNew({ cuisine, suggestion: suggestion.trim() })}
+                disabled={!canGenerate || isGenerating}
+              >
+                {isGenerating ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <>
+                    <Feather name="zap" size={16} color="#fff" />
+                    <Text style={swapStyles.generateBtnText}>Make a safe version</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+              {compatibleFavorites.length > 0 && (
+                <Text style={[swapStyles.favoriteTitle, { color: colors.foreground }]}>Or choose a favorite</Text>
               )}
-            </TouchableOpacity>
+            </View>
           }
           ListEmptyComponent={
             !isGenerating ? (
@@ -519,6 +574,14 @@ const swapStyles = StyleSheet.create({
   list: { padding: 16 },
   generateBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 50, borderRadius: 14, marginBottom: 16 },
   generateBtnText: { fontSize: 15, fontFamily: "Rubik_600SemiBold", color: "#fff" },
+  promptTitle: { fontSize: 20, fontFamily: "Rubik_700Bold", marginBottom: 6 },
+  promptHelp: { fontSize: 14, lineHeight: 20, fontFamily: "Rubik_400Regular", marginBottom: 18 },
+  fieldLabel: { fontSize: 14, fontFamily: "Rubik_600SemiBold", marginBottom: 9 },
+  cuisineGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 18 },
+  cuisineChip: { borderWidth: 1.5, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9 },
+  cuisineText: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
+  suggestionInput: { borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, fontFamily: "Rubik_400Regular", marginBottom: 14 },
+  favoriteTitle: { fontSize: 15, fontFamily: "Rubik_600SemiBold", marginBottom: 10 },
   empty: { textAlign: "center", fontSize: 14, fontFamily: "Rubik_400Regular", paddingVertical: 24, lineHeight: 22 },
   favItem: { flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14, borderWidth: 1, marginBottom: 10 },
   favName: { fontSize: 15, fontFamily: "Rubik_500Medium", marginBottom: 2 },
@@ -733,10 +796,10 @@ export default function MealsScreen() {
   });
 
   const swapGenerateMutation = useMutation({
-    mutationFn: ({ meal_id, date }: { meal_id: string; date: string }) =>
+    mutationFn: ({ meal_id, date, cuisine, suggestion }: { meal_id: string; date: string; cuisine: string; suggestion: string }) =>
       apiFetch<{ meal: Meal; replaced_meal_id: string }>(`/api/meals/${meal_id}/swap`, {
         method: "POST",
-        body: JSON.stringify({ date }),
+        body: JSON.stringify({ date, cuisine, suggestion }),
       }),
     onSuccess: (data) => {
       const newMeal = data.meal;
@@ -1097,8 +1160,8 @@ export default function MealsScreen() {
         colors={colors}
         favorites={favorites}
         onSwapWithFavorite={handleSwapWithFavorite}
-        onGenerateNew={() => {
-          if (swapMeal) swapGenerateMutation.mutate({ meal_id: swapMeal.meal_id, date: selectedDate });
+        onGenerateNew={({ cuisine, suggestion }) => {
+          if (swapMeal) swapGenerateMutation.mutate({ meal_id: swapMeal.meal_id, date: selectedDate, cuisine, suggestion });
         }}
         isGenerating={swapGenerateMutation.isPending}
       />

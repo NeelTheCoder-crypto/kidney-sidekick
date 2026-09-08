@@ -394,6 +394,15 @@ router.post("/meals/preference", requireAuth, async (req, res) => {
 const SwapMealSchema = z.object({
   replacement_meal_id: z.string().uuid().optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  cuisine: z.string().trim().min(2).max(50).optional(),
+  suggestion: z.string().trim().min(2).max(200).optional(),
+}).superRefine((data, ctx) => {
+  if (!data.replacement_meal_id && (!data.cuisine || !data.suggestion)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Choose a cuisine and tell us what you are craving.",
+    });
+  }
 });
 
 router.post("/meals/:meal_id/swap", requireAuth, async (req, res) => {
@@ -469,14 +478,20 @@ router.post("/meals/:meal_id/swap", requireAuth, async (req, res) => {
   }
 
   try {
-    const aiMeals = await generateMealsWithAI(context, [existingMeal.meal_type]);
-    const aiMeal = aiMeals[0];
-    if (!aiMeal) {
-      res.status(500).json({ error: "AI meal generation produced no result" });
-      return;
-    }
-
-    const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, aiMeal, context.thresholds);
+    const bounds = weekBounds(targetDate);
+    const otherMeals = await db
+      .select({ meal_name: mealsTable.meal_name })
+      .from(mealsTable)
+      .where(and(eq(mealsTable.user_id, user_id), between(mealsTable.plan_date, bounds.start, bounds.end)));
+    const aiMeal = await generateAcceptedMeal(
+      user_id,
+      context,
+      existingMeal.meal_type,
+      otherMeals.map((meal) => meal.meal_name),
+      `The user chose ${parse.data.cuisine} cuisine and is craving or suggesting: ${parse.data.suggestion}. Create a recognizably satisfying but medically safe version.`
+    );
+    const checkedMeal = { ...aiMeal, review_needed: false };
+    const warnings: string[] = [];
 
     const [newMeal] = await db
       .insert(mealsTable)

@@ -638,6 +638,28 @@ export const SwapMealParams = zod.object({
   meal_id: zod.coerce.string().uuid(),
 });
 
+export const swapMealBodyDateRegExp = new RegExp("^\\d{4}-\\d{2}-\\d{2}$");
+export const swapMealBodyCuisineMin = 2;
+export const swapMealBodyCuisineMax = 50;
+
+export const swapMealBodySuggestionMin = 2;
+export const swapMealBodySuggestionMax = 200;
+
+export const SwapMealBody = zod.object({
+  replacement_meal_id: zod.string().uuid().optional(),
+  date: zod.string().regex(swapMealBodyDateRegExp).optional(),
+  cuisine: zod
+    .string()
+    .min(swapMealBodyCuisineMin)
+    .max(swapMealBodyCuisineMax)
+    .optional(),
+  suggestion: zod
+    .string()
+    .min(swapMealBodySuggestionMin)
+    .max(swapMealBodySuggestionMax)
+    .optional(),
+});
+
 /**
  * Replaces a meal with a newly AI-generated alternative of the same meal type.
  * @summary Regenerate a meal

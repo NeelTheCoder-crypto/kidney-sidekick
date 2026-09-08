@@ -53,6 +53,7 @@ import type {
   RestaurantCheckResult,
   RestaurantDebugParams,
   RestaurantDebugResult,
+  SwapMealInput,
   SwapMealResponse,
   UpdatePreferencesRequest,
   UpdateThresholdsRequest,
@@ -1220,11 +1221,14 @@ export const getSwapMealUrl = (mealId: string) => {
 
 export const swapMeal = async (
   mealId: string,
+  swapMealInput: SwapMealInput,
   options?: RequestInit,
 ): Promise<SwapMealResponse> => {
   return customFetch<SwapMealResponse>(getSwapMealUrl(mealId), {
     ...options,
     method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(swapMealInput),
   });
 };
 
@@ -1235,14 +1239,14 @@ export const getSwapMealMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof swapMeal>>,
     TError,
-    { mealId: string },
+    { mealId: string; data: BodyType<SwapMealInput> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof swapMeal>>,
   TError,
-  { mealId: string },
+  { mealId: string; data: BodyType<SwapMealInput> },
   TContext
 > => {
   const mutationKey = ["swapMeal"];
@@ -1256,11 +1260,11 @@ export const getSwapMealMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof swapMeal>>,
-    { mealId: string }
+    { mealId: string; data: BodyType<SwapMealInput> }
   > = (props) => {
-    const { mealId } = props ?? {};
+    const { mealId, data } = props ?? {};
 
-    return swapMeal(mealId, requestOptions);
+    return swapMeal(mealId, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1269,7 +1273,7 @@ export const getSwapMealMutationOptions = <
 export type SwapMealMutationResult = NonNullable<
   Awaited<ReturnType<typeof swapMeal>>
 >;
-
+export type SwapMealMutationBody = BodyType<SwapMealInput>;
 export type SwapMealMutationError = ErrorType<void>;
 
 /**
@@ -1282,14 +1286,14 @@ export const useSwapMeal = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof swapMeal>>,
     TError,
-    { mealId: string },
+    { mealId: string; data: BodyType<SwapMealInput> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationResult<
   Awaited<ReturnType<typeof swapMeal>>,
   TError,
-  { mealId: string },
+  { mealId: string; data: BodyType<SwapMealInput> },
   TContext
 > => {
   return useMutation(getSwapMealMutationOptions(options));

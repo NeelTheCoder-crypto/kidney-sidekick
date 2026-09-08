@@ -99,6 +99,7 @@ export * from "./restaurantDebugResultDataSource";
 export * from "./restaurantDebugResultMappedColumns";
 export * from "./restaurantDebugResultMatchedRow";
 export * from "./restaurantDebugResultTopCandidatesItem";
+export * from "./swapMealInput";
 export * from "./swapMealResponse";
 export * from "./thresholdSuggestion";
 export * from "./updatePreferencesRequest";

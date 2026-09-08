@@ -143,4 +143,14 @@ describe("validated meal responses", () => {
     expect(res.status).toBe(400);
     expect(res.body.error).toContain("Tell us what you want changed");
   });
+
+  it("requires cuisine and a craving before generating a swap", async () => {
+    const res = await request(app)
+      .post(`/api/meals/${mealId}/swap`)
+      .set("Authorization", `Bearer ${authToken}`)
+      .send({});
+
+    expect(res.status).toBe(400);
+    expect(res.body.details[0].message).toContain("Choose a cuisine");
+  });
 });
