@@ -619,7 +619,7 @@ export const RecordMealPreferenceBody = zod.object({
 });
 
 /**
- * Returns an existing complete Monday-Sunday plan unchanged, or atomically creates breakfast, lunch, dinner, and snack meals that pass dietary and cuisine-variety validation.
+ * Returns an existing complete Sunday-Saturday plan unchanged, or atomically creates breakfast, lunch, dinner, and snack meals that pass dietary and cuisine-variety validation.
  * @summary Generate a complete seven-day meal plan
  */
 export const generateMealWeekBodyWeekStartRegExp = new RegExp(

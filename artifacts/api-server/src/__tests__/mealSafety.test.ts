@@ -63,11 +63,11 @@ describe("meal safety validation", () => {
   it("only treats a week with every required day and meal slot as complete", () => {
     const complete = Array.from({ length: 7 }, (_, day) =>
       ["breakfast", "lunch", "dinner", "snack"].map((meal_type) => ({
-        plan_date: `2030-01-${String(7 + day).padStart(2, "0")}`,
+        plan_date: `2030-01-${String(6 + day).padStart(2, "0")}`,
         meal_type,
       }))
     ).flat();
-    expect(isCompleteMealWeek(complete, "2030-01-07")).toBe(true);
-    expect(isCompleteMealWeek(complete.slice(1), "2030-01-07")).toBe(false);
+    expect(isCompleteMealWeek(complete, "2030-01-06")).toBe(true);
+    expect(isCompleteMealWeek(complete.slice(1), "2030-01-06")).toBe(false);
   });
 });

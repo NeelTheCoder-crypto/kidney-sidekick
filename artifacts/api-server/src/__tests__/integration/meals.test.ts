@@ -156,14 +156,14 @@ describe("validated meal responses", () => {
   });
 
   it("returns a complete saved week unchanged instead of generating it again", async () => {
-    const weekStart = "2030-01-07";
+    const weekStart = "2030-01-06";
     const mealTypes = ["breakfast", "lunch", "dinner", "snack"] as const;
     const saved = await db
       .insert(mealsTable)
       .values(Array.from({ length: 7 }, (_, day) =>
         mealTypes.map((mealType, slot) => ({
           user_id: testUserId,
-          plan_date: `2030-01-${String(7 + day).padStart(2, "0")}`,
+          plan_date: `2030-01-${String(6 + day).padStart(2, "0")}`,
           meal_name: `Saved ${mealType} ${day + 1}`,
           meal_type: mealType,
           cuisine_type: `Cuisine ${(day * 4 + slot) % 7}`,
@@ -218,7 +218,7 @@ describe("validated meal responses", () => {
     const requestWeek = () => request(app)
       .post("/api/meals/generate-week")
       .set("Authorization", `Bearer ${authToken}`)
-      .send({ week_start: "2030-02-04" });
+      .send({ week_start: "2030-02-03" });
     const [first, second] = await Promise.all([requestWeek(), requestWeek()]);
 
     expect([first.status, second.status].sort()).toEqual([200, 201]);

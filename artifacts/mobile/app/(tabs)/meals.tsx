@@ -79,11 +79,11 @@ function toLocalDateStr(d: Date): string {
 function getWeekDays() {
   const today = new Date();
   const days: { label: string; date: string; isToday: boolean }[] = [];
-  const monday = new Date(today);
-  monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+  const sunday = new Date(today);
+  sunday.setDate(today.getDate() - today.getDay());
   for (let i = 0; i < 7; i++) {
-    const d = new Date(monday);
-    d.setDate(monday.getDate() + i);
+    const d = new Date(sunday);
+    d.setDate(sunday.getDate() + i);
     const dateStr = toLocalDateStr(d);
     const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     days.push({ label: dayNames[d.getDay()], date: dateStr, isToday: dateStr === toLocalDateStr(today) });
@@ -710,11 +710,9 @@ export default function MealsScreen() {
   const todayStr = toLocalDateStr(new Date());
   const weekStartStr = React.useMemo(() => {
     const d = new Date();
-    const dow = d.getDay();
-    const diff = (dow + 6) % 7;
-    const monday = new Date(d);
-    monday.setDate(d.getDate() - diff);
-    return toLocalDateStr(monday);
+    const sunday = new Date(d);
+    sunday.setDate(d.getDate() - d.getDay());
+    return toLocalDateStr(sunday);
   }, []);
 
   const [activeTab, setActiveTab] = useState<TabId>("plan");

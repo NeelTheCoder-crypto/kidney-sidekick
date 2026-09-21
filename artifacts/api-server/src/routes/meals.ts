@@ -128,11 +128,11 @@ export function buildWeeklyCuisineSchedule(preferredCuisines: string[] = []): st
 
 function weekBounds(dateString: string): { start: string; end: string } {
   const date = new Date(`${dateString}T12:00:00`);
-  const monday = new Date(date);
-  monday.setDate(date.getDate() - ((date.getDay() + 6) % 7));
-  const sunday = new Date(monday);
-  sunday.setDate(monday.getDate() + 6);
-  return { start: monday.toISOString().slice(0, 10), end: sunday.toISOString().slice(0, 10) };
+  const sunday = new Date(date);
+  sunday.setDate(date.getDate() - date.getDay());
+  const saturday = new Date(sunday);
+  saturday.setDate(sunday.getDate() + 6);
+  return { start: sunday.toISOString().slice(0, 10), end: saturday.toISOString().slice(0, 10) };
 }
 
 async function generateAcceptedMeal(

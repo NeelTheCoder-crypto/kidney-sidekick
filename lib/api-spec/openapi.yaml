@@ -312,7 +312,7 @@ paths:
       operationId: generateMealWeek
       tags: [meals]
       summary: Generate a complete seven-day meal plan
-      description: Returns an existing complete Monday-Sunday plan unchanged, or atomically creates breakfast, lunch, dinner, and snack meals that pass dietary and cuisine-variety validation.
+      description: Returns an existing complete Sunday-Saturday plan unchanged, or atomically creates breakfast, lunch, dinner, and snack meals that pass dietary and cuisine-variety validation.
       requestBody:
         required: true
         content:

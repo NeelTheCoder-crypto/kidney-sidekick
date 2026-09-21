@@ -161,14 +161,13 @@ router.post("/shopping/list", requireAuth, async (req, res) => {
 function getWeekRange(anchorDate?: string): { weekStart: string; weekEnd: string } {
   const anchor = anchorDate ? new Date(anchorDate) : new Date();
   const dow = anchor.getUTCDay();
-  const diffToMonday = (dow + 6) % 7;
-  const monday = new Date(anchor);
-  monday.setUTCDate(anchor.getUTCDate() - diffToMonday);
-  const sunday = new Date(monday);
-  sunday.setUTCDate(monday.getUTCDate() + 6);
+  const sunday = new Date(anchor);
+  sunday.setUTCDate(anchor.getUTCDate() - dow);
+  const saturday = new Date(sunday);
+  saturday.setUTCDate(sunday.getUTCDate() + 6);
   return {
-    weekStart: monday.toISOString().slice(0, 10),
-    weekEnd: sunday.toISOString().slice(0, 10),
+    weekStart: sunday.toISOString().slice(0, 10),
+    weekEnd: saturday.toISOString().slice(0, 10),
   };
 }
 
