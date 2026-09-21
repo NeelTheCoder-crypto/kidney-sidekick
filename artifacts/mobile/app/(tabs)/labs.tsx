@@ -21,6 +21,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useUpdateThresholds, type UpdateThresholdsRequest } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { apiFetch, apiFetchMultipart } from "@/lib/apiClient";
+import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
 import Svg, { Polyline, Line, Circle, Text as SvgText } from "react-native-svg";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -305,7 +306,12 @@ function ManualEntryModal({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={manualStyles.overlay}>
-        <View style={[manualStyles.sheet, { backgroundColor: colors.card }]}>
+        <KeyboardAwareScrollViewCompat
+          style={[manualStyles.sheet, { backgroundColor: colors.card }]}
+          contentContainerStyle={manualStyles.sheetContent}
+          bottomOffset={20}
+          keyboardShouldPersistTaps="handled"
+        >
           <View style={manualStyles.header}>
             <Text style={[manualStyles.title, { color: colors.foreground }]}>Enter Lab Value</Text>
             <TouchableOpacity onPress={onClose}>
@@ -367,7 +373,7 @@ function ManualEntryModal({
               <Text style={manualStyles.submitBtnText}>Save Lab Result</Text>
             )}
           </TouchableOpacity>
-        </View>
+        </KeyboardAwareScrollViewCompat>
       </View>
     </Modal>
   );
@@ -852,7 +858,8 @@ const labStyles = StyleSheet.create({
 
 const manualStyles = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "flex-end" },
-  sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 40 },
+  sheet: { maxHeight: "90%", borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+  sheetContent: { padding: 24, paddingBottom: 40 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 20 },
   title: { fontSize: 18, fontFamily: "Rubik_700Bold" },
   label: { fontSize: 12, fontFamily: "Rubik_500Medium", marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.8 },

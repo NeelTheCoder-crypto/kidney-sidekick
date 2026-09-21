@@ -511,10 +511,10 @@ const SwapMealSchema = z.object({
   cuisine: z.string().trim().min(2).max(50).optional(),
   suggestion: z.string().trim().min(2).max(200).optional(),
 }).superRefine((data, ctx) => {
-  if (!data.replacement_meal_id && (!data.cuisine || !data.suggestion)) {
+  if (!data.replacement_meal_id && !data.suggestion) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: "Choose a cuisine and tell us what you are craving.",
+      message: "Tell us what you are craving.",
     });
   }
 });

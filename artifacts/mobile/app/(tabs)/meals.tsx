@@ -14,6 +14,7 @@ import {
   Alert,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { KeyboardAvoidingView, KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { Feather } from "@expo/vector-icons";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useColors } from "@/hooks/useColors";
@@ -112,14 +113,16 @@ function MealCard({
   onSwap,
   isRegenerating,
   isLiked,
+  onUnlike,
 }: {
   meal: Meal;
   colors: ReturnType<typeof useColors>;
   onPress: () => void;
   onRegenerate: () => void;
-  onSwap: () => void;
+  onSwap?: () => void;
   isRegenerating: boolean;
   isLiked: boolean;
+  onUnlike?: () => void;
 }) {
   const cfg = MEAL_TYPE_CONFIG[meal.meal_type];
   return (
@@ -134,7 +137,23 @@ function MealCard({
           <Text style={[mcStyles.typeLabel, { color: cfg.color }]}>{cfg.label}</Text>
         </View>
         <View style={mcStyles.headerRight}>
-          {isLiked && <Feather name="heart" size={16} color="#ef4444" />}
+          {isLiked && (
+            onUnlike ? (
+              <TouchableOpacity
+                onPress={(event) => {
+                  event.stopPropagation();
+                  onUnlike();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${meal.meal_name} from favorites`}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Feather name="heart" size={18} color="#ef4444" />
+              </TouchableOpacity>
+            ) : (
+              <Feather name="heart" size={16} color="#ef4444" />
+            )
+          )}
           {isRegenerating ? (
             <ActivityIndicator size="small" color={colors.primary} />
           ) : (
@@ -159,10 +178,12 @@ function MealCard({
           <Text style={[mcStyles.cal, { color: colors.mutedForeground }]}>{Math.round(meal.calories)} kcal</Text>
         )}
         <View style={mcStyles.footerActions}>
-          <TouchableOpacity onPress={onSwap} style={[mcStyles.swapBtn, { borderColor: colors.border }]}>
-            <Feather name="shuffle" size={13} color={colors.mutedForeground} />
-            <Text style={[mcStyles.swapBtnText, { color: colors.mutedForeground }]}>Swap</Text>
-          </TouchableOpacity>
+          {onSwap && (
+            <TouchableOpacity onPress={onSwap} style={[mcStyles.swapBtn, { borderColor: colors.border }]}>
+              <Feather name="shuffle" size={13} color={colors.mutedForeground} />
+              <Text style={[mcStyles.swapBtnText, { color: colors.mutedForeground }]}>Swap</Text>
+            </TouchableOpacity>
+          )}
           <Text style={[mcStyles.viewDetail, { color: colors.primary }]}>View Recipe →</Text>
         </View>
       </View>
@@ -223,9 +244,10 @@ function RecipeDetailModal({
 
   const handlePref = (l: boolean) => {
     if (!meal) return;
+    const nextLiked = liked === l ? false : l;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setLiked(l);
-    prefMutation.mutate({ meal_id: meal.meal_id, liked: l });
+    setLiked(nextLiked);
+    prefMutation.mutate({ meal_id: meal.meal_id, liked: nextLiked });
   };
 
   const submitQA = async () => {
@@ -275,7 +297,11 @@ function RecipeDetailModal({
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={[rdStyles.container, { backgroundColor: colors.background }]}>
+      <KeyboardAvoidingView
+        style={[rdStyles.container, { backgroundColor: colors.background }]}
+        behavior="padding"
+        keyboardVerticalOffset={0}
+      >
         <View style={[rdStyles.dragHandle, { backgroundColor: colors.border }]} />
         <View style={[rdStyles.header, { borderBottomColor: colors.border }]}>
           <TouchableOpacity onPress={onClose} style={rdStyles.closeBtn}>
@@ -300,7 +326,13 @@ function RecipeDetailModal({
           </View>
         </View>
 
-        <ScrollView style={rdStyles.scroll} contentContainerStyle={rdStyles.scrollContent} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          style={rdStyles.scroll}
+          contentContainerStyle={rdStyles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+        >
           <View style={[rdStyles.nutrientCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>Nutrients</Text>
             <View style={rdStyles.nutrientGrid}>
@@ -435,7 +467,7 @@ function RecipeDetailModal({
           )}
           <View style={{ height: 40 }} />
         </ScrollView>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -495,7 +527,7 @@ function SwapModal({
   colors: ReturnType<typeof useColors>;
   favorites: Meal[];
   onSwapWithFavorite: (replacement: Meal) => void;
-  onGenerateNew: (preferences: { cuisine: string; suggestion: string }) => void;
+  onGenerateNew: (preferences: { cuisine?: string; suggestion: string }) => void;
   isGenerating: boolean;
 }) {
   const cuisines = ["American", "Italian", "Mexican", "Mediterranean", "Asian", "Indian"];
@@ -508,10 +540,14 @@ function SwapModal({
     }
   }, [visible, meal?.meal_id]);
   const compatibleFavorites = favorites.filter((f) => f.meal_type === meal?.meal_type);
-  const canGenerate = cuisine.length >= 2 && suggestion.trim().length >= 2;
+  const canGenerate = suggestion.trim().length >= 2;
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={[swapStyles.container, { backgroundColor: colors.background }]}>
+      <KeyboardAvoidingView
+        style={[swapStyles.container, { backgroundColor: colors.background }]}
+        behavior="padding"
+        keyboardVerticalOffset={0}
+      >
         <View style={[swapStyles.dragHandle, { backgroundColor: colors.border }]} />
         <View style={[swapStyles.header, { borderBottomColor: colors.border }]}>
           <Text style={[swapStyles.title, { color: colors.foreground }]}>
@@ -528,9 +564,9 @@ function SwapModal({
             <View>
               <Text style={[swapStyles.promptTitle, { color: colors.foreground }]}>What sounds good?</Text>
               <Text style={[swapStyles.promptHelp, { color: colors.mutedForeground }]}>
-                Choose a cuisine and share a craving. We’ll make a version that fits your kidney-friendly limits.
+                 Share a craving and optionally choose a cuisine. We’ll make a version that fits your kidney-friendly limits.
               </Text>
-              <Text style={[swapStyles.fieldLabel, { color: colors.foreground }]}>Cuisine</Text>
+              <Text style={[swapStyles.fieldLabel, { color: colors.foreground }]}>Cuisine (optional)</Text>
               <View style={swapStyles.cuisineGrid}>
                 {cuisines.map((option) => {
                   const selected = cuisine === option;
@@ -568,7 +604,7 @@ function SwapModal({
                   swapStyles.generateBtn,
                   { backgroundColor: colors.primary, opacity: canGenerate && !isGenerating ? 1 : 0.5 },
                 ]}
-                onPress={() => onGenerateNew({ cuisine, suggestion: suggestion.trim() })}
+                 onPress={() => onGenerateNew({ cuisine: cuisine || undefined, suggestion: suggestion.trim() })}
                 disabled={!canGenerate || isGenerating}
               >
                 {isGenerating ? (
@@ -607,8 +643,11 @@ function SwapModal({
             </TouchableOpacity>
           )}
           contentContainerStyle={swapStyles.list}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          renderScrollComponent={(props) => <KeyboardAwareScrollView {...props} />}
         />
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -654,7 +693,7 @@ function RegenerateModal({
   const valid = feedback.trim().length >= 3;
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={regenStyles.backdrop}>
+       <KeyboardAvoidingView style={regenStyles.backdrop} behavior="padding" keyboardVerticalOffset={0}>
         <View style={[regenStyles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={regenStyles.header}>
             <Text style={[regenStyles.title, { color: colors.foreground }]}>Try a different meal</Text>
@@ -683,7 +722,7 @@ function RegenerateModal({
             {isGenerating ? <ActivityIndicator color="#fff" /> : <Text style={regenStyles.buttonText}>Generate replacement</Text>}
           </TouchableOpacity>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -793,23 +832,16 @@ export default function MealsScreen() {
 
   const addShoppingMutation = useMutation({
     mutationFn: (item: ShoppingItem) =>
-      apiFetch("/api/shopping/list", { method: "POST", body: JSON.stringify({ items: [item], list_date: weekStartStr }) }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["shopping-list", weekStartStr] });
+      apiFetch<{ shopping_list: ShoppingList }>("/api/shopping/list", {
+        method: "POST",
+        body: JSON.stringify({ items: [item], list_date: weekStartStr }),
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["shopping-list", weekStartStr], { shopping_list: data.shopping_list });
       setAddShoppingItem("");
     },
-  });
-
-  const refreshShoppingMutation = useMutation({
-    mutationFn: () => apiFetch<{ shopping_list: ShoppingList }>(`/api/shopping/list/refresh?date=${weekStartStr}`, {
-      method: "POST",
-    }),
-    onSuccess: (data) => {
-      if (data.shopping_list) {
-        queryClient.setQueryData(["shopping-list", weekStartStr], { shopping_list: data.shopping_list });
-      } else {
-        queryClient.invalidateQueries({ queryKey: ["shopping-list", weekStartStr] });
-      }
+    onError: () => {
+      Alert.alert("Couldn’t add item", "Please try adding the item again.");
     },
   });
 
@@ -880,10 +912,10 @@ export default function MealsScreen() {
   });
 
   const swapGenerateMutation = useMutation({
-    mutationFn: ({ meal_id, date, cuisine, suggestion }: { meal_id: string; date: string; cuisine: string; suggestion: string }) =>
+    mutationFn: ({ meal_id, date, cuisine, suggestion }: { meal_id: string; date: string; cuisine?: string; suggestion: string }) =>
       apiFetch<{ meal: Meal; replaced_meal_id: string }>(`/api/meals/${meal_id}/swap`, {
         method: "POST",
-        body: JSON.stringify({ date, cuisine, suggestion }),
+        body: JSON.stringify({ date, ...(cuisine ? { cuisine } : {}), suggestion }),
       }),
     onSuccess: (data) => {
       const newMeal = data.meal;
@@ -918,6 +950,7 @@ export default function MealsScreen() {
     const items = shoppingList?.items ?? [];
     const map: Record<string, ShoppingItem[]> = {};
     for (const item of items) {
+      if (item.checked) continue;
       const cat = item.category || "Other";
       if (!map[cat]) map[cat] = [];
       map[cat].push(item);
@@ -931,6 +964,28 @@ export default function MealsScreen() {
     },
     [queryClient]
   );
+
+  const unlikeFavoriteMutation = useMutation({
+    mutationFn: (meal_id: string) =>
+      apiFetch("/api/meals/preference", {
+        method: "POST",
+        body: JSON.stringify({ meal_id, liked: false }),
+      }),
+    onMutate: async (mealId) => {
+      await queryClient.cancelQueries({ queryKey: ["meals-favorites"] });
+      const previous = queryClient.getQueryData<{ meals: Meal[] }>(["meals-favorites"]);
+      queryClient.setQueryData<{ meals: Meal[] }>(["meals-favorites"], (current) => ({
+        ...(current ?? { meals: [] }),
+        meals: (current?.meals ?? []).filter((meal) => meal.meal_id !== mealId),
+      }));
+      return { previous };
+    },
+    onError: (_error, _mealId, context) => {
+      if (context?.previous) queryClient.setQueryData(["meals-favorites"], context.previous);
+      Alert.alert("Couldn’t remove favorite", "Please try again.");
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["meals-favorites"] }),
+  });
 
   const swapWithFavoriteMutation = useMutation({
     mutationFn: ({ old_meal_id, replacement_meal_id, date }: { old_meal_id: string; replacement_meal_id: string; date: string }) =>
@@ -1016,10 +1071,13 @@ export default function MealsScreen() {
         </ScrollView>
       )}
 
-      <ScrollView
+      <KeyboardAwareScrollView
         style={styles.scroll}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomPad }]}
         showsVerticalScrollIndicator={false}
+        bottomOffset={20}
+        keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={activeTab === "plan" ? mealsQuery.isFetching || weekQuery.isFetching : activeTab === "favorites" ? favoritesQuery.isFetching : shoppingQuery.isFetching}
@@ -1128,7 +1186,7 @@ export default function MealsScreen() {
                   colors={colors}
                   onPress={() => openRecipe(meal)}
                   onRegenerate={() => setRegenerateMeal(meal)}
-                  onSwap={() => { setSwapMeal(meal); setShowSwap(true); }}
+                  onUnlike={() => unlikeFavoriteMutation.mutate(meal.meal_id)}
                   isRegenerating={regeneratingIds.has(meal.meal_id)}
                   isLiked={true}
                 />
@@ -1144,20 +1202,6 @@ export default function MealsScreen() {
               <Text style={[styles.shoppingDate, { color: colors.mutedForeground }]}>
                 Shopping list for {todayStr}
               </Text>
-              <TouchableOpacity
-                style={[styles.refreshBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
-                onPress={() => refreshShoppingMutation.mutate()}
-                disabled={refreshShoppingMutation.isPending}
-              >
-                {refreshShoppingMutation.isPending ? (
-                  <ActivityIndicator size="small" color={colors.primary} />
-                ) : (
-                  <>
-                    <Feather name="refresh-cw" size={14} color={colors.primary} />
-                    <Text style={[styles.refreshBtnText, { color: colors.primary }]}>Refresh from Plan</Text>
-                  </>
-                )}
-              </TouchableOpacity>
             </View>
 
             {shoppingQuery.isLoading ? (
@@ -1167,7 +1211,7 @@ export default function MealsScreen() {
                 <Feather name="shopping-cart" size={36} color={colors.mutedForeground} />
                 <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No shopping list yet</Text>
                 <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
-                  Like some meals in the Plan tab, then tap "Refresh from Plan".
+                  Generate a meal plan or add an item below.
                 </Text>
               </View>
             ) : (
@@ -1196,7 +1240,10 @@ export default function MealsScreen() {
                   </View>
                 ))}
 
-                <View style={[styles.addItemRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              </>
+            )}
+
+            <View style={[styles.addItemRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
                   <Feather name="plus" size={18} color={colors.primary} />
                   <TextInput
                     style={[styles.addItemInput, { color: colors.foreground }]}
@@ -1222,12 +1269,10 @@ export default function MealsScreen() {
                       <Text style={[styles.addItemBtn, { color: colors.primary }]}>Add</Text>
                     </TouchableOpacity>
                   )}
-                </View>
-              </>
-            )}
+            </View>
           </>
         )}
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       <RecipeDetailModal
         meal={selectedMeal}

@@ -20,6 +20,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { useLocalSearchParams, router } from "expo-router";
 import { useColors } from "@/hooks/useColors";
+import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiFetch } from "@/lib/apiClient";
 import { NutrientBar } from "@/components/NutrientBar";
@@ -206,7 +207,12 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
   }
 
   return (
-    <View style={[addStyles.sheet, { backgroundColor: colors.background }]}>
+    <KeyboardAwareScrollViewCompat
+      style={[addStyles.sheet, { backgroundColor: colors.background }]}
+      contentContainerStyle={addStyles.sheetContent}
+      bottomOffset={20}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={[addStyles.handle, { backgroundColor: colors.border }]} />
       <View style={addStyles.header}>
         <Text style={[addStyles.title, { color: colors.foreground }]}>Log Food</Text>
@@ -343,12 +349,13 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
           </>
         )}
       </TouchableOpacity>
-    </View>
+    </KeyboardAwareScrollViewCompat>
   );
 }
 
 const addStyles = StyleSheet.create({
-  sheet: { flex: 1, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 },
+  sheet: { flex: 1 },
+  sheetContent: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 },
   handle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginBottom: 16 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 20 },
   title: { fontSize: 20, fontFamily: "Rubik_700Bold" },

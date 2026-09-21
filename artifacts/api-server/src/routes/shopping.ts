@@ -95,7 +95,7 @@ router.get("/shopping/list", requireAuth, async (req, res) => {
   if (weekMeals.length === 0) {
     res.json({
       shopping_list: null,
-      message: "No meal plan found for this week. Generate a meal plan first, then tap 'Refresh from Plan'.",
+      message: "No meal plan found for this week. Generate a meal plan or add items manually.",
       week_start: weekStart,
       week_end: weekEnd,
     });
