@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { db } from "@workspace/db";
 import { mealsTable, mealPreferenceLogsTable } from "@workspace/db";
-import { eq, desc, and, between } from "drizzle-orm";
+import { eq, desc, and, between, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import { generateMealsWithAI } from "../lib/ai";
 import { getUserAIContext } from "../lib/userContext";
@@ -15,11 +15,23 @@ import {
   MealPreferenceResponseSchema,
   SwapMealResponseSchema,
   RegenerateMealResponseSchema,
+  GenerateMealWeekResponseSchema,
+  GetMealWeekResponseSchema,
 } from "../lib/responseValidation";
 
 const router: IRouter = Router();
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MEAL_TYPES = ["breakfast", "lunch", "dinner", "snack"] as const;
+const DEFAULT_WEEKLY_CUISINES = [
+  "American",
+  "Mediterranean",
+  "Mexican",
+  "Italian",
+  "Indian",
+  "East Asian",
+  "Middle Eastern",
+] as const;
 
 const CreateMealSchema = z.object({
   meal_name: z.string().min(1).max(100),
@@ -80,6 +92,38 @@ export function mealUsesExcludedFood(meal: Awaited<ReturnType<typeof generateMea
     const terms = [exclusion, ...(EXCLUSION_ALIASES[exclusion] ?? [])].map(normalizedMealName);
     return terms.some((term) => term.length > 1 && ingredientText.includes(term));
   });
+}
+
+function addDays(dateString: string, days: number): string {
+  const date = new Date(`${dateString}T12:00:00`);
+  date.setDate(date.getDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function isCompleteMealWeek(
+  meals: Array<{ plan_date: string | null; meal_type: string }>,
+  weekStart: string
+): boolean {
+  if (meals.length !== 28) return false;
+  const expectedSlots = new Set<string>();
+  for (let day = 0; day < 7; day += 1) {
+    for (const mealType of MEAL_TYPES) expectedSlots.add(`${addDays(weekStart, day)}:${mealType}`);
+  }
+  const actualSlots = new Set(meals.map((meal) => `${meal.plan_date}:${meal.meal_type}`));
+  return actualSlots.size === expectedSlots.size && [...expectedSlots].every((slot) => actualSlots.has(slot));
+}
+
+export function buildWeeklyCuisineSchedule(preferredCuisines: string[] = []): string[][] {
+  const cuisines: string[] = [];
+  for (const cuisine of [...preferredCuisines, ...DEFAULT_WEEKLY_CUISINES]) {
+    const trimmed = cuisine.trim();
+    if (!trimmed || cuisines.some((current) => current.toLowerCase() === trimmed.toLowerCase())) continue;
+    cuisines.push(trimmed);
+    if (cuisines.length === 7) break;
+  }
+  return Array.from({ length: 7 }, (_, day) =>
+    MEAL_TYPES.map((_, slot) => cuisines[(day * MEAL_TYPES.length + slot) % cuisines.length]!)
+  );
 }
 
 function weekBounds(dateString: string): { start: string; end: string } {
@@ -187,6 +231,28 @@ router.get("/meals", requireAuth, async (req, res) => {
   });
 });
 
+router.get("/meals/week", requireAuth, async (req, res) => {
+  const weekStart = typeof req.query["week_start"] === "string" ? req.query["week_start"] : "";
+  if (!DATE_RE.test(weekStart)) {
+    res.status(400).json({ error: "week_start must be a valid YYYY-MM-DD date" });
+    return;
+  }
+  const user_id = req.user!.user_id;
+  const bounds = weekBounds(weekStart);
+  const meals = await db
+    .select()
+    .from(mealsTable)
+    .where(and(eq(mealsTable.user_id, user_id), between(mealsTable.plan_date, bounds.start, bounds.end)))
+    .orderBy(mealsTable.plan_date, mealsTable.meal_type);
+  validateAndRespond(req, res, GetMealWeekResponseSchema, {
+    meals,
+    count: meals.length,
+    week_start: bounds.start,
+    complete: isCompleteMealWeek(meals, bounds.start),
+    reused: true,
+  });
+});
+
 async function generateForDate(
   user_id: string,
   planDate: string,
@@ -198,7 +264,6 @@ async function generateForDate(
       return { success: false, error: "User profile not found" };
     }
 
-    const MEAL_TYPES = ["breakfast", "lunch", "dinner", "snack"] as const;
     const typesToGenerate = singleMealType ? [singleMealType] : [...MEAL_TYPES];
 
     const bounds = weekBounds(planDate);
@@ -263,39 +328,74 @@ router.post("/meals/generate-week", requireAuth, async (req, res) => {
     return;
   }
   const user_id = req.user!.user_id;
+  const bounds = weekBounds(parse.data.week_start);
+  const existingMeals = await db
+    .select()
+    .from(mealsTable)
+    .where(and(eq(mealsTable.user_id, user_id), between(mealsTable.plan_date, bounds.start, bounds.end)))
+    .orderBy(mealsTable.plan_date, mealsTable.meal_type);
+  if (isCompleteMealWeek(existingMeals, bounds.start)) {
+    validateAndRespond(req, res, GenerateMealWeekResponseSchema, {
+      meals: existingMeals,
+      count: existingMeals.length,
+      week_start: bounds.start,
+      complete: true,
+      reused: true,
+    });
+    return;
+  }
   const context = await getUserAIContext(user_id, false, true);
   if (!context) {
     res.status(400).json({ error: "User profile not found" });
     return;
   }
-  const bounds = weekBounds(parse.data.week_start);
   const generated: Array<Awaited<ReturnType<typeof generateMealsWithAI>>[number] & { plan_date: string }> = [];
   const avoidNames: string[] = [];
+  const cuisineSchedule = buildWeeklyCuisineSchedule(context.top_cuisines);
   try {
     for (let day = 0; day < 7; day += 1) {
       const date = new Date(`${bounds.start}T12:00:00`);
       date.setDate(date.getDate() + day);
       const planDate = date.toISOString().slice(0, 10);
-      const dayMeals = await Promise.all(
-        (["breakfast", "lunch", "dinner", "snack"] as const).map((mealType) =>
-          generateAcceptedMeal(user_id, context, mealType, avoidNames)
-        )
-      );
-      const uniqueDayNames = new Set(dayMeals.map((meal) => normalizedMealName(meal.meal_name)));
-      if (uniqueDayNames.size !== dayMeals.length) {
-        throw new Error(`Duplicate meals generated for ${planDate}`);
+      let dayMeals: Awaited<ReturnType<typeof generateMealsWithAI>> = [];
+      for (let dayAttempt = 0; dayAttempt < 3; dayAttempt += 1) {
+        dayMeals = await Promise.all(
+          MEAL_TYPES.map((mealType, slot) =>
+            generateAcceptedMeal(user_id, context, mealType, avoidNames, undefined, cuisineSchedule[day]![slot])
+          )
+        );
+        const uniqueDayNames = new Set(dayMeals.map((meal) => normalizedMealName(meal.meal_name)));
+        if (uniqueDayNames.size === dayMeals.length) break;
+        dayMeals = [];
       }
+      if (dayMeals.length !== MEAL_TYPES.length) throw new Error(`Unique meals could not be generated for ${planDate}`);
       for (const meal of dayMeals) {
         avoidNames.push(meal.meal_name);
         generated.push({ ...meal, plan_date: planDate });
       }
     }
 
-    const saved = await db.transaction(async (tx) => {
+    const persisted = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${user_id}:${bounds.start}`}))`);
+      const completedWhileGenerating = await tx
+        .select()
+        .from(mealsTable)
+        .where(and(eq(mealsTable.user_id, user_id), between(mealsTable.plan_date, bounds.start, bounds.end)))
+        .orderBy(mealsTable.plan_date, mealsTable.meal_type);
+      if (isCompleteMealWeek(completedWhileGenerating, bounds.start)) {
+        return { meals: completedWhileGenerating, reused: true };
+      }
       await tx.delete(mealsTable).where(and(eq(mealsTable.user_id, user_id), between(mealsTable.plan_date, bounds.start, bounds.end)));
-      return tx.insert(mealsTable).values(generated.map((meal) => ({ ...meal, user_id }))).returning();
+      const meals = await tx.insert(mealsTable).values(generated.map((meal) => ({ ...meal, user_id }))).returning();
+      return { meals, reused: false };
     });
-    res.status(201).json({ meals: saved, count: saved.length, week_start: bounds.start });
+    validateAndRespond(req, res, GenerateMealWeekResponseSchema, {
+      meals: persisted.meals,
+      count: persisted.meals.length,
+      week_start: bounds.start,
+      complete: true,
+      reused: persisted.reused,
+    }, persisted.reused ? 200 : 201);
   } catch (error) {
     req.log.warn({ error: error instanceof Error ? error.message : String(error) }, "Weekly meal generation failed validation");
     res.status(422).json({ error: "A complete safe week could not be generated. Your existing plan was preserved." });

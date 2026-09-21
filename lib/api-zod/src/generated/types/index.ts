@@ -42,6 +42,7 @@ export * from "./getMealsGenerate";
 export * from "./getMealsMealType";
 export * from "./getMealsParams";
 export * from "./getMealsResponse";
+export * from "./getMealWeekParams";
 export * from "./getPreferencesResponse";
 export * from "./healthStatus";
 export * from "./labAnalysis";

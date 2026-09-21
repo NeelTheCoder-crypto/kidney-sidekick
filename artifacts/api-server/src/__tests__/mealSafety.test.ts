@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { mealMatchesRequestedCuisine, mealUsesExcludedFood, normalizedMealName } from "../routes/meals";
+import {
+  buildWeeklyCuisineSchedule,
+  isCompleteMealWeek,
+  mealMatchesRequestedCuisine,
+  mealUsesExcludedFood,
+  normalizedMealName,
+} from "../routes/meals";
 import type { MealAIResult } from "../lib/ai";
 
 function mealWith(...ingredients: string[]): MealAIResult {
@@ -40,5 +46,28 @@ describe("meal safety validation", () => {
   it("rejects a generated swap from the wrong cuisine", () => {
     expect(mealMatchesRequestedCuisine({ cuisine_type: "Mediterranean" }, "Indian")).toBe(false);
     expect(mealMatchesRequestedCuisine({ cuisine_type: "Indian" }, "Indian")).toBe(true);
+  });
+
+  it("builds a week with four meals per cuisine and no daily cuisine repeats", () => {
+    const schedule = buildWeeklyCuisineSchedule(["Mediterranean"]);
+    expect(schedule).toHaveLength(7);
+    for (const day of schedule) expect(new Set(day).size).toBe(4);
+    const counts = schedule.flat().reduce<Record<string, number>>((all, cuisine) => {
+      all[cuisine] = (all[cuisine] ?? 0) + 1;
+      return all;
+    }, {});
+    expect(counts["Mediterranean"]).toBe(4);
+    expect(Object.values(counts).every((count) => count === 4)).toBe(true);
+  });
+
+  it("only treats a week with every required day and meal slot as complete", () => {
+    const complete = Array.from({ length: 7 }, (_, day) =>
+      ["breakfast", "lunch", "dinner", "snack"].map((meal_type) => ({
+        plan_date: `2030-01-${String(7 + day).padStart(2, "0")}`,
+        meal_type,
+      }))
+    ).flat();
+    expect(isCompleteMealWeek(complete, "2030-01-07")).toBe(true);
+    expect(isCompleteMealWeek(complete.slice(1), "2030-01-07")).toBe(false);
   });
 });

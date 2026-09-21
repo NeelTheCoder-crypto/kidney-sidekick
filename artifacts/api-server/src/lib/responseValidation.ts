@@ -19,6 +19,8 @@ import {
   PostComorbidityResponseSchema,
   GetDailyGuidanceResponse,
   GetMealOptimizationResponse,
+  GenerateMealWeekResponse,
+  GetMealWeekResponse,
 } from "@workspace/api-zod";
 
 export { FoodCheckResponse as FoodCheckResponseSchema };
@@ -39,6 +41,8 @@ export { PostExclusionResponseSchema };
 export { PostComorbidityResponseSchema };
 export { GetDailyGuidanceResponse as DailyGuidanceResponseSchema };
 export { GetMealOptimizationResponse as MealOptimizationResponseSchema };
+export { GenerateMealWeekResponse as GenerateMealWeekResponseSchema };
+export { GetMealWeekResponse as GetMealWeekResponseSchema };
 
 export function validateAndRespond(
   req: Request,

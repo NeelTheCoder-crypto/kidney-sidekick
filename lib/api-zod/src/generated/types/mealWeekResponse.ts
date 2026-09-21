@@ -11,4 +11,6 @@ export interface MealWeekResponse {
   meals: Meal[];
   count: number;
   week_start: string;
+  complete: boolean;
+  reused: boolean;
 }

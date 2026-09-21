@@ -573,6 +573,8 @@ export interface MealWeekResponse {
   meals: Meal[];
   count: number;
   week_start: string;
+  complete: boolean;
+  reused: boolean;
 }
 
 export interface RegenerateMealResponse {
@@ -1077,6 +1079,13 @@ export const GetMealsGenerate = {
   true: "true",
   false: "false",
 } as const;
+
+export type GetMealWeekParams = {
+  /**
+   * @pattern ^\d{4}-\d{2}-\d{2}$
+   */
+  week_start: string;
+};
 
 export type GetLabTrendsParams = {
   /**

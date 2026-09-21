@@ -706,7 +706,7 @@ export default function MealsScreen() {
   const bottomPad = isWeb ? 34 + 84 : insets.bottom + 84;
   const queryClient = useQueryClient();
 
-  const weekDays = getWeekDays();
+  const weekDays = React.useMemo(() => getWeekDays(), []);
   const todayStr = toLocalDateStr(new Date());
   const weekStartStr = React.useMemo(() => {
     const d = new Date();
@@ -733,6 +733,26 @@ export default function MealsScreen() {
     queryFn: () => apiFetch<{ meals: Meal[]; ai_generated: boolean }>(`/api/meals?date=${selectedDate}`),
     staleTime: 5 * 60 * 1000,
   });
+
+  const weekQuery = useQuery({
+    queryKey: ["meals-week", weekStartStr],
+    queryFn: () => apiFetch<{
+      meals: Array<Meal & { plan_date?: string }>;
+      count: number;
+      complete: boolean;
+    }>(`/api/meals/week?week_start=${weekStartStr}`),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  React.useEffect(() => {
+    if (!weekQuery.data) return;
+    for (const day of weekDays) {
+      queryClient.setQueryData(["meals", day.date], {
+        meals: weekQuery.data.meals.filter((meal) => meal.plan_date === day.date),
+        ai_generated: false,
+      });
+    }
+  }, [queryClient, weekDays, weekQuery.data]);
 
   const favoritesQuery = useQuery({
     queryKey: ["meals-favorites"],
@@ -811,8 +831,34 @@ export default function MealsScreen() {
           ai_generated: true,
         });
       }
+      queryClient.setQueryData(["meals-week", weekStartStr], {
+        meals: generatedMeals,
+        count: generatedMeals.length,
+        complete: generatedMeals.length === 28,
+      });
     },
   });
+
+  const replaceMealInCaches = useCallback((replacedMealId: string, newMeal: Meal) => {
+    queryClient.setQueryData<{ meals: Meal[]; ai_generated: boolean }>(["meals", selectedDate], (old) => {
+      if (!old) return old;
+      return {
+        ...old,
+        meals: old.meals.map((meal) => (meal.meal_id === replacedMealId ? newMeal : meal)),
+      };
+    });
+    queryClient.setQueryData<{
+      meals: Array<Meal & { plan_date?: string }>;
+      count: number;
+      complete: boolean;
+    }>(["meals-week", weekStartStr], (old) => {
+      if (!old) return old;
+      return {
+        ...old,
+        meals: old.meals.map((meal) => (meal.meal_id === replacedMealId ? newMeal : meal)),
+      };
+    });
+  }, [queryClient, selectedDate, weekStartStr]);
 
   const regenerateMutation = useMutation({
     mutationFn: ({ meal_id, feedback }: { meal_id: string; feedback: string }) =>
@@ -822,13 +868,7 @@ export default function MealsScreen() {
     },
     onSuccess: (data, { meal_id }) => {
       const newMeal = data.meal;
-      queryClient.setQueryData<{ meals: Meal[]; ai_generated: boolean }>(["meals", selectedDate], (old) => {
-        if (!old) return old;
-        return {
-          ...old,
-          meals: old.meals.map((m) => (m.meal_id === meal_id ? newMeal : m)),
-        };
-      });
+      replaceMealInCaches(meal_id, newMeal);
       queryClient.invalidateQueries({ queryKey: ["meals-favorites"] });
       setRegenerateMeal(null);
     },
@@ -851,13 +891,7 @@ export default function MealsScreen() {
       const newMeal = data.meal;
       const replaced = data.replaced_meal_id;
       if (newMeal && replaced) {
-        queryClient.setQueryData<{ meals: Meal[]; ai_generated: boolean }>(["meals", selectedDate], (old) => {
-          if (!old) return old;
-          return {
-            ...old,
-            meals: old.meals.map((m) => (m.meal_id === replaced ? newMeal : m)),
-          };
-        });
+        replaceMealInCaches(replaced, newMeal);
       }
       queryClient.invalidateQueries({ queryKey: ["meals-favorites"] });
       setShowSwap(false);
@@ -910,13 +944,7 @@ export default function MealsScreen() {
       const newMeal = data.meal;
       const replaced = data.replaced_meal_id;
       if (newMeal && replaced) {
-        queryClient.setQueryData<{ meals: Meal[]; ai_generated: boolean }>(["meals", selectedDate], (old) => {
-          if (!old) return old;
-          return {
-            ...old,
-            meals: old.meals.map((m) => (m.meal_id === replaced ? newMeal : m)),
-          };
-        });
+        replaceMealInCaches(replaced, newMeal);
       }
       queryClient.invalidateQueries({ queryKey: ["meals-favorites"] });
       setShowSwap(false);
@@ -996,9 +1024,12 @@ export default function MealsScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            refreshing={activeTab === "plan" ? mealsQuery.isFetching : activeTab === "favorites" ? favoritesQuery.isFetching : shoppingQuery.isFetching}
+            refreshing={activeTab === "plan" ? mealsQuery.isFetching || weekQuery.isFetching : activeTab === "favorites" ? favoritesQuery.isFetching : shoppingQuery.isFetching}
             onRefresh={() => {
-              if (activeTab === "plan") mealsQuery.refetch();
+              if (activeTab === "plan") {
+                mealsQuery.refetch();
+                weekQuery.refetch();
+              }
               else if (activeTab === "favorites") favoritesQuery.refetch();
               else shoppingQuery.refetch();
             }}
@@ -1009,18 +1040,24 @@ export default function MealsScreen() {
         {/* PLAN TAB */}
         {activeTab === "plan" && (
           <>
-            {mealsQuery.isLoading ? (
+            {mealsQuery.isLoading || weekQuery.isLoading || generatePlanMutation.isPending ? (
               <View style={styles.loadingState}>
                 <ActivityIndicator size="large" color={colors.primary} />
                 <Text style={[styles.loadingText, { color: colors.mutedForeground }]}>
-                  Generating CKD-safe meals...
+                  {generatePlanMutation.isPending ? "Generating CKD-safe meals..." : "Loading your saved meal plan..."}
                 </Text>
               </View>
-            ) : mealsQuery.isError ? (
+            ) : mealsQuery.isError || (weekQuery.isError && meals.length === 0) ? (
               <View style={styles.emptyState}>
                 <Feather name="alert-circle" size={36} color={colors.warning} />
                 <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Couldn't load meals</Text>
-                <TouchableOpacity onPress={() => mealsQuery.refetch()} style={[styles.retryBtn, { backgroundColor: colors.primary }]}>
+                <TouchableOpacity
+                  onPress={() => {
+                    mealsQuery.refetch();
+                    weekQuery.refetch();
+                  }}
+                  style={[styles.retryBtn, { backgroundColor: colors.primary }]}
+                >
                   <Text style={styles.retryBtnText}>Try Again</Text>
                 </TouchableOpacity>
               </View>
@@ -1031,7 +1068,11 @@ export default function MealsScreen() {
                 <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
                   Generate a CKD-safe meal plan for this day.
                 </Text>
-                {generatePlanMutation.isPending ? (
+                {weekQuery.data?.complete ? (
+                  <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
+                    Your saved plan is loading. Try selecting this day again.
+                  </Text>
+                ) : generatePlanMutation.isPending ? (
                   <ActivityIndicator size="small" color={colors.primary} style={{ marginTop: 8 }} />
                 ) : (
                   <TouchableOpacity

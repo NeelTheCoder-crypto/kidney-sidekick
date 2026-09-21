@@ -32,6 +32,7 @@ import type {
   GetDailyLogsResponse,
   GetLabTrendsParams,
   GetLabTrendsResponse,
+  GetMealWeekParams,
   GetMealsParams,
   GetMealsResponse,
   GetPreferencesResponse,
@@ -1125,7 +1126,7 @@ export const useRecordMealPreference = <
 };
 
 /**
- * Atomically replaces a Monday-Sunday plan with breakfast, lunch, dinner, and snack meals that pass dietary validation.
+ * Returns an existing complete Monday-Sunday plan unchanged, or atomically creates breakfast, lunch, dinner, and snack meals that pass dietary and cuisine-variety validation.
  * @summary Generate a complete seven-day meal plan
  */
 export const getGenerateMealWeekUrl = () => {
@@ -1210,6 +1211,100 @@ export const useGenerateMealWeek = <
 > => {
   return useMutation(getGenerateMealWeekMutationOptions(options));
 };
+
+/**
+ * @summary Get a saved seven-day meal plan
+ */
+export const getGetMealWeekUrl = (params: GetMealWeekParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/meals/week?${stringifiedParams}`
+    : `/api/meals/week`;
+};
+
+export const getMealWeek = async (
+  params: GetMealWeekParams,
+  options?: RequestInit,
+): Promise<MealWeekResponse> => {
+  return customFetch<MealWeekResponse>(getGetMealWeekUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetMealWeekQueryKey = (params?: GetMealWeekParams) => {
+  return [`/api/meals/week`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetMealWeekQueryOptions = <
+  TData = Awaited<ReturnType<typeof getMealWeek>>,
+  TError = ErrorType<void>,
+>(
+  params: GetMealWeekParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getMealWeek>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetMealWeekQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getMealWeek>>> = ({
+    signal,
+  }) => getMealWeek(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getMealWeek>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetMealWeekQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getMealWeek>>
+>;
+export type GetMealWeekQueryError = ErrorType<void>;
+
+/**
+ * @summary Get a saved seven-day meal plan
+ */
+
+export function useGetMealWeek<
+  TData = Awaited<ReturnType<typeof getMealWeek>>,
+  TError = ErrorType<void>,
+>(
+  params: GetMealWeekParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getMealWeek>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetMealWeekQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * Replaces a meal with a selected favorite or an AI-generated alternative.

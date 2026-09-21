@@ -312,7 +312,7 @@ paths:
       operationId: generateMealWeek
       tags: [meals]
       summary: Generate a complete seven-day meal plan
-      description: Atomically replaces a Monday-Sunday plan with breakfast, lunch, dinner, and snack meals that pass dietary validation.
+      description: Returns an existing complete Monday-Sunday plan unchanged, or atomically creates breakfast, lunch, dinner, and snack meals that pass dietary and cuisine-variety validation.
       requestBody:
         required: true
         content:
@@ -320,6 +320,12 @@ paths:
             schema:
               $ref: "#/components/schemas/MealWeekInput"
       responses:
+        "200":
+          description: Existing complete week returned unchanged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MealWeekResponse"
         "201":
           description: Complete week generated
           content:
@@ -332,6 +338,29 @@ paths:
           description: Unauthorized
         "422":
           description: A complete safe week could not be generated
+  /meals/week:
+    get:
+      operationId: getMealWeek
+      tags: [meals]
+      summary: Get a saved seven-day meal plan
+      parameters:
+        - name: week_start
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+      responses:
+        "200":
+          description: Saved meals for the week
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MealWeekResponse"
+        "400":
+          description: Invalid week start
+        "401":
+          description: Unauthorized
   /meals/{meal_id}/swap:
     post:
       operationId: swapMeal
@@ -1406,10 +1435,16 @@ components:
           type: integer
         week_start:
           type: string
+        complete:
+          type: boolean
+        reused:
+          type: boolean
       required:
         - meals
         - count
         - week_start
+        - complete
+        - reused
     RegenerateMealResponse:
       type: object
       properties:

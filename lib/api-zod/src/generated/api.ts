@@ -619,7 +619,7 @@ export const RecordMealPreferenceBody = zod.object({
 });
 
 /**
- * Atomically replaces a Monday-Sunday plan with breakfast, lunch, dinner, and snack meals that pass dietary validation.
+ * Returns an existing complete Monday-Sunday plan unchanged, or atomically creates breakfast, lunch, dinner, and snack meals that pass dietary and cuisine-variety validation.
  * @summary Generate a complete seven-day meal plan
  */
 export const generateMealWeekBodyWeekStartRegExp = new RegExp(
@@ -628,6 +628,95 @@ export const generateMealWeekBodyWeekStartRegExp = new RegExp(
 
 export const GenerateMealWeekBody = zod.object({
   week_start: zod.string().regex(generateMealWeekBodyWeekStartRegExp),
+});
+
+export const GenerateMealWeekResponse = zod.object({
+  meals: zod.array(
+    zod
+      .object({
+        meal_id: zod.string().uuid(),
+        user_id: zod.string().uuid().nullish(),
+        plan_date: zod.string().nullish().describe("Date in YYYY-MM-DD format"),
+        meal_name: zod.string(),
+        meal_type: zod.enum(["breakfast", "lunch", "dinner", "snack"]),
+        cuisine_type: zod.string().nullish(),
+        calories: zod.number().nullish(),
+        protein_g: zod.number().nullish(),
+        potassium_mg: zod.number().nullish(),
+        sodium_mg: zod.number().nullish(),
+        phosphorus_mg: zod.number().nullish(),
+        fluid_ml: zod.number().nullish(),
+        ingredients: zod
+          .array(
+            zod
+              .object({
+                name: zod.string(),
+                quantity: zod.number(),
+                unit: zod.string(),
+              })
+              .describe("An ingredient in a meal"),
+          )
+          .nullish(),
+        recipe_steps: zod.array(zod.string()).nullish(),
+        created_at: zod.coerce.date(),
+        updated_at: zod.coerce.date(),
+      })
+      .describe("A meal in the user's meal plan"),
+  ),
+  count: zod.number(),
+  week_start: zod.string(),
+  complete: zod.boolean(),
+  reused: zod.boolean(),
+});
+
+/**
+ * @summary Get a saved seven-day meal plan
+ */
+export const getMealWeekQueryWeekStartRegExp = new RegExp(
+  "^\\d{4}-\\d{2}-\\d{2}$",
+);
+
+export const GetMealWeekQueryParams = zod.object({
+  week_start: zod.coerce.string().regex(getMealWeekQueryWeekStartRegExp),
+});
+
+export const GetMealWeekResponse = zod.object({
+  meals: zod.array(
+    zod
+      .object({
+        meal_id: zod.string().uuid(),
+        user_id: zod.string().uuid().nullish(),
+        plan_date: zod.string().nullish().describe("Date in YYYY-MM-DD format"),
+        meal_name: zod.string(),
+        meal_type: zod.enum(["breakfast", "lunch", "dinner", "snack"]),
+        cuisine_type: zod.string().nullish(),
+        calories: zod.number().nullish(),
+        protein_g: zod.number().nullish(),
+        potassium_mg: zod.number().nullish(),
+        sodium_mg: zod.number().nullish(),
+        phosphorus_mg: zod.number().nullish(),
+        fluid_ml: zod.number().nullish(),
+        ingredients: zod
+          .array(
+            zod
+              .object({
+                name: zod.string(),
+                quantity: zod.number(),
+                unit: zod.string(),
+              })
+              .describe("An ingredient in a meal"),
+          )
+          .nullish(),
+        recipe_steps: zod.array(zod.string()).nullish(),
+        created_at: zod.coerce.date(),
+        updated_at: zod.coerce.date(),
+      })
+      .describe("A meal in the user's meal plan"),
+  ),
+  count: zod.number(),
+  week_start: zod.string(),
+  complete: zod.boolean(),
+  reused: zod.boolean(),
 });
 
 /**

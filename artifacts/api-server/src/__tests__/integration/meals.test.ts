@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import app from "../../app.js";
-import { db, usersTable } from "@workspace/db";
+import { db, mealsTable, usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
+import { generateMealsWithAI } from "../../lib/ai.js";
 import {
   CreateMealResponseSchema,
   GetMealsResponse,
@@ -152,5 +153,89 @@ describe("validated meal responses", () => {
 
     expect(res.status).toBe(400);
     expect(res.body.details[0].message).toContain("Choose a cuisine");
+  });
+
+  it("returns a complete saved week unchanged instead of generating it again", async () => {
+    const weekStart = "2030-01-07";
+    const mealTypes = ["breakfast", "lunch", "dinner", "snack"] as const;
+    const saved = await db
+      .insert(mealsTable)
+      .values(Array.from({ length: 7 }, (_, day) =>
+        mealTypes.map((mealType, slot) => ({
+          user_id: testUserId,
+          plan_date: `2030-01-${String(7 + day).padStart(2, "0")}`,
+          meal_name: `Saved ${mealType} ${day + 1}`,
+          meal_type: mealType,
+          cuisine_type: `Cuisine ${(day * 4 + slot) % 7}`,
+          calories: 300,
+          protein_g: 12,
+          potassium_mg: 250,
+          sodium_mg: 250,
+          phosphorus_mg: 175,
+          fluid_ml: 100,
+          ingredients: [{ name: "rice", quantity: 1, unit: "cup" }],
+          recipe_steps: ["Prepare and serve."],
+        }))
+      ).flat())
+      .returning();
+
+    const readRes = await request(app)
+      .get(`/api/meals/week?week_start=${weekStart}`)
+      .set("Authorization", `Bearer ${authToken}`);
+    expect(readRes.status).toBe(200);
+    expect(readRes.body.complete).toBe(true);
+    expect(readRes.body.meals).toHaveLength(28);
+
+    const generationRes = await request(app)
+      .post("/api/meals/generate-week")
+      .set("Authorization", `Bearer ${authToken}`)
+      .send({ week_start: weekStart });
+    expect(generationRes.status).toBe(200);
+    expect(generationRes.body.reused).toBe(true);
+    expect(generationRes.body.meals.map((meal: { meal_id: string }) => meal.meal_id).sort())
+      .toEqual(saved.map((meal) => meal.meal_id).sort());
+  });
+
+  it("keeps one persisted varied plan when weekly generation requests overlap", async () => {
+    let generatedCount = 0;
+    vi.mocked(generateMealsWithAI).mockImplementation(async (_context, mealTypes, options) => {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      return [{
+        meal_name: `Concurrent meal ${generatedCount += 1}`,
+        meal_type: mealTypes[0]!,
+        cuisine_type: options?.requestedCuisine ?? "American",
+        calories: 250,
+        protein_g: 5,
+        potassium_mg: 100,
+        sodium_mg: 100,
+        phosphorus_mg: 100,
+        fluid_ml: 50,
+        ingredients: [{ name: "white rice", quantity: 1, unit: "cup" }],
+        recipe_steps: ["Prepare and serve."],
+      }];
+    });
+
+    const requestWeek = () => request(app)
+      .post("/api/meals/generate-week")
+      .set("Authorization", `Bearer ${authToken}`)
+      .send({ week_start: "2030-02-04" });
+    const [first, second] = await Promise.all([requestWeek(), requestWeek()]);
+
+    expect([first.status, second.status].sort()).toEqual([200, 201]);
+    expect(first.body.meals).toHaveLength(28);
+    expect(second.body.meals).toHaveLength(28);
+    expect(first.body.meals.map((meal: { meal_id: string }) => meal.meal_id).sort())
+      .toEqual(second.body.meals.map((meal: { meal_id: string }) => meal.meal_id).sort());
+
+    const cuisineCounts = first.body.meals.reduce<Record<string, number>>(
+      (counts: Record<string, number>, meal: { cuisine_type: string }) => {
+        counts[meal.cuisine_type] = (counts[meal.cuisine_type] ?? 0) + 1;
+        return counts;
+      },
+      {}
+    );
+    expect(Object.values(cuisineCounts)).toHaveLength(7);
+    expect(Object.values(cuisineCounts).every((count) => count === 4)).toBe(true);
+    vi.mocked(generateMealsWithAI).mockReset();
   });
 });
