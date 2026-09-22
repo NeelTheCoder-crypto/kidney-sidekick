@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import request from "supertest";
 import app from "../../app.js";
-import { db, usersTable } from "@workspace/db";
+import { db, dailyLogsTable, usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import {
   GetDailyLogsResponse,
@@ -281,5 +281,114 @@ describe("GET /api/logs/daily (after posting)", () => {
     expect(res.body.thresholds).not.toBeNull();
     expect(typeof res.body.thresholds.potassium_mg_max).toBe("number");
     expect(typeof res.body.thresholds.sodium_mg_max).toBe("number");
+  });
+});
+
+describe("DELETE /api/logs/daily/food/:logged_food_id", () => {
+  it("repairs previously stale totals when the day is loaded", async () => {
+    const repairDate = "2024-02-02";
+    const createRes = await request(app)
+      .post("/api/logs/daily")
+      .set("Authorization", `Bearer ${authToken}`)
+      .send({
+        log_date: repairDate,
+        foods: [
+          {
+            meal_type: "dinner",
+            food_name: "remaining food",
+            calories: 125,
+            protein_g: 6,
+            potassium_mg: 140,
+            sodium_mg: 45,
+            phosphorus_mg: 65,
+            fluid_ml: 80,
+          },
+        ],
+      });
+
+    expect(createRes.status).toBe(201);
+    await db
+      .update(dailyLogsTable)
+      .set({
+        total_calories: 999,
+        total_protein_g: 999,
+        total_potassium_mg: 999,
+        total_sodium_mg: 999,
+        total_phosphorus_mg: 999,
+        total_fluid_ml: 999,
+      })
+      .where(eq(dailyLogsTable.log_id, createRes.body.log.log_id));
+
+    const getRes = await request(app)
+      .get(`/api/logs/daily?date=${repairDate}`)
+      .set("Authorization", `Bearer ${authToken}`);
+
+    expect(getRes.status).toBe(200);
+    expect(getRes.body.logs[0]).toMatchObject({
+      total_calories: 125,
+      total_protein_g: 6,
+      total_potassium_mg: 140,
+      total_sodium_mg: 45,
+      total_phosphorus_mg: 65,
+      total_fluid_ml: 80,
+    });
+  });
+
+  it("removes the food and recalculates every daily nutrient total", async () => {
+    const deleteDate = "2024-02-01";
+    const createRes = await request(app)
+      .post("/api/logs/daily")
+      .set("Authorization", `Bearer ${authToken}`)
+      .send({
+        log_date: deleteDate,
+        foods: [
+          {
+            meal_type: "lunch",
+            food_name: "food to remove",
+            calories: 300,
+            protein_g: 20,
+            potassium_mg: 400,
+            sodium_mg: 500,
+            phosphorus_mg: 200,
+            fluid_ml: 150,
+          },
+          {
+            meal_type: "lunch",
+            food_name: "food to keep",
+            calories: 100,
+            protein_g: 5,
+            potassium_mg: 120,
+            sodium_mg: 40,
+            phosphorus_mg: 60,
+            fluid_ml: 70,
+          },
+        ],
+      });
+
+    expect(createRes.status).toBe(201);
+    const foodToRemove = createRes.body.foods.find(
+      (food: { food_name: string }) => food.food_name === "food to remove"
+    );
+
+    const deleteRes = await request(app)
+      .delete(`/api/logs/daily/food/${foodToRemove.logged_food_id}`)
+      .set("Authorization", `Bearer ${authToken}`);
+
+    expect(deleteRes.status).toBe(200);
+
+    const getRes = await request(app)
+      .get(`/api/logs/daily?date=${deleteDate}`)
+      .set("Authorization", `Bearer ${authToken}`);
+
+    expect(getRes.status).toBe(200);
+    expect(getRes.body.logs[0].foods.map((food: { food_name: string }) => food.food_name)).toEqual(["food to keep"]);
+    expect(getRes.body.logs[0]).toMatchObject({
+      total_calories: 100,
+      total_protein_g: 5,
+      total_potassium_mg: 120,
+      total_sodium_mg: 40,
+      total_phosphorus_mg: 60,
+      total_fluid_ml: 70,
+    });
   });
 });

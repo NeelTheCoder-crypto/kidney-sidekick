@@ -31,6 +31,20 @@ const CreateDailyLogSchema = z.object({
   foods: z.array(LoggedFoodSchema).min(1),
 });
 
+function calculateNutrientTotals(foods: Array<typeof loggedFoodsTable.$inferSelect>) {
+  return foods.reduce(
+    (sum, item) => ({
+      calories: sum.calories + Number(item.calories ?? 0),
+      protein_g: sum.protein_g + Number(item.protein_g ?? 0),
+      potassium_mg: sum.potassium_mg + Number(item.potassium_mg ?? 0),
+      sodium_mg: sum.sodium_mg + Number(item.sodium_mg ?? 0),
+      phosphorus_mg: sum.phosphorus_mg + Number(item.phosphorus_mg ?? 0),
+      fluid_ml: sum.fluid_ml + Number(item.fluid_ml ?? 0),
+    }),
+    { calories: 0, protein_g: 0, potassium_mg: 0, sodium_mg: 0, phosphorus_mg: 0, fluid_ml: 0 }
+  );
+}
+
 router.get("/logs/daily", requireAuth, async (req, res) => {
   const user_id = req.user!.user_id;
   const { date } = req.query;
@@ -60,7 +74,41 @@ router.get("/logs/daily", requireAuth, async (req, res) => {
         const label = f.serving_label ?? null;
         return { ...f, serving_label: label };
       });
-      return { ...log, foods: foodsWithLabel };
+      const totals = calculateNutrientTotals(foods);
+      const totalsAreStale =
+        Number(log.total_calories ?? 0) !== totals.calories ||
+        Number(log.total_protein_g ?? 0) !== totals.protein_g ||
+        Number(log.total_potassium_mg ?? 0) !== totals.potassium_mg ||
+        Number(log.total_sodium_mg ?? 0) !== totals.sodium_mg ||
+        Number(log.total_phosphorus_mg ?? 0) !== totals.phosphorus_mg ||
+        Number(log.total_fluid_ml ?? 0) !== totals.fluid_ml;
+
+      const correctedLog = {
+        ...log,
+        total_calories: totals.calories,
+        total_protein_g: totals.protein_g,
+        total_potassium_mg: totals.potassium_mg,
+        total_sodium_mg: totals.sodium_mg,
+        total_phosphorus_mg: totals.phosphorus_mg,
+        total_fluid_ml: totals.fluid_ml,
+      };
+
+      if (totalsAreStale) {
+        await db
+          .update(dailyLogsTable)
+          .set({
+            total_calories: totals.calories,
+            total_protein_g: totals.protein_g,
+            total_potassium_mg: totals.potassium_mg,
+            total_sodium_mg: totals.sodium_mg,
+            total_phosphorus_mg: totals.phosphorus_mg,
+            total_fluid_ml: totals.fluid_ml,
+            updated_at: new Date(),
+          })
+          .where(eq(dailyLogsTable.log_id, log.log_id));
+      }
+
+      return { ...correctedLog, foods: foodsWithLabel };
     })
   );
 
@@ -213,44 +261,59 @@ router.delete("/logs/daily/food/:logged_food_id", requireAuth, async (req, res) 
   const user_id = req.user!.user_id;
   const logged_food_id = req.params.logged_food_id as string;
 
-  const [food] = await db
-    .select()
-    .from(loggedFoodsTable)
-    .where(eq(loggedFoodsTable.logged_food_id, logged_food_id))
-    .limit(1);
+  const result = await db.transaction(async (tx) => {
+    const [food] = await tx
+      .select()
+      .from(loggedFoodsTable)
+      .where(eq(loggedFoodsTable.logged_food_id, logged_food_id))
+      .limit(1);
 
-  if (!food) {
+    if (!food) return { status: 404 as const };
+
+    const [parentLog] = await tx
+      .select()
+      .from(dailyLogsTable)
+      .where(and(eq(dailyLogsTable.log_id, food.log_id), eq(dailyLogsTable.user_id, user_id)))
+      .limit(1);
+
+    if (!parentLog) return { status: 403 as const };
+
+    await tx.delete(loggedFoodsTable).where(eq(loggedFoodsTable.logged_food_id, logged_food_id));
+
+    const remainingFoods = await tx
+      .select()
+      .from(loggedFoodsTable)
+      .where(eq(loggedFoodsTable.log_id, food.log_id));
+
+    const totals = calculateNutrientTotals(remainingFoods);
+
+    const [updatedLog] = await tx
+      .update(dailyLogsTable)
+      .set({
+        total_calories: totals.calories,
+        total_protein_g: totals.protein_g,
+        total_potassium_mg: totals.potassium_mg,
+        total_sodium_mg: totals.sodium_mg,
+        total_phosphorus_mg: totals.phosphorus_mg,
+        total_fluid_ml: totals.fluid_ml,
+        updated_at: new Date(),
+      })
+      .where(eq(dailyLogsTable.log_id, food.log_id))
+      .returning();
+
+    return { status: 200 as const, log: updatedLog };
+  });
+
+  if (result.status === 404) {
     res.status(404).json({ error: "Logged food not found" });
     return;
   }
-
-  const [parentLog] = await db
-    .select()
-    .from(dailyLogsTable)
-    .where(and(eq(dailyLogsTable.log_id, food.log_id), eq(dailyLogsTable.user_id, user_id)))
-    .limit(1);
-
-  if (!parentLog) {
+  if (result.status === 403) {
     res.status(403).json({ error: "Not authorized" });
     return;
   }
 
-  await db.delete(loggedFoodsTable).where(eq(loggedFoodsTable.logged_food_id, logged_food_id));
-
-  await db
-    .update(dailyLogsTable)
-    .set({
-      total_calories: sql`GREATEST(0, COALESCE(${dailyLogsTable.total_calories}, 0) - COALESCE(${food.calories}, 0))`,
-      total_protein_g: sql`GREATEST(0, COALESCE(${dailyLogsTable.total_protein_g}, 0) - COALESCE(${food.protein_g}, 0))`,
-      total_potassium_mg: sql`GREATEST(0, COALESCE(${dailyLogsTable.total_potassium_mg}, 0) - COALESCE(${food.potassium_mg}, 0))`,
-      total_sodium_mg: sql`GREATEST(0, COALESCE(${dailyLogsTable.total_sodium_mg}, 0) - COALESCE(${food.sodium_mg}, 0))`,
-      total_phosphorus_mg: sql`GREATEST(0, COALESCE(${dailyLogsTable.total_phosphorus_mg}, 0) - COALESCE(${food.phosphorus_mg}, 0))`,
-      total_fluid_ml: sql`GREATEST(0, COALESCE(${dailyLogsTable.total_fluid_ml}, 0) - COALESCE(${food.fluid_ml}, 0))`,
-      updated_at: new Date(),
-    })
-    .where(eq(dailyLogsTable.log_id, food.log_id));
-
-  res.json({ message: "Food entry removed" });
+  res.json({ message: "Food entry removed", log: result.log });
 });
 
 export default router;

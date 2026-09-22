@@ -615,6 +615,7 @@ export default function LogScreen() {
         queryClient.setQueryData<GetDailyLogsResponse>(logsQueryKey, (old) => {
           if (!old) return old;
           const removed = old.logs[0]?.foods?.find((f) => f.logged_food_id === loggedFoodId);
+          if (!removed) return old;
           return {
             ...old,
             logs: old.logs.map((log, i) =>
@@ -641,6 +642,7 @@ export default function LogScreen() {
       },
       onSettled: () => {
         queryClient.invalidateQueries({ queryKey: logsQueryKey });
+        queryClient.invalidateQueries({ queryKey: ["/api/logs/daily"] });
       },
     },
   });
