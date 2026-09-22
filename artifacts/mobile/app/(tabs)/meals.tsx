@@ -48,10 +48,11 @@ interface Meal {
 
 interface ShoppingItem {
   name: string;
-  quantity: number;
-  unit: string;
+  quantity?: number;
+  unit?: string;
   category: string;
   checked: boolean;
+  source?: "manual" | "meal";
 }
 
 interface ShoppingList {
@@ -69,6 +70,48 @@ const MEAL_TYPE_CONFIG: Record<MealType, { label: string; icon: string; color: s
 
 const MEAL_TYPES: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
 const SHOPPING_CATEGORIES = ["Produce", "Proteins", "Grains", "Dairy", "Pantry", "Beverages", "Manual", "Other"];
+
+function shoppingItemFromIngredient(ingredient: Ingredient): ShoppingItem {
+  const name = ingredient.name.trim();
+  const normalizedName = name.toLowerCase();
+  const normalizedUnit = ingredient.unit.trim().toLowerCase();
+  const isGramAmount = ["g", "gram", "grams"].includes(normalizedUnit);
+  const isSmallSeasoning = /powder|seasoning|spice|salt|pepper flakes|dried|extract/.test(normalizedName)
+    && ["tsp", "teaspoon", "teaspoons", "tbsp", "tablespoon", "tablespoons"].includes(normalizedUnit);
+
+  if (isSmallSeasoning) {
+    return { name, category: "Pantry", checked: false, source: "meal" };
+  }
+
+  const countableProduce: Array<{ pattern: RegExp; gramsEach: number }> = [
+    { pattern: /bell pepper|capsicum/, gramsEach: 120 },
+    { pattern: /\bapple\b/, gramsEach: 180 },
+    { pattern: /\bonion\b/, gramsEach: 150 },
+    { pattern: /\bcucumber\b/, gramsEach: 250 },
+    { pattern: /\bzucchini\b/, gramsEach: 200 },
+    { pattern: /\bcarrot\b/, gramsEach: 70 },
+    { pattern: /\blemon\b|\blime\b/, gramsEach: 80 },
+  ];
+  const produce = countableProduce.find(({ pattern }) => pattern.test(normalizedName));
+  if (produce && isGramAmount) {
+    return {
+      name,
+      quantity: Math.max(1, Math.round(ingredient.quantity / produce.gramsEach)),
+      category: "Produce",
+      checked: false,
+      source: "meal",
+    };
+  }
+
+  return {
+    name,
+    quantity: ingredient.quantity,
+    unit: ingredient.unit,
+    category: "Other",
+    checked: false,
+    source: "meal",
+  };
+}
 
 function toLocalDateStr(d: Date): string {
   const y = d.getFullYear();
@@ -764,6 +807,10 @@ export default function MealsScreen() {
   const [regenerateMeal, setRegenerateMeal] = useState<Meal | null>(null);
 
   const [addShoppingItem, setAddShoppingItem] = useState("");
+  const [addShoppingAmount, setAddShoppingAmount] = useState("");
+  const [addShoppingUnit, setAddShoppingUnit] = useState("");
+  const [showShoppingAmount, setShowShoppingAmount] = useState(false);
+  const [checkingOutItems, setCheckingOutItems] = useState<Set<string>>(new Set());
 
   const mealsQuery = useQuery({
     queryKey: ["meals", selectedDate],
@@ -839,6 +886,9 @@ export default function MealsScreen() {
     onSuccess: (data) => {
       queryClient.setQueryData(["shopping-list", weekStartStr], { shopping_list: data.shopping_list });
       setAddShoppingItem("");
+      setAddShoppingAmount("");
+      setAddShoppingUnit("");
+      setShowShoppingAmount(false);
     },
     onError: () => {
       Alert.alert("Couldn’t add item", "Please try adding the item again.");
@@ -1022,6 +1072,41 @@ export default function MealsScreen() {
   };
 
   const selectedMealLiked = selectedMeal ? (likedIds.has(selectedMeal.meal_id) ? true : null) : null;
+
+  const submitShoppingItem = () => {
+    const name = addShoppingItem.trim();
+    if (!name) return;
+    const parsedAmount = Number(addShoppingAmount);
+    addShoppingMutation.mutate({
+      name,
+      ...(showShoppingAmount && Number.isFinite(parsedAmount) && parsedAmount > 0 ? { quantity: parsedAmount } : {}),
+      ...(showShoppingAmount && addShoppingUnit.trim() ? { unit: addShoppingUnit.trim() } : {}),
+      category: "Manual",
+      checked: false,
+      source: "manual",
+    });
+  };
+
+  const checkOffShoppingItem = (itemName: string) => {
+    const key = itemName.toLowerCase();
+    if (checkingOutItems.has(key)) return;
+    setCheckingOutItems((current) => new Set([...current, key]));
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setTimeout(() => {
+      checkItemMutation.mutate(
+        { item_name: itemName, checked: true },
+        {
+          onSettled: () => {
+            setCheckingOutItems((current) => {
+              const next = new Set(current);
+              next.delete(key);
+              return next;
+            });
+          },
+        }
+      );
+    }, 450);
+  };
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -1219,24 +1304,30 @@ export default function MealsScreen() {
                 {SHOPPING_CATEGORIES.filter((cat) => groupedShopping[cat]?.length).map((cat) => (
                   <View key={cat} style={[styles.shoppingGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
                     <Text style={[styles.shoppingGroupTitle, { color: colors.foreground }]}>{cat}</Text>
-                    {groupedShopping[cat].map((item) => (
-                      <TouchableOpacity
-                        key={item.name}
-                        style={styles.shoppingItem}
-                        onPress={() => checkItemMutation.mutate({ item_name: item.name, checked: !item.checked })}
-                        activeOpacity={0.7}
-                      >
-                        <View style={[styles.checkbox, { borderColor: colors.border, backgroundColor: item.checked ? colors.primary : "transparent" }]}>
-                          {item.checked && <Feather name="check" size={12} color="#fff" />}
-                        </View>
-                        <Text style={[styles.itemName, { color: item.checked ? colors.mutedForeground : colors.foreground, textDecorationLine: item.checked ? "line-through" : "none" }]}>
-                          {item.name}
-                        </Text>
-                        <Text style={[styles.itemQty, { color: colors.mutedForeground }]}>
-                          {item.quantity} {item.unit}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
+                    {groupedShopping[cat].map((item) => {
+                      const isCrossingOut = checkingOutItems.has(item.name.toLowerCase());
+                      return (
+                        <TouchableOpacity
+                          key={item.name}
+                          style={styles.shoppingItem}
+                          onPress={() => checkOffShoppingItem(item.name)}
+                          disabled={isCrossingOut}
+                          activeOpacity={0.7}
+                        >
+                          <View style={[styles.checkbox, { borderColor: colors.border, backgroundColor: isCrossingOut ? colors.primary : "transparent" }]}>
+                            {isCrossingOut && <Feather name="check" size={12} color="#fff" />}
+                          </View>
+                          <Text style={[styles.itemName, { color: isCrossingOut ? colors.mutedForeground : colors.foreground, textDecorationLine: isCrossingOut ? "line-through" : "none" }]}>
+                            {item.name}
+                          </Text>
+                          {item.quantity != null && (
+                            <Text style={[styles.itemQty, { color: colors.mutedForeground }]}>
+                              {item.quantity}{item.unit ? ` ${item.unit}` : ""}
+                            </Text>
+                          )}
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
                 ))}
 
@@ -1252,24 +1343,45 @@ export default function MealsScreen() {
                     value={addShoppingItem}
                     onChangeText={setAddShoppingItem}
                     returnKeyType="done"
-                    onSubmitEditing={() => {
-                      if (!addShoppingItem.trim()) return;
-                      addShoppingMutation.mutate({ name: addShoppingItem.trim(), quantity: 1, unit: "item", category: "Manual", checked: false });
-                    }}
+                    onSubmitEditing={submitShoppingItem}
                   />
                   {addShoppingMutation.isPending ? (
                     <ActivityIndicator size="small" color={colors.primary} />
                   ) : (
                     <TouchableOpacity
-                      onPress={() => {
-                        if (!addShoppingItem.trim()) return;
-                        addShoppingMutation.mutate({ name: addShoppingItem.trim(), quantity: 1, unit: "item", category: "Manual", checked: false });
-                      }}
+                      onPress={submitShoppingItem}
                     >
                       <Text style={[styles.addItemBtn, { color: colors.primary }]}>Add</Text>
                     </TouchableOpacity>
                   )}
             </View>
+            {showShoppingAmount ? (
+              <View style={styles.amountRow}>
+                <TextInput
+                  style={[styles.amountInput, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border }]}
+                  value={addShoppingAmount}
+                  onChangeText={setAddShoppingAmount}
+                  keyboardType="decimal-pad"
+                  placeholder="Amount"
+                  placeholderTextColor={colors.mutedForeground}
+                />
+                <TextInput
+                  style={[styles.unitInput, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border }]}
+                  value={addShoppingUnit}
+                  onChangeText={setAddShoppingUnit}
+                  placeholder="Unit (optional)"
+                  placeholderTextColor={colors.mutedForeground}
+                />
+                <TouchableOpacity onPress={() => setShowShoppingAmount(false)} style={styles.removeAmountBtn}>
+                  <Feather name="x" size={18} color={colors.mutedForeground} />
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <TouchableOpacity onPress={() => setShowShoppingAmount(true)} style={styles.addAmountLink}>
+                <Feather name="plus-circle" size={14} color={colors.primary} />
+                <Text style={[styles.addAmountText, { color: colors.primary }]}>Add an amount (optional)</Text>
+              </TouchableOpacity>
+            )}
           </>
         )}
       </KeyboardAwareScrollView>
@@ -1282,13 +1394,7 @@ export default function MealsScreen() {
         initialLiked={selectedMealLiked}
         onPreferenceChange={handlePreferenceChange}
         onAddIngredient={async (ingredient) => {
-          await addShoppingMutation.mutateAsync({
-            name: ingredient.name,
-            quantity: ingredient.quantity,
-            unit: ingredient.unit,
-            category: "Manual",
-            checked: false,
-          });
+          await addShoppingMutation.mutateAsync(shoppingItemFromIngredient(ingredient));
         }}
       />
 
@@ -1353,4 +1459,10 @@ const styles = StyleSheet.create({
   addItemRow: { flexDirection: "row", alignItems: "center", gap: 10, borderRadius: 14, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 12, marginTop: 8 },
   addItemInput: { flex: 1, fontSize: 14, fontFamily: "Rubik_400Regular" },
   addItemBtn: { fontSize: 14, fontFamily: "Rubik_600SemiBold" },
+  amountRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 8, marginBottom: 14 },
+  amountInput: { width: 92, height: 42, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, fontSize: 14, fontFamily: "Rubik_400Regular" },
+  unitInput: { flex: 1, height: 42, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, fontSize: 14, fontFamily: "Rubik_400Regular" },
+  removeAmountBtn: { width: 34, height: 42, alignItems: "center", justifyContent: "center" },
+  addAmountLink: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", marginTop: 8, marginBottom: 14, paddingVertical: 4 },
+  addAmountText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
 });

@@ -9,10 +9,11 @@ const router: IRouter = Router();
 
 const ShoppingItemSchema = z.object({
   name: z.string().min(1),
-  quantity: z.number().positive(),
-  unit: z.string().min(1),
+  quantity: z.number().positive().optional(),
+  unit: z.string().trim().optional(),
   category: z.enum(["Produce", "Proteins", "Grains", "Dairy", "Pantry", "Beverages", "Manual", "Other"]).default("Other"),
   checked: z.boolean().default(false),
+  source: z.enum(["manual", "meal"]).optional(),
 });
 
 const UpsertShoppingListSchema = z.object({
@@ -80,41 +81,29 @@ router.get("/shopping/list", requireAuth, async (req, res) => {
     .limit(1);
 
   if (existing) {
+    const existingItems = (existing.items as ShoppingItem[]) ?? [];
+    const userAddedItems = existingItems.filter((item) =>
+      item.source === "manual" || item.source === "meal" || item.category === "Manual"
+    );
+    if (userAddedItems.length !== existingItems.length) {
+      const [cleaned] = await db
+        .update(shoppingListsTable)
+        .set({ items: userAddedItems, updated_at: new Date() })
+        .where(eq(shoppingListsTable.shopping_list_id, existing.shopping_list_id))
+        .returning();
+      res.json({ shopping_list: cleaned });
+      return;
+    }
     res.json({ shopping_list: existing });
     return;
   }
 
-  const weekMeals = await db
-    .select()
-    .from(mealsTable)
-    .where(and(
-      eq(mealsTable.user_id, user_id),
-      between(mealsTable.plan_date, weekStart, weekEnd)
-    ));
-
-  if (weekMeals.length === 0) {
-    res.json({
-      shopping_list: null,
-      message: "No meal plan found for this week. Generate a meal plan or add items manually.",
-      week_start: weekStart,
-      week_end: weekEnd,
-    });
-    return;
-  }
-
-  const allIngredients: Array<{ name: string; quantity: number; unit: string }> = [];
-  for (const meal of weekMeals) {
-    if (meal.ingredients) allIngredients.push(...meal.ingredients);
-  }
-
-  const items = buildItemsFromIngredients(allIngredients);
-
-  const [newList] = await db
-    .insert(shoppingListsTable)
-    .values({ user_id, list_date: listDate, items })
-    .returning();
-
-  res.status(201).json({ shopping_list: newList, generated: true, source_meal_count: weekMeals.length, week_start: weekStart, week_end: weekEnd });
+  res.json({
+    shopping_list: null,
+    message: "Your shopping list is empty. Add items manually or from a meal.",
+    week_start: weekStart,
+    week_end: weekEnd,
+  });
 });
 
 router.post("/shopping/list", requireAuth, async (req, res) => {

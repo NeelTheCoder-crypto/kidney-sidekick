@@ -2,3 +2,4 @@
 - [computeBaseRating signature](usda-rating.md) — only accepts { sodium_mg, potassium_mg, phosphorus_mg }; no calories/protein/fluid fields.
 - [USDA match quality](usda-match-quality.md) — token overlap alone selects transformed foods; favor name-leading matches and penalize unrequested processing terms.
 - [Expo keyboard handling](expo-keyboard-web.md) — direct keyboard-controller avoidance can blank web previews; use the project’s web-safe compatibility wrapper for full-page forms.
+- [Shopping list ownership](shopping-list-ownership.md) — shopping lists are user-built from manual entries or chosen meal ingredients, never auto-filled from the weekly plan.
