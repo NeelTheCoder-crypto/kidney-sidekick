@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { z } from "zod";
+import { z, ZodError } from "zod";
 import { db } from "@workspace/db";
 import { mealsTable, mealPreferenceLogsTable } from "@workspace/db";
 import { eq, desc, and, between, sql } from "drizzle-orm";
@@ -144,25 +144,44 @@ async function generateAcceptedMeal(
   requestedCuisine?: string
 ) {
   const avoidSet = new Set(avoidMealNames.map(normalizedMealName));
+  let retryFeedback: string | undefined;
   for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
       const [candidate] = await generateMealsWithAI(context, [mealType], {
         avoidMealNames,
-        regenerationFeedback,
+        regenerationFeedback: [regenerationFeedback, retryFeedback].filter(Boolean).join(" "),
         requestedCuisine,
       });
-      if (!candidate || candidate.meal_type !== mealType) continue;
-      if (!mealMatchesRequestedCuisine(candidate, requestedCuisine)) continue;
-      if (avoidSet.has(normalizedMealName(candidate.meal_name))) continue;
-      if (mealUsesExcludedFood(candidate, context.dietary_restrictions ?? [])) continue;
+      if (!candidate || candidate.meal_type !== mealType) {
+        retryFeedback = `Return exactly one ${mealType} meal with the required fields.`;
+        continue;
+      }
+      if (!mealMatchesRequestedCuisine(candidate, requestedCuisine)) {
+        retryFeedback = `The prior recipe was the wrong cuisine. Use exactly ${requestedCuisine}.`;
+        continue;
+      }
+      if (avoidSet.has(normalizedMealName(candidate.meal_name))) {
+        retryFeedback = "The prior dish was already used. Make a distinct meal.";
+        continue;
+      }
+      if (mealUsesExcludedFood(candidate, context.dietary_restrictions ?? [])) {
+        retryFeedback = "The prior recipe used an excluded food. Do not include excluded foods or their derivatives.";
+        continue;
+      }
       const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, candidate, context.thresholds);
-      if (checkedMeal.review_needed || warnings.length > 0) continue;
+      if (checkedMeal.review_needed || warnings.length > 0) {
+        retryFeedback = "The prior recipe exceeded a daily nutrient limit. Reduce its nutrients without changing the required cuisine or using excluded foods.";
+        continue;
+      }
       return candidate;
     } catch (error) {
       reqSafeLogGenerationRetry(mealType, attempt, error);
+      retryFeedback = error instanceof ZodError
+        ? `The prior JSON had invalid fields: ${error.issues.map((issue) => issue.path.join(".")).join(", ")}. Fill every required field with a valid nonempty value.`
+        : "The prior response could not be read as a complete meal. Return one complete valid JSON object.";
     }
   }
-  throw new Error(`${mealType} could not pass dietary validation`);
+  throw new Error(`${mealType} could not pass meal format and dietary validation`);
 }
 
 function reqSafeLogGenerationRetry(

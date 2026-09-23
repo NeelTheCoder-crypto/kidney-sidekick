@@ -7,7 +7,7 @@ import {
   normalizedMealName,
 } from "../routes/meals";
 import type { MealAIResult } from "../lib/ai";
-import { parseGeneratedMeal } from "../lib/ai";
+import { buildMealPrompt, parseGeneratedMeal } from "../lib/ai";
 import { assessPortionShare } from "../lib/makerChecker";
 
 function mealWith(...ingredients: string[]): MealAIResult {
@@ -33,6 +33,23 @@ describe("meal safety validation", () => {
     expect(() => parseGeneratedMeal(JSON.stringify({
       ...validMeal,
       ingredients: [{ name: "spice", quantity: "to taste", unit: "tsp" }],
+    }))).toThrow();
+  });
+
+  it("does not prompt the model to copy blank required strings or quantities", () => {
+    const prompt = buildMealPrompt("lunch", {
+      ckd_stage: 3,
+      weight_kg: 75,
+      comorbidities: [],
+      thresholds: { sodium_mg_max: 2000 },
+    }, { requestedCuisine: "Indian" });
+    expect(prompt).not.toContain('"meal_name":""');
+    expect(prompt).not.toContain('"unit":""');
+    expect(prompt).toContain("No empty strings");
+    expect(prompt).toContain('exactly "Indian"');
+    expect(() => parseGeneratedMeal(JSON.stringify({
+      ...mealWith("rice"),
+      ingredients: [{ name: "rice", quantity: 1, unit: "" }],
     }))).toThrow();
   });
 

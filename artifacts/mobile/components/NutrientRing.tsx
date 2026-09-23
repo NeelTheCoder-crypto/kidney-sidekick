@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, StyleSheet } from "react-native";
+import { View, Text, StyleSheet, Platform } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import Animated, {
   useAnimatedProps,
@@ -57,7 +57,7 @@ export function NutrientRing({
   return (
     <View style={styles.container}>
       <View style={{ width: size, height: size }}>
-        <Svg width={size} height={size}>
+        <Svg width={size} height={size} style={Platform.OS === "web" ? styles.webRingRotation : undefined}>
           <Circle
             cx={size / 2}
             cy={size / 2}
@@ -77,8 +77,8 @@ export function NutrientRing({
             strokeDasharray={circumference}
             animatedProps={animatedProps}
             strokeLinecap="round"
-            rotation="-90"
-            origin={`${size / 2}, ${size / 2}`}
+            rotation={Platform.OS === "web" ? undefined : -90}
+            origin={Platform.OS === "web" ? undefined : `${size / 2}, ${size / 2}`}
           />
         </Svg>
         <View style={[StyleSheet.absoluteFill, styles.centerContent]}>
@@ -93,6 +93,9 @@ export function NutrientRing({
 }
 
 const styles = StyleSheet.create({
+  webRingRotation: {
+    transform: [{ rotate: "-90deg" }],
+  },
   container: {
     alignItems: "center",
     gap: 4,

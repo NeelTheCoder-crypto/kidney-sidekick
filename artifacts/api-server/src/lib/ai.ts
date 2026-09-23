@@ -329,7 +329,7 @@ Return JSON with this exact structure:
   return JSON.parse(extractJSON(content)) as FoodCheckAIResult;
 }
 
-function buildMealPrompt(
+export function buildMealPrompt(
   mealType: "breakfast" | "lunch" | "dinner" | "snack",
   context: UserAIContext,
   options?: { avoidMealNames?: string[]; regenerationFeedback?: string; requestedCuisine?: string }
@@ -368,8 +368,8 @@ Meals already used this week or otherwise forbidden as near-duplicates: ${avoidN
 Reason the user rejected the prior meal: ${feedback}. Honor this request unless it conflicts with a medical limit or food exclusion.
 ${requestedCuisine ? `REQUIRED CUISINE: ${requestedCuisine}. The recipe must be a recognizable ${requestedCuisine} dish or a medically safe adaptation of one, use appropriate culinary flavors and techniques, and set cuisine_type to exactly "${requestedCuisine}". Do not substitute another cuisine.` : ""}
 Generate exactly 1 realistic CKD-safe ${mealType}. It must not duplicate or closely resemble an avoided meal. Prefer the user's cuisines, but vary cuisine, primary ingredient, cooking method, and texture across the week. Use specific ingredient quantities and verify every nutrient estimate before responding.
-Every ingredient quantity must be a JSON number greater than zero. Put units such as "tsp" in unit; never write unquoted values like to taste. Return a single complete JSON object with every field shown, no comments or trailing commas.
-Return only JSON: {"meal_name":"","meal_type":"${mealType}","cuisine_type":"","calories":0,"protein_g":0,"potassium_mg":0,"sodium_mg":0,"phosphorus_mg":0,"fluid_ml":0,"ingredients":[{"name":"","quantity":0,"unit":""}],"recipe_steps":[]}`;
+ Every ingredient quantity must be a JSON number greater than zero. Put units such as "tsp" in unit; never write unquoted values like to taste. For ingredients with no standard measure choose an actual measure such as "piece" or "pinch"; never leave unit blank.
+ Return exactly one JSON object with these fields: meal_name (descriptive nonempty string), meal_type ("${mealType}"), cuisine_type (${requestedCuisine ? `exactly "${requestedCuisine}"` : "nonempty cuisine name"}), calories, protein_g, potassium_mg, sodium_mg, phosphorus_mg, fluid_ml (nonnegative numbers), ingredients (nonempty array of objects with nonempty name, positive numeric quantity, nonempty unit), and recipe_steps (nonempty array of nonempty instruction strings). No empty strings, placeholder zero-quantity ingredients, comments, or trailing commas.`;
 }
 
 export async function generateMealsWithAI(
