@@ -7,6 +7,8 @@ import {
   normalizedMealName,
 } from "../routes/meals";
 import type { MealAIResult } from "../lib/ai";
+import { parseGeneratedMeal } from "../lib/ai";
+import { assessPortionShare } from "../lib/makerChecker";
 
 function mealWith(...ingredients: string[]): MealAIResult {
   return {
@@ -25,6 +27,26 @@ function mealWith(...ingredients: string[]): MealAIResult {
 }
 
 describe("meal safety validation", () => {
+  it("rejects malformed ingredient quantities instead of storing an unsafe plan", () => {
+    const validMeal = mealWith("cauliflower");
+    expect(parseGeneratedMeal(JSON.stringify(validMeal))).toMatchObject(validMeal);
+    expect(() => parseGeneratedMeal(JSON.stringify({
+      ...validMeal,
+      ingredients: [{ name: "spice", quantity: "to taste", unit: "tsp" }],
+    }))).toThrow();
+  });
+
+  it("rates a nutrient-heavy snack portion red even below the whole-day limit", () => {
+    const limits = { sodium_mg_max: 2000, potassium_mg_max: 2000 };
+    const portion = { calories: 130, sodium_mg: 1160, potassium_mg: 950 };
+    const rated = assessPortionShare(portion, limits);
+    expect(rated.rating).toBe("Red");
+    expect(rated.warnings).toEqual(expect.arrayContaining([
+      expect.stringContaining("58% of your daily sodium limit"),
+    ]));
+    expect(assessPortionShare({ ...portion, sodium_mg: 200, potassium_mg: 200 }, limits).rating).toBe("Green");
+    expect(assessPortionShare({ ...portion, sodium_mg: 760, potassium_mg: 200 }, limits).rating).toBe("Yellow");
+  });
   it("normalizes cosmetic meal-name differences for duplicate detection", () => {
     expect(normalizedMealName("  Herb-Roasted Chicken! ")).toBe("herb roasted chicken");
     expect(normalizedMealName("Herb roasted chicken")).toBe("herb roasted chicken");

@@ -1,5 +1,6 @@
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { lookupMealNutrients, computeBaseRating } from "./usda";
+import { z } from "zod";
 
 const AI_TIMEOUT_MS = 20_000;
 const RESTAURANT_TIMEOUT_MS = 10_000;
@@ -115,7 +116,8 @@ export async function callAI(
   prompt: string,
   systemPrompt: string,
   model = "gpt-4o-mini",
-  maxRetries = 2
+  maxRetries = 2,
+  jsonMode = false
 ): Promise<string> {
   let lastErr: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -125,6 +127,7 @@ export async function callAI(
       const raw = await openai.chat.completions.create(
         {
           model,
+           ...(jsonMode ? { response_format: { type: "json_object" as const } } : {}),
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: prompt },
@@ -227,6 +230,28 @@ export interface MealAIResult {
   fluid_ml: number;
   ingredients: Array<{ name: string; quantity: number; unit: string }>;
   recipe_steps: string[];
+}
+
+const GeneratedMealSchema = z.object({
+  meal_name: z.string().trim().min(1),
+  meal_type: z.enum(["breakfast", "lunch", "dinner", "snack"]),
+  cuisine_type: z.string().trim().min(1),
+  calories: z.number().finite().nonnegative(),
+  protein_g: z.number().finite().nonnegative(),
+  potassium_mg: z.number().finite().nonnegative(),
+  sodium_mg: z.number().finite().nonnegative(),
+  phosphorus_mg: z.number().finite().nonnegative(),
+  fluid_ml: z.number().finite().nonnegative(),
+  ingredients: z.array(z.object({
+    name: z.string().trim().min(1),
+    quantity: z.number().finite().positive(),
+    unit: z.string().trim().min(1),
+  })).min(1),
+  recipe_steps: z.array(z.string().trim().min(1)).min(1),
+});
+
+export function parseGeneratedMeal(content: string): MealAIResult {
+  return GeneratedMealSchema.parse(JSON.parse(extractJSON(content)));
 }
 
 export interface UserAIContext {
@@ -343,6 +368,7 @@ Meals already used this week or otherwise forbidden as near-duplicates: ${avoidN
 Reason the user rejected the prior meal: ${feedback}. Honor this request unless it conflicts with a medical limit or food exclusion.
 ${requestedCuisine ? `REQUIRED CUISINE: ${requestedCuisine}. The recipe must be a recognizable ${requestedCuisine} dish or a medically safe adaptation of one, use appropriate culinary flavors and techniques, and set cuisine_type to exactly "${requestedCuisine}". Do not substitute another cuisine.` : ""}
 Generate exactly 1 realistic CKD-safe ${mealType}. It must not duplicate or closely resemble an avoided meal. Prefer the user's cuisines, but vary cuisine, primary ingredient, cooking method, and texture across the week. Use specific ingredient quantities and verify every nutrient estimate before responding.
+Every ingredient quantity must be a JSON number greater than zero. Put units such as "tsp" in unit; never write unquoted values like to taste. Return a single complete JSON object with every field shown, no comments or trailing commas.
 Return only JSON: {"meal_name":"","meal_type":"${mealType}","cuisine_type":"","calories":0,"protein_g":0,"potassium_mg":0,"sodium_mg":0,"phosphorus_mg":0,"fluid_ml":0,"ingredients":[{"name":"","quantity":0,"unit":""}],"recipe_steps":[]}`;
 }
 
@@ -353,8 +379,8 @@ export async function generateMealsWithAI(
 ): Promise<MealAIResult[]> {
   const results: MealAIResult[] = [];
   for (const mealType of mealTypes) {
-    const content = await callAI(buildMealPrompt(mealType, context, options), MEAL_GEN_SYSTEM);
-    results.push(JSON.parse(extractJSON(content)) as MealAIResult);
+    const content = await callAI(buildMealPrompt(mealType, context, options), MEAL_GEN_SYSTEM, "gpt-4o-mini", 2, true);
+    results.push(parseGeneratedMeal(content));
   }
   return results;
 }

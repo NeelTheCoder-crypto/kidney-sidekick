@@ -8,6 +8,7 @@ type SafetyRating = "Green" | "Yellow" | "Red";
 type AuditAction = "displayed" | "adjusted" | "flagged";
 
 interface NutrientAmounts {
+  calories?: number | null;
   protein_g?: number | null;
   potassium_mg?: number | null;
   sodium_mg?: number | null;
@@ -35,6 +36,35 @@ export interface CheckerResult {
   review_needed: boolean;
 }
 
+export function assessPortionShare(
+  nutrients: NutrientAmounts,
+  thresholds: Thresholds,
+  mealType?: "breakfast" | "lunch" | "dinner" | "snack"
+): { rating: SafetyRating; warnings: string[] } {
+  let rating: SafetyRating = "Green";
+  const warnings: string[] = [];
+  // A small-calorie food is unlikely to be a full meal even when no meal slot was selected.
+  const snackSized = mealType === "snack" || (!mealType && nutrients.calories != null && nutrients.calories <= 200);
+  const limits = [
+    ["potassium", nutrients.potassium_mg, thresholds.potassium_mg_max],
+    ["sodium", nutrients.sodium_mg, thresholds.sodium_mg_max],
+    ["phosphorus", nutrients.phosphorus_mg, thresholds.phosphorus_mg_max],
+    ["protein", nutrients.protein_g, thresholds.protein_g_max],
+  ] as const;
+  for (const [label, amount, max] of limits) {
+    if (amount == null || !Number.isFinite(amount) || max == null || max <= 0) continue;
+    const share = amount / max;
+    if (share >= 0.5) {
+      rating = "Red";
+      warnings.push(`This portion alone uses ${Math.round(share * 100)}% of your daily ${label} limit${snackSized ? " for a snack-sized food" : ""}. Consider a smaller portion with your care team's guidance.`);
+    } else if (share >= 0.35) {
+      if (rating === "Green") rating = "Yellow";
+      warnings.push(`This portion alone uses ${Math.round(share * 100)}% of your daily ${label} limit.`);
+    }
+  }
+  return { rating, warnings };
+}
+
 function writeAuditLog(row: InsertAuditLog): void {
   db.insert(auditLogsTable).values(row).catch(() => {});
 }
@@ -53,7 +83,8 @@ export async function makerCheckerFoodCheck(
   makerNutrients: NutrientAmounts,
   thresholds: Thresholds,
   todayTotals: TodayTotals,
-  exclusionHit: boolean
+  exclusionHit: boolean,
+  mealType?: "breakfast" | "lunch" | "dinner" | "snack"
 ): Promise<CheckerResult> {
   const warnings: string[] = [];
   let finalRating: SafetyRating = makerRating;
@@ -77,6 +108,10 @@ export async function makerCheckerFoodCheck(
   };
 
   if (!exclusionHit) {
+    const portion = assessPortionShare(makerNutrients, thresholds, mealType);
+    warnings.push(...portion.warnings);
+    if (portion.rating === "Red") finalRating = "Red";
+    else if (portion.rating === "Yellow" && finalRating === "Green") finalRating = "Yellow";
     check("potassium", makerNutrients.potassium_mg, todayTotals.total_potassium_mg, thresholds.potassium_mg_max);
     check("sodium", makerNutrients.sodium_mg, todayTotals.total_sodium_mg, thresholds.sodium_mg_max);
     check("protein", makerNutrients.protein_g, todayTotals.total_protein_g, thresholds.protein_g_max);

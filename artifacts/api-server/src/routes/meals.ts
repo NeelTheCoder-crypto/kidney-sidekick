@@ -144,14 +144,14 @@ async function generateAcceptedMeal(
   requestedCuisine?: string
 ) {
   const avoidSet = new Set(avoidMealNames.map(normalizedMealName));
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
       const [candidate] = await generateMealsWithAI(context, [mealType], {
         avoidMealNames,
         regenerationFeedback,
         requestedCuisine,
       });
-      if (!candidate) continue;
+      if (!candidate || candidate.meal_type !== mealType) continue;
       if (!mealMatchesRequestedCuisine(candidate, requestedCuisine)) continue;
       if (avoidSet.has(normalizedMealName(candidate.meal_name))) continue;
       if (mealUsesExcludedFood(candidate, context.dietary_restrictions ?? [])) continue;

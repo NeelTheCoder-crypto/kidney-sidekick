@@ -170,6 +170,7 @@ router.post("/food/check", async (req, res) => {
       userId,
       resolution.base_rating,
       {
+        calories: nutrients.calories,
         protein_g: nutrients.protein_g,
         potassium_mg: nutrients.potassium_mg,
         sodium_mg: nutrients.sodium_mg,
@@ -177,7 +178,8 @@ router.post("/food/check", async (req, res) => {
       },
       thresholds,
       todayTotals,
-      false
+      false,
+      meal_type
     );
     finalRating = checkerResult.rating;
     warnings = checkerResult.warnings;
