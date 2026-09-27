@@ -110,6 +110,7 @@ describe("validated meal responses", () => {
     expect(res.status).toBe(200);
     expectValidResponse(GetMealsResponse, res.body);
     expect(res.body.meals).toEqual([]);
+    expect(res.body.meal_preferences).toEqual([]);
   });
 
   it("returns a valid response for POST /api/meals/preference", async () => {
@@ -133,6 +134,23 @@ describe("validated meal responses", () => {
     expectValidResponse(GetMealsResponse, res.body);
     expect(res.body.meals).toHaveLength(1);
     expect(res.body.meals[0].meal_id).toBe(mealId);
+    expect(res.body.meal_preferences).toContainEqual({ meal_id: mealId, liked: true });
+  });
+
+  it("returns the latest dislike even after a meal leaves favorites", async () => {
+    const disliked = await request(app)
+      .post("/api/meals/preference")
+      .set("Authorization", `Bearer ${authToken}`)
+      .send({ meal_id: mealId, liked: false });
+    expect(disliked.status).toBe(201);
+
+    const res = await request(app)
+      .get("/api/meals/favorites")
+      .set("Authorization", `Bearer ${authToken}`);
+    expect(res.status).toBe(200);
+    expectValidResponse(GetMealsResponse, res.body);
+    expect(res.body.meals).toEqual([]);
+    expect(res.body.meal_preferences).toContainEqual({ meal_id: mealId, liked: false });
   });
 
   it("requires user feedback before regenerating a meal", async () => {

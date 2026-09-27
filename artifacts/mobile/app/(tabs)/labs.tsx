@@ -283,6 +283,7 @@ function ManualEntryModal({
   onSubmit,
   loading,
   prefillDate,
+  error,
 }: {
   visible: boolean;
   colors: ReturnType<typeof useColors>;
@@ -290,6 +291,7 @@ function ManualEntryModal({
   onSubmit: (data: { lab_type: string; value: string; unit: string; lab_date: string }) => void;
   loading: boolean;
   prefillDate?: string;
+  error?: string;
 }) {
   const now = new Date();
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -297,6 +299,21 @@ function ManualEntryModal({
   const [value, setValue] = useState("");
   const [unit, setUnit] = useState(LAB_UNITS.potassium);
   const [labDate, setLabDate] = useState(prefillDate ?? todayStr);
+  const [showLabTypes, setShowLabTypes] = useState(false);
+
+  React.useEffect(() => {
+    if (!visible) return;
+    setValue("");
+    setLabType("potassium");
+    setUnit(LAB_UNITS.potassium);
+    setLabDate(prefillDate ?? todayStr);
+    setShowLabTypes(false);
+  }, [visible, prefillDate]);
+
+  const numericValue = Number(value.trim());
+  const validValue = value.trim() !== "" && Number.isFinite(numericValue) && numericValue >= 0;
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(labDate) && !Number.isNaN(Date.parse(`${labDate}T00:00:00Z`))
+    && new Date(`${labDate}T00:00:00Z`).toISOString().slice(0, 10) === labDate;
 
   const handleLabTypeChange = (lt: string) => {
     setLabType(lt);
@@ -319,39 +336,50 @@ function ManualEntryModal({
             </TouchableOpacity>
           </View>
 
-          <Text style={[manualStyles.label, { color: colors.mutedForeground }]}>Lab Type</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-            {MANUAL_LAB_TYPES.map((lt) => (
-              <TouchableOpacity
-                key={lt}
-                onPress={() => handleLabTypeChange(lt)}
-                style={[
-                  manualStyles.typeChip,
-                  {
-                    backgroundColor: labType === lt ? colors.primary : colors.muted,
-                    borderColor: labType === lt ? colors.primary : colors.border,
-                  },
-                ]}
-              >
-                <Text style={{ color: labType === lt ? "#fff" : colors.foreground, fontSize: 13, fontFamily: "Rubik_400Regular" }}>
-                  {LAB_DISPLAY_NAMES[lt] ?? lt}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-
-          <Text style={[manualStyles.label, { color: colors.mutedForeground }]}>Value</Text>
-          <View style={manualStyles.valueRow}>
-            <TextInput
-              value={value}
-              onChangeText={setValue}
-              keyboardType="decimal-pad"
-              placeholder="e.g. 4.5"
-              placeholderTextColor={colors.mutedForeground}
-              style={[manualStyles.valueInput, { backgroundColor: colors.muted, color: colors.foreground, borderColor: colors.border }]}
-            />
-            <Text style={[manualStyles.unitText, { color: colors.mutedForeground }]}>{unit}</Text>
-          </View>
+           <View style={manualStyles.entryRow}>
+             <View style={manualStyles.valueColumn}>
+               <Text style={[manualStyles.label, { color: colors.mutedForeground }]}>Value</Text>
+               <TextInput
+                 value={value}
+                 onChangeText={setValue}
+                 keyboardType="decimal-pad"
+                 placeholder="e.g. 4.5"
+                 accessibilityLabel="Lab value"
+                 placeholderTextColor={colors.mutedForeground}
+                 style={[manualStyles.valueInput, { backgroundColor: colors.muted, color: colors.foreground, borderColor: colors.border }]}
+               />
+               <Text style={[manualStyles.unitText, { color: colors.mutedForeground }]}>{unit}</Text>
+             </View>
+             <View style={manualStyles.typeColumn}>
+               <Text style={[manualStyles.label, { color: colors.mutedForeground }]}>Lab Type</Text>
+               <TouchableOpacity
+                 onPress={() => setShowLabTypes((open) => !open)}
+                 accessibilityRole="button"
+                 accessibilityLabel="Choose lab type"
+                 accessibilityState={{ expanded: showLabTypes }}
+                 style={[manualStyles.typeSelect, { backgroundColor: colors.muted, borderColor: colors.border }]}
+               >
+                 <Text numberOfLines={1} style={[manualStyles.typeSelectText, { color: colors.foreground }]}>{LAB_DISPLAY_NAMES[labType] ?? labType}</Text>
+                 <Feather name={showLabTypes ? "chevron-up" : "chevron-down"} size={16} color={colors.mutedForeground} />
+               </TouchableOpacity>
+             </View>
+           </View>
+           {showLabTypes && (
+             <ScrollView nestedScrollEnabled style={[manualStyles.typeOptions, { borderColor: colors.border }]} keyboardShouldPersistTaps="always">
+               {MANUAL_LAB_TYPES.map((lt) => (
+                 <TouchableOpacity
+                   key={lt}
+                   onPress={() => { handleLabTypeChange(lt); setShowLabTypes(false); }}
+                   accessibilityRole="button"
+                   accessibilityLabel={`Select ${LAB_DISPLAY_NAMES[lt] ?? lt}`}
+                   style={[manualStyles.typeOption, { backgroundColor: labType === lt ? colors.secondary : colors.card }]}
+                 >
+                   <Text style={{ color: colors.foreground, fontSize: 14, fontFamily: "Rubik_400Regular" }}>{LAB_DISPLAY_NAMES[lt] ?? lt}</Text>
+                   {labType === lt && <Feather name="check" size={16} color={colors.primary} />}
+                 </TouchableOpacity>
+               ))}
+             </ScrollView>
+           )}
 
           <Text style={[manualStyles.label, { color: colors.mutedForeground }]}>Date (YYYY-MM-DD)</Text>
           <TextInput
@@ -364,8 +392,8 @@ function ManualEntryModal({
 
           <TouchableOpacity
             onPress={() => onSubmit({ lab_type: labType, value, unit, lab_date: labDate })}
-            disabled={!value || loading}
-            style={[manualStyles.submitBtn, { backgroundColor: !value || loading ? colors.muted : colors.primary }]}
+             disabled={!validValue || !validDate || loading}
+             style={[manualStyles.submitBtn, { backgroundColor: !validValue || !validDate || loading ? colors.muted : colors.primary }]}
           >
             {loading ? (
               <ActivityIndicator size="small" color="#fff" />
@@ -373,6 +401,8 @@ function ManualEntryModal({
               <Text style={manualStyles.submitBtnText}>Save Lab Result</Text>
             )}
           </TouchableOpacity>
+           {error && <Text style={[manualStyles.formError, { color: colors.destructive }]}>{error}</Text>}
+           {!validDate && labDate.length > 0 && <Text style={[manualStyles.formError, { color: colors.destructive }]}>Enter a valid date (YYYY-MM-DD).</Text>}
         </KeyboardAwareScrollViewCompat>
       </View>
     </Modal>
@@ -754,10 +784,11 @@ export default function LabsScreen() {
       <ManualEntryModal
         visible={showManual}
         colors={colors}
-        onClose={() => setShowManual(false)}
+        onClose={() => { setShowManual(false); manualMutation.reset(); }}
         onSubmit={(data) => manualMutation.mutate(data)}
         loading={manualMutation.isPending}
         prefillDate={manualPrefillDate}
+        error={manualMutation.error?.message}
       />
     </View>
   );
@@ -863,10 +894,14 @@ const manualStyles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 20 },
   title: { fontSize: 18, fontFamily: "Rubik_700Bold" },
   label: { fontSize: 12, fontFamily: "Rubik_500Medium", marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.8 },
-  typeChip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, borderWidth: 1, marginRight: 8 },
-  valueRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 16 },
+  entryRow: { flexDirection: "row", gap: 12, marginBottom: 16 },
+  valueColumn: { flex: 1 },
+  typeColumn: { flex: 1.25 },
+  typeSelect: { flexDirection: "row", alignItems: "center", gap: 4, height: 48, borderRadius: 10, borderWidth: 1, paddingHorizontal: 10 },
+  typeSelectText: { flex: 1, fontSize: 14, fontFamily: "Rubik_400Regular" },
+  typeOptions: { maxHeight: 210, borderWidth: 1, borderRadius: 10, marginBottom: 16 },
+  typeOption: { minHeight: 42, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14 },
   valueInput: {
-    flex: 1,
     height: 48,
     borderRadius: 10,
     paddingHorizontal: 14,
@@ -874,7 +909,7 @@ const manualStyles = StyleSheet.create({
     fontFamily: "Rubik_400Regular",
     borderWidth: 1,
   },
-  unitText: { fontSize: 14, fontFamily: "Rubik_400Regular", minWidth: 60 },
+  unitText: { fontSize: 13, fontFamily: "Rubik_400Regular", marginTop: 4 },
   dateInput: {
     height: 48,
     borderRadius: 10,
@@ -886,6 +921,7 @@ const manualStyles = StyleSheet.create({
   },
   submitBtn: { height: 52, borderRadius: 14, alignItems: "center", justifyContent: "center" },
   submitBtnText: { color: "#fff", fontSize: 16, fontFamily: "Rubik_600SemiBold" },
+  formError: { fontSize: 13, fontFamily: "Rubik_400Regular", marginTop: 8 },
 });
 
 const bannerStyles = StyleSheet.create({

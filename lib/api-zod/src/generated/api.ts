@@ -572,6 +572,17 @@ export const GetMealsResponse = zod.object({
       })
       .describe("A meal in the user's meal plan"),
   ),
+  meal_preferences: zod
+    .array(
+      zod.object({
+        meal_id: zod.string().uuid(),
+        liked: zod.boolean(),
+      }),
+    )
+    .optional()
+    .describe(
+      "Latest recorded preference per meal; included in the favorites response.",
+    ),
   count: zod.number(),
   ai_generated: zod.boolean(),
   plan_date: zod.string(),

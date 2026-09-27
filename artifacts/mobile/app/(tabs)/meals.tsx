@@ -152,20 +152,24 @@ function MealCard({
   meal,
   colors,
   onPress,
-  onRegenerate,
   onSwap,
-  isRegenerating,
-  isLiked,
-  onUnlike,
+  preference,
+  onPreference,
+  isPreferencePending,
+  onLog,
+  isLogging,
+  isLogged,
 }: {
   meal: Meal;
   colors: ReturnType<typeof useColors>;
   onPress: () => void;
-  onRegenerate: () => void;
   onSwap?: () => void;
-  isRegenerating: boolean;
-  isLiked: boolean;
-  onUnlike?: () => void;
+  preference: boolean | null;
+  onPreference: (liked: boolean) => void;
+  isPreferencePending: boolean;
+  onLog?: () => void;
+  isLogging?: boolean;
+  isLogged?: boolean;
 }) {
   const cfg = MEAL_TYPE_CONFIG[meal.meal_type];
   return (
@@ -180,30 +184,26 @@ function MealCard({
           <Text style={[mcStyles.typeLabel, { color: cfg.color }]}>{cfg.label}</Text>
         </View>
         <View style={mcStyles.headerRight}>
-          {isLiked && (
-            onUnlike ? (
-              <TouchableOpacity
-                onPress={(event) => {
-                  event.stopPropagation();
-                  onUnlike();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={`Remove ${meal.meal_name} from favorites`}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Feather name="heart" size={18} color="#ef4444" />
-              </TouchableOpacity>
-            ) : (
-              <Feather name="heart" size={16} color="#ef4444" />
-            )
-          )}
-          {isRegenerating ? (
-            <ActivityIndicator size="small" color={colors.primary} />
-          ) : (
-            <TouchableOpacity onPress={onRegenerate} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Feather name="refresh-cw" size={16} color={colors.mutedForeground} />
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity
+            onPress={(event) => { event.stopPropagation(); onPreference(preference === true ? false : true); }}
+            disabled={isPreferencePending}
+            accessibilityRole="button"
+            accessibilityLabel={`${preference === true ? "Remove" : "Favorite"} ${meal.meal_name}${preference === true ? " from favorites" : ""}`}
+            accessibilityState={{ selected: preference === true, disabled: isPreferencePending }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Feather name="heart" size={19} color={preference === true ? colors.destructive : colors.mutedForeground} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={(event) => { event.stopPropagation(); onPreference(false); }}
+            disabled={isPreferencePending}
+            accessibilityRole="button"
+            accessibilityLabel={`${preference === false ? "Disliked" : "Dislike"} ${meal.meal_name}`}
+            accessibilityState={{ selected: preference === false, disabled: isPreferencePending }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Feather name="thumbs-down" size={19} color={preference === false ? colors.primary : colors.mutedForeground} />
+          </TouchableOpacity>
         </View>
       </View>
       <Text style={[mcStyles.name, { color: colors.foreground }]} numberOfLines={2}>{meal.meal_name}</Text>
@@ -222,9 +222,21 @@ function MealCard({
         )}
         <View style={mcStyles.footerActions}>
           {onSwap && (
-            <TouchableOpacity onPress={onSwap} style={[mcStyles.swapBtn, { borderColor: colors.border }]}>
+            <TouchableOpacity onPress={(event) => { event.stopPropagation(); onSwap(); }} style={[mcStyles.swapBtn, { borderColor: colors.border }]}>
               <Feather name="shuffle" size={13} color={colors.mutedForeground} />
               <Text style={[mcStyles.swapBtnText, { color: colors.mutedForeground }]}>Swap</Text>
+            </TouchableOpacity>
+          )}
+          {onLog && (
+            <TouchableOpacity
+              onPress={(event) => { event.stopPropagation(); onLog(); }}
+              disabled={isLogging || isLogged}
+              accessibilityRole="button"
+              accessibilityLabel={`${isLogged ? "Logged" : "Log"} ${meal.meal_name}`}
+              style={[mcStyles.swapBtn, { borderColor: isLogged ? colors.success : colors.primary }]}
+            >
+              {isLogging ? <ActivityIndicator size="small" color={colors.primary} /> : <Feather name={isLogged ? "check" : "plus-circle"} size={13} color={isLogged ? colors.success : colors.primary} />}
+              <Text style={[mcStyles.swapBtnText, { color: isLogged ? colors.success : colors.primary }]}>{isLogged ? "Logged" : "Log Meal"}</Text>
             </TouchableOpacity>
           )}
           <Text style={[mcStyles.viewDetail, { color: colors.primary }]}>View Recipe →</Text>
@@ -242,12 +254,12 @@ const mcStyles = StyleSheet.create({
   name: { fontSize: 16, fontFamily: "Rubik_600SemiBold", marginBottom: 4, lineHeight: 22 },
   cuisine: { fontSize: 13, fontFamily: "Rubik_400Regular", marginBottom: 8, fontStyle: "italic" },
   nutrients: { flexDirection: "row", flexWrap: "wrap", marginBottom: 8 },
-  footer: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  footerActions: { flexDirection: "row", alignItems: "center", gap: 12 },
+  footer: { gap: 8 },
+  footerActions: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
   swapBtn: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
   swapBtnText: { fontSize: 12, fontFamily: "Rubik_500Medium" },
   cal: { fontSize: 13, fontFamily: "Rubik_400Regular" },
-  viewDetail: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
+  viewDetail: { fontSize: 13, fontFamily: "Rubik_600SemiBold", marginLeft: "auto" },
 });
 
 function RecipeDetailModal({
@@ -258,6 +270,7 @@ function RecipeDetailModal({
   initialLiked,
   onPreferenceChange,
   onAddIngredient,
+  onRegenerate,
 }: {
   meal: Meal | null;
   visible: boolean;
@@ -266,6 +279,7 @@ function RecipeDetailModal({
   initialLiked: boolean | null;
   onPreferenceChange: (mealId: string, liked: boolean) => void;
   onAddIngredient: (ingredient: Ingredient) => Promise<void>;
+  onRegenerate: () => void;
 }) {
   const [liked, setLiked] = useState<boolean | null>(initialLiked);
   const [qaMessages, setQaMessages] = useState<{ role: "user" | "ai"; text: string }[]>([]);
@@ -283,11 +297,16 @@ function RecipeDetailModal({
     onSuccess: (_, vars) => {
       onPreferenceChange(vars.meal_id, vars.liked);
     },
+    onError: () => {
+      setLiked(initialLiked);
+      Alert.alert("Couldn’t save preference", "Please try again.");
+    },
   });
 
   const handlePref = (l: boolean) => {
     if (!meal) return;
-    const nextLiked = liked === l ? false : l;
+    if (liked === l || prefMutation.isPending) return;
+    const nextLiked = l;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setLiked(nextLiked);
     prefMutation.mutate({ meal_id: meal.meal_id, liked: nextLiked });
@@ -446,6 +465,16 @@ function RecipeDetailModal({
               ))}
             </View>
           )}
+
+          <TouchableOpacity
+            style={[rdStyles.qaToggle, { backgroundColor: colors.card, borderColor: colors.border }]}
+            onPress={onRegenerate}
+            accessibilityRole="button"
+            accessibilityLabel={`Regenerate ${meal.meal_name}`}
+          >
+            <Feather name="refresh-cw" size={18} color={colors.primary} />
+            <Text style={[rdStyles.qaToggleText, { color: colors.primary }]}>Regenerate meal</Text>
+          </TouchableOpacity>
 
           <TouchableOpacity
             style={[rdStyles.qaToggle, { backgroundColor: colors.card, borderColor: colors.border }]}
@@ -803,8 +832,8 @@ export default function MealsScreen() {
   const [showRecipeDetail, setShowRecipeDetail] = useState(false);
   const [swapMeal, setSwapMeal] = useState<Meal | null>(null);
   const [showSwap, setShowSwap] = useState(false);
-  const [regeneratingIds, setRegeneratingIds] = useState<Set<string>>(new Set());
   const [regenerateMeal, setRegenerateMeal] = useState<Meal | null>(null);
+  const [justLogged, setJustLogged] = useState<Set<string>>(new Set());
 
   const [addShoppingItem, setAddShoppingItem] = useState("");
   const [addShoppingAmount, setAddShoppingAmount] = useState("");
@@ -840,8 +869,75 @@ export default function MealsScreen() {
 
   const favoritesQuery = useQuery({
     queryKey: ["meals-favorites"],
-    queryFn: () => apiFetch<{ meals: Meal[] }>("/api/meals/favorites"),
+    queryFn: () => apiFetch<{ meals: Meal[]; meal_preferences?: Array<{ meal_id: string; liked: boolean }> }>("/api/meals/favorites"),
     staleTime: 60 * 1000,
+  });
+
+  const dailyLogQuery = useQuery({
+    queryKey: ["meal-plan-daily-log", selectedDate],
+    queryFn: () => apiFetch<{ logs: Array<{ foods: Array<{ food_name: string; meal_type: string; serving_label: string | null }> }> }>(`/api/logs/daily?date=${selectedDate}`),
+    enabled: activeTab === "plan",
+  });
+
+  const preferenceMutation = useMutation({
+    mutationFn: ({ meal, liked }: { meal: Meal; liked: boolean }) =>
+      apiFetch("/api/meals/preference", { method: "POST", body: JSON.stringify({ meal_id: meal.meal_id, liked }) }),
+    onMutate: async ({ meal, liked }) => {
+      await queryClient.cancelQueries({ queryKey: ["meals-favorites"] });
+      const previous = queryClient.getQueryData<{ meals: Meal[]; meal_preferences?: Array<{ meal_id: string; liked: boolean }> }>(["meals-favorites"]);
+      queryClient.setQueryData(["meals-favorites"], {
+        ...previous,
+        meals: liked
+          ? [...(previous?.meals ?? []).filter((m) => m.meal_id !== meal.meal_id), meal]
+          : (previous?.meals ?? []).filter((m) => m.meal_id !== meal.meal_id),
+        meal_preferences: [
+          ...(previous?.meal_preferences ?? []).filter((p) => p.meal_id !== meal.meal_id),
+          { meal_id: meal.meal_id, liked },
+        ],
+      });
+      return { previous };
+    },
+    onError: (_error, _vars, context) => {
+      if (context?.previous) queryClient.setQueryData(["meals-favorites"], context.previous);
+      Alert.alert("Couldn’t save preference", "Please try again.");
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["meals-favorites"] }),
+  });
+
+  const logMealMutation = useMutation({
+    mutationFn: async ({ meal, date }: { meal: Meal; date: string }) => {
+      const nutrients = [meal.calories, meal.protein_g, meal.potassium_mg, meal.sodium_mg, meal.phosphorus_mg];
+      if (nutrients.some((n) => typeof n !== "number" || !Number.isFinite(n) || n < 0)) {
+        throw new Error("This meal has incomplete nutrition information and cannot be logged.");
+      }
+      return apiFetch("/api/logs/daily", {
+        method: "POST",
+        body: JSON.stringify({
+          log_date: date,
+          foods: [{
+            meal_type: meal.meal_type,
+            food_name: meal.meal_name,
+            servings: 1,
+            serving_label: "1 planned serving",
+            calories: meal.calories,
+            protein_g: meal.protein_g,
+            potassium_mg: meal.potassium_mg,
+            sodium_mg: meal.sodium_mg,
+            phosphorus_mg: meal.phosphorus_mg,
+            ...(meal.fluid_ml != null ? { fluid_ml: meal.fluid_ml } : {}),
+          }],
+        }),
+      });
+    },
+    onSuccess: (_response, { meal, date }) => {
+      setJustLogged((previous) => new Set(previous).add(`${date}:${meal.meal_id}`));
+      queryClient.invalidateQueries({ queryKey: ["meal-plan-daily-log", date] });
+      queryClient.invalidateQueries({ queryKey: ["/api/logs/daily"] });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    },
+    onError: (error: Error) => {
+      Alert.alert("Couldn’t log meal", error.message || "Please try again.");
+    },
   });
 
   const shoppingQuery = useQuery({
@@ -943,21 +1039,11 @@ export default function MealsScreen() {
   const regenerateMutation = useMutation({
     mutationFn: ({ meal_id, feedback }: { meal_id: string; feedback: string }) =>
       apiFetch<{ meal: Meal }>(`/api/meals/${meal_id}/regenerate`, { method: "POST", body: JSON.stringify({ feedback }) }),
-    onMutate: ({ meal_id }) => {
-      setRegeneratingIds((prev) => new Set([...prev, meal_id]));
-    },
     onSuccess: (data, { meal_id }) => {
       const newMeal = data.meal;
       replaceMealInCaches(meal_id, newMeal);
       queryClient.invalidateQueries({ queryKey: ["meals-favorites"] });
       setRegenerateMeal(null);
-    },
-    onSettled: (_, __, { meal_id }) => {
-      setRegeneratingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(meal_id);
-        return next;
-      });
     },
   });
 
@@ -982,9 +1068,15 @@ export default function MealsScreen() {
   const favorites = favoritesQuery.data?.meals ?? [];
   const shoppingList = shoppingQuery.data?.shopping_list;
 
-  const likedIds = React.useMemo(
-    () => new Set(favorites.map((f) => f.meal_id)),
-    [favorites]
+  const preferenceById = React.useMemo(
+    () => new Map(favoritesQuery.data?.meal_preferences?.map(({ meal_id, liked }) => [meal_id, liked] as const) ?? []),
+    [favoritesQuery.data?.meal_preferences]
+  );
+  const loggedMeals = React.useMemo(
+    () => new Set(dailyLogQuery.data?.logs.flatMap((log) => log.foods
+      .filter((food) => food.serving_label === "1 planned serving")
+      .map((food) => `${food.meal_type}:${food.food_name}`)) ?? []),
+    [dailyLogQuery.data]
   );
 
   const mealsByType = React.useMemo(() => {
@@ -1014,28 +1106,6 @@ export default function MealsScreen() {
     },
     [queryClient]
   );
-
-  const unlikeFavoriteMutation = useMutation({
-    mutationFn: (meal_id: string) =>
-      apiFetch("/api/meals/preference", {
-        method: "POST",
-        body: JSON.stringify({ meal_id, liked: false }),
-      }),
-    onMutate: async (mealId) => {
-      await queryClient.cancelQueries({ queryKey: ["meals-favorites"] });
-      const previous = queryClient.getQueryData<{ meals: Meal[] }>(["meals-favorites"]);
-      queryClient.setQueryData<{ meals: Meal[] }>(["meals-favorites"], (current) => ({
-        ...(current ?? { meals: [] }),
-        meals: (current?.meals ?? []).filter((meal) => meal.meal_id !== mealId),
-      }));
-      return { previous };
-    },
-    onError: (_error, _mealId, context) => {
-      if (context?.previous) queryClient.setQueryData(["meals-favorites"], context.previous);
-      Alert.alert("Couldn’t remove favorite", "Please try again.");
-    },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["meals-favorites"] }),
-  });
 
   const swapWithFavoriteMutation = useMutation({
     mutationFn: ({ old_meal_id, replacement_meal_id, date }: { old_meal_id: string; replacement_meal_id: string; date: string }) =>
@@ -1071,7 +1141,7 @@ export default function MealsScreen() {
     setShowRecipeDetail(true);
   };
 
-  const selectedMealLiked = selectedMeal ? (likedIds.has(selectedMeal.meal_id) ? true : null) : null;
+  const selectedMealLiked = selectedMeal ? (preferenceById.get(selectedMeal.meal_id) ?? null) : null;
 
   const submitShoppingItem = () => {
     const name = addShoppingItem.trim();
@@ -1239,10 +1309,13 @@ export default function MealsScreen() {
                     meal={meal}
                     colors={colors}
                     onPress={() => openRecipe(meal)}
-                    onRegenerate={() => setRegenerateMeal(meal)}
                     onSwap={() => { setSwapMeal(meal); setShowSwap(true); }}
-                    isRegenerating={regeneratingIds.has(meal.meal_id)}
-                    isLiked={likedIds.has(meal.meal_id)}
+                    preference={preferenceById.get(meal.meal_id) ?? null}
+                    onPreference={(liked) => preferenceMutation.mutate({ meal, liked })}
+                    isPreferencePending={preferenceMutation.isPending && preferenceMutation.variables?.meal.meal_id === meal.meal_id}
+                    onLog={() => logMealMutation.mutate({ meal, date: selectedDate })}
+                    isLogging={logMealMutation.isPending && logMealMutation.variables?.meal.meal_id === meal.meal_id}
+                    isLogged={justLogged.has(`${selectedDate}:${meal.meal_id}`) || loggedMeals.has(`${meal.meal_type}:${meal.meal_name}`)}
                   />
                 ));
               })
@@ -1270,10 +1343,9 @@ export default function MealsScreen() {
                   meal={meal}
                   colors={colors}
                   onPress={() => openRecipe(meal)}
-                  onRegenerate={() => setRegenerateMeal(meal)}
-                  onUnlike={() => unlikeFavoriteMutation.mutate(meal.meal_id)}
-                  isRegenerating={regeneratingIds.has(meal.meal_id)}
-                  isLiked={true}
+                  preference={preferenceById.get(meal.meal_id) ?? true}
+                  onPreference={(liked) => preferenceMutation.mutate({ meal, liked })}
+                  isPreferencePending={preferenceMutation.isPending && preferenceMutation.variables?.meal.meal_id === meal.meal_id}
                 />
               ))
             )}
@@ -1393,6 +1465,10 @@ export default function MealsScreen() {
         colors={colors}
         initialLiked={selectedMealLiked}
         onPreferenceChange={handlePreferenceChange}
+        onRegenerate={() => {
+          setShowRecipeDetail(false);
+          if (selectedMeal) setRegenerateMeal(selectedMeal);
+        }}
         onAddIngredient={async (ingredient) => {
           await addShoppingMutation.mutateAsync(shoppingItemFromIngredient(ingredient));
         }}

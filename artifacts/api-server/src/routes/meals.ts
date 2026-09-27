@@ -448,6 +448,7 @@ router.get("/meals/favorites", requireAuth, async (req, res) => {
 
   validateAndRespond(req, res, GetMealsResponseSchema, {
     meals: favorites,
+    meal_preferences: Array.from(latestByMeal.values()).map(({ meal, liked }) => ({ meal_id: meal.meal_id, liked })),
     count: favorites.length,
     ai_generated: false,
     plan_date: new Date().toISOString().slice(0, 10),

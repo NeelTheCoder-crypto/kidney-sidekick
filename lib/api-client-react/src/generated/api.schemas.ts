@@ -483,8 +483,15 @@ export interface MealPreferenceLog {
   timestamp: string;
 }
 
+export interface MealPreferenceSummary {
+  meal_id: string;
+  liked: boolean;
+}
+
 export interface GetMealsResponse {
   meals: Meal[];
+  /** Latest recorded preference per meal; included in the favorites response. */
+  meal_preferences?: MealPreferenceSummary[];
   count: number;
   ai_generated: boolean;
   plan_date: string;

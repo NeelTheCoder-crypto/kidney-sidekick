@@ -1298,6 +1298,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Meal"
+        meal_preferences:
+          type: array
+          description: Latest recorded preference per meal; included in the favorites response.
+          items:
+            $ref: "#/components/schemas/MealPreferenceSummary"
         count:
           type: integer
         ai_generated:
@@ -1309,6 +1314,17 @@ components:
         - count
         - ai_generated
         - plan_date
+    MealPreferenceSummary:
+      type: object
+      properties:
+        meal_id:
+          type: string
+          format: uuid
+        liked:
+          type: boolean
+      required:
+        - meal_id
+        - liked
     CreateMealRequest:
       type: object
       properties:

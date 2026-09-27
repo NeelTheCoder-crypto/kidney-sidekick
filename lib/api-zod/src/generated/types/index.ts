@@ -78,6 +78,7 @@ export * from "./mealOptimizationResponseMealSlot";
 export * from "./mealPreferenceLog";
 export * from "./mealPreferenceRequest";
 export * from "./mealPreferenceResponse";
+export * from "./mealPreferenceSummary";
 export * from "./mealRegenerationInput";
 export * from "./mealWeekInput";
 export * from "./mealWeekResponse";
