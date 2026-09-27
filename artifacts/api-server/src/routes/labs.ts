@@ -87,7 +87,7 @@ async function storeLabEntry(
     .select({ value: labReportsTable.value })
     .from(labReportsTable)
     .where(and(eq(labReportsTable.user_id, user_id), eq(labReportsTable.lab_type, key)))
-    .orderBy(desc(labReportsTable.lab_date))
+    .orderBy(desc(labReportsTable.lab_date), desc(labReportsTable.upload_date), desc(labReportsTable.lab_report_id))
     .limit(10);
 
   const previousValues = previousLabs.map((l) => l.value);
@@ -290,13 +290,13 @@ router.get("/labs/trends", requireAuth, async (req, res) => {
       .select()
       .from(labReportsTable)
       .where(and(eq(labReportsTable.user_id, user_id), eq(labReportsTable.lab_type, lab_type.toLowerCase())))
-      .orderBy(desc(labReportsTable.lab_date));
+      .orderBy(desc(labReportsTable.lab_date), desc(labReportsTable.upload_date), desc(labReportsTable.lab_report_id));
   } else {
     labs = await db
       .select()
       .from(labReportsTable)
       .where(eq(labReportsTable.user_id, user_id))
-      .orderBy(desc(labReportsTable.lab_date));
+      .orderBy(desc(labReportsTable.lab_date), desc(labReportsTable.upload_date), desc(labReportsTable.lab_report_id));
   }
 
   const groupedByType: Record<string, typeof labs> = {};
@@ -340,7 +340,7 @@ router.get("/labs/interpretation", requireAuth, async (req, res) => {
     .select()
     .from(labReportsTable)
     .where(and(eq(labReportsTable.user_id, user_id), eq(labReportsTable.lab_type, lab_type.toLowerCase())))
-    .orderBy(desc(labReportsTable.lab_date))
+    .orderBy(desc(labReportsTable.lab_date), desc(labReportsTable.upload_date), desc(labReportsTable.lab_report_id))
     .limit(5);
 
   if (entries.length === 0) {

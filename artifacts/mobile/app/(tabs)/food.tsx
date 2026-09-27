@@ -15,7 +15,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useMutation } from "@tanstack/react-query";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useColors } from "@/hooks/useColors";
 import { apiFetch } from "@/lib/apiClient";
 import { FoodResultCard, type FoodCheckResult } from "@/components/FoodResultCard";
@@ -24,33 +23,9 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useAuth } from "@/contexts/AuthContext";
 import { MealOptimizationCard, type MealOptimizationResult } from "@/components/MealOptimizationCard";
 
-const RECENTS_KEY = "@food_recents";
-const MAX_RECENTS = 10;
-
-async function loadRecents(): Promise<string[]> {
-  try {
-    const raw = await AsyncStorage.getItem(RECENTS_KEY);
-    return raw ? (JSON.parse(raw) as string[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-async function saveRecent(food: string): Promise<string[]> {
-  try {
-    const existing = await loadRecents();
-    const deduped = [food, ...existing.filter((f) => f.toLowerCase() !== food.toLowerCase())];
-    const trimmed = deduped.slice(0, MAX_RECENTS);
-    await AsyncStorage.setItem(RECENTS_KEY, JSON.stringify(trimmed));
-    return trimmed;
-  } catch {
-    return [];
-  }
-}
-
 type Mode = "food" | "restaurant";
 
-const RECENT_SUGGESTIONS = [
+const FOOD_SUGGESTIONS = [
   "Apple", "Chicken", "White rice", "Banana", "Spinach",
   "Salmon", "Egg white", "Potato", "Avocado",
 ];
@@ -111,11 +86,6 @@ export default function FoodCheckerScreen() {
   const [servings, setServings] = React.useState(1);
   // Bound to the result of a specific check — cleared whenever a non-prefill check runs.
   const [activeServingLabel, setActiveServingLabel] = React.useState<string | null>(null);
-  const [recentFoods, setRecentFoods] = React.useState<string[]>([]);
-
-  React.useEffect(() => {
-    loadRecents().then(setRecentFoods);
-  }, []);
 
   // Fire a fresh check each time log.tsx (or any screen) navigates here with a new prefill_ts.
   // prefill_ts is a Date.now() stamp added by the caller, so every distinct tap produces a
@@ -242,7 +212,6 @@ export default function FoodCheckerScreen() {
           ? Haptics.NotificationFeedbackType.Warning
           : Haptics.NotificationFeedbackType.Error
       );
-      saveRecent(variables.food_name).then(setRecentFoods);
       fireOptimization(data);
     },
   });
@@ -640,7 +609,7 @@ export default function FoodCheckerScreen() {
           <View style={styles.compactSuggestions}>
             <Text style={[styles.compactSuggestionsLabel, { color: colors.mutedForeground }]}>Or try:</Text>
             <View style={styles.compactChips}>
-              {RECENT_SUGGESTIONS.slice(0, 4).map((s) => (
+              {FOOD_SUGGESTIONS.slice(0, 4).map((s) => (
                 <TouchableOpacity
                   key={s}
                   style={[styles.suggestionChip, { backgroundColor: colors.card, borderColor: colors.border }]}
@@ -672,29 +641,9 @@ export default function FoodCheckerScreen() {
 
         {!result && !isBusy && !isError && mode === "food" && (
           <View style={styles.suggestionsSection}>
-            {recentFoods.length > 0 && (
-              <View style={{ marginBottom: 16 }}>
-                <View style={styles.recentHeader}>
-                  <Feather name="clock" size={13} color={colors.mutedForeground} />
-                  <Text style={[styles.suggestionsLabel, { color: colors.mutedForeground, marginBottom: 0 }]}>Recent:</Text>
-                </View>
-                <View style={[styles.suggestions, { marginTop: 8 }]}>
-                  {recentFoods.map((f) => (
-                    <TouchableOpacity
-                      key={f}
-                      style={[styles.recentChip, { backgroundColor: colors.secondary, borderColor: colors.border }]}
-                      onPress={() => handleSuggestion(f)}
-                    >
-                      <Feather name="rotate-ccw" size={11} color={colors.primary} />
-                      <Text style={[styles.suggestionText, { color: colors.foreground }]}>{f}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </View>
-            )}
             <Text style={[styles.suggestionsLabel, { color: colors.mutedForeground }]}>Try these foods:</Text>
             <View style={styles.suggestions}>
-              {RECENT_SUGGESTIONS.map((s) => (
+              {FOOD_SUGGESTIONS.map((s) => (
                 <TouchableOpacity
                   key={s}
                   style={[styles.suggestionChip, { backgroundColor: colors.card, borderColor: colors.border }]}
@@ -789,6 +738,4 @@ const styles = StyleSheet.create({
   compactSuggestions: { marginBottom: 8 },
   compactSuggestionsLabel: { fontSize: 12, fontFamily: "Rubik_500Medium", marginBottom: 8 },
   compactChips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  recentHeader: { flexDirection: "row", alignItems: "center", gap: 5 },
-  recentChip: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
 });

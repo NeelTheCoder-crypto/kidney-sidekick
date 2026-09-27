@@ -276,6 +276,9 @@ function LabAccordion({
   );
 }
 
+type ManualLabEntry = { lab_type: string; value: string; unit: string; lab_date: string };
+type ManualSaveResult = { savedTypes: string[]; failedTypes: string[] };
+
 function ManualEntryModal({
   visible,
   colors,
@@ -283,41 +286,59 @@ function ManualEntryModal({
   onSubmit,
   loading,
   prefillDate,
-  error,
 }: {
   visible: boolean;
   colors: ReturnType<typeof useColors>;
   onClose: () => void;
-  onSubmit: (data: { lab_type: string; value: string; unit: string; lab_date: string }) => void;
+  onSubmit: (data: ManualLabEntry[]) => Promise<ManualSaveResult>;
   loading: boolean;
   prefillDate?: string;
-  error?: string;
 }) {
   const now = new Date();
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  const [labType, setLabType] = useState("potassium");
-  const [value, setValue] = useState("");
-  const [unit, setUnit] = useState(LAB_UNITS.potassium);
+  const [values, setValues] = useState<Record<string, string>>({});
   const [labDate, setLabDate] = useState(prefillDate ?? todayStr);
-  const [showLabTypes, setShowLabTypes] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   React.useEffect(() => {
     if (!visible) return;
-    setValue("");
-    setLabType("potassium");
-    setUnit(LAB_UNITS.potassium);
+    setValues({});
     setLabDate(prefillDate ?? todayStr);
-    setShowLabTypes(false);
+    setSaveError(null);
   }, [visible, prefillDate]);
 
-  const numericValue = Number(value.trim());
-  const validValue = value.trim() !== "" && Number.isFinite(numericValue) && numericValue >= 0;
+  const filledTypes = MANUAL_LAB_TYPES.filter((type) => values[type]?.trim());
+  const validValues = filledTypes.every((type) => {
+    const value = Number(values[type].trim());
+    return Number.isFinite(value) && value > 0;
+  });
   const validDate = /^\d{4}-\d{2}-\d{2}$/.test(labDate) && !Number.isNaN(Date.parse(`${labDate}T00:00:00Z`))
     && new Date(`${labDate}T00:00:00Z`).toISOString().slice(0, 10) === labDate;
 
-  const handleLabTypeChange = (lt: string) => {
-    setLabType(lt);
-    setUnit(LAB_UNITS[lt] ?? "");
+  const handleSubmit = async () => {
+    if (!filledTypes.length || !validValues || !validDate || loading) return;
+    setSaveError(null);
+    const entries = filledTypes.map((type) => ({
+      lab_type: type,
+      value: values[type].trim(),
+      unit: LAB_UNITS[type],
+      lab_date: labDate,
+    }));
+    try {
+      const { savedTypes, failedTypes } = await onSubmit(entries);
+      if (failedTypes.length) {
+        setValues((current) => {
+          const next = { ...current };
+          savedTypes.forEach((type) => delete next[type]);
+          return next;
+        });
+        setSaveError(`Couldn’t save ${failedTypes.map((type) => LAB_DISPLAY_NAMES[type] ?? type).join(", ")}. Other results were saved. Please try again.`);
+      } else {
+        onClose();
+      }
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Couldn’t save lab results. Please try again.");
+    }
   };
 
   return (
@@ -330,79 +351,61 @@ function ManualEntryModal({
           keyboardShouldPersistTaps="handled"
         >
           <View style={manualStyles.header}>
-            <Text style={[manualStyles.title, { color: colors.foreground }]}>Enter Lab Value</Text>
-            <TouchableOpacity onPress={onClose}>
+            <Text style={[manualStyles.title, { color: colors.foreground }]}>Enter Lab Results</Text>
+            <TouchableOpacity onPress={onClose} disabled={loading} accessibilityRole="button" accessibilityLabel="Close manual lab entry">
               <Feather name="x" size={22} color={colors.mutedForeground} />
             </TouchableOpacity>
           </View>
 
-           <View style={manualStyles.entryRow}>
-             <View style={manualStyles.valueColumn}>
-               <Text style={[manualStyles.label, { color: colors.mutedForeground }]}>Value</Text>
-               <TextInput
-                 value={value}
-                 onChangeText={setValue}
-                 keyboardType="decimal-pad"
-                 placeholder="e.g. 4.5"
-                 accessibilityLabel="Lab value"
-                 placeholderTextColor={colors.mutedForeground}
-                 style={[manualStyles.valueInput, { backgroundColor: colors.muted, color: colors.foreground, borderColor: colors.border }]}
-               />
-               <Text style={[manualStyles.unitText, { color: colors.mutedForeground }]}>{unit}</Text>
-             </View>
-             <View style={manualStyles.typeColumn}>
-               <Text style={[manualStyles.label, { color: colors.mutedForeground }]}>Lab Type</Text>
-               <TouchableOpacity
-                 onPress={() => setShowLabTypes((open) => !open)}
-                 accessibilityRole="button"
-                 accessibilityLabel="Choose lab type"
-                 accessibilityState={{ expanded: showLabTypes }}
-                 style={[manualStyles.typeSelect, { backgroundColor: colors.muted, borderColor: colors.border }]}
-               >
-                 <Text numberOfLines={1} style={[manualStyles.typeSelectText, { color: colors.foreground }]}>{LAB_DISPLAY_NAMES[labType] ?? labType}</Text>
-                 <Feather name={showLabTypes ? "chevron-up" : "chevron-down"} size={16} color={colors.mutedForeground} />
-               </TouchableOpacity>
-             </View>
-           </View>
-           {showLabTypes && (
-             <ScrollView nestedScrollEnabled style={[manualStyles.typeOptions, { borderColor: colors.border }]} keyboardShouldPersistTaps="always">
-               {MANUAL_LAB_TYPES.map((lt) => (
-                 <TouchableOpacity
-                   key={lt}
-                   onPress={() => { handleLabTypeChange(lt); setShowLabTypes(false); }}
-                   accessibilityRole="button"
-                   accessibilityLabel={`Select ${LAB_DISPLAY_NAMES[lt] ?? lt}`}
-                   style={[manualStyles.typeOption, { backgroundColor: labType === lt ? colors.secondary : colors.card }]}
-                 >
-                   <Text style={{ color: colors.foreground, fontSize: 14, fontFamily: "Rubik_400Regular" }}>{LAB_DISPLAY_NAMES[lt] ?? lt}</Text>
-                   {labType === lt && <Feather name="check" size={16} color={colors.primary} />}
-                 </TouchableOpacity>
-               ))}
-             </ScrollView>
-           )}
+          <View style={manualStyles.columnHeaders}>
+            <Text style={[manualStyles.label, manualStyles.labTypeColumn, { color: colors.mutedForeground }]}>Lab Type</Text>
+            <Text style={[manualStyles.label, manualStyles.valueColumn, { color: colors.mutedForeground }]}>Value</Text>
+          </View>
+          {MANUAL_LAB_TYPES.map((type) => (
+            <View key={type} style={[manualStyles.entryRow, { borderBottomColor: colors.border }]}>
+              <View style={manualStyles.labTypeColumn}>
+                <Text style={[manualStyles.labTypeText, { color: colors.foreground }]}>{LAB_DISPLAY_NAMES[type] ?? type}</Text>
+                <Text style={[manualStyles.unitText, { color: colors.mutedForeground }]}>{LAB_UNITS[type]}</Text>
+              </View>
+              <TextInput
+                value={values[type] ?? ""}
+                onChangeText={(value) => {
+                  setValues((current) => ({ ...current, [type]: value }));
+                  setSaveError(null);
+                }}
+                keyboardType="decimal-pad"
+                placeholder="Enter value"
+                accessibilityLabel={`${LAB_DISPLAY_NAMES[type] ?? type} value`}
+                placeholderTextColor={colors.mutedForeground}
+                style={[manualStyles.valueInput, manualStyles.valueColumn, { backgroundColor: colors.muted, color: colors.foreground, borderColor: colors.border }]}
+              />
+            </View>
+          ))}
 
           <Text style={[manualStyles.label, { color: colors.mutedForeground }]}>Date (YYYY-MM-DD)</Text>
           <TextInput
             value={labDate}
             onChangeText={setLabDate}
+            accessibilityLabel="Lab date"
             placeholder="2025-01-15"
             placeholderTextColor={colors.mutedForeground}
             style={[manualStyles.dateInput, { backgroundColor: colors.muted, color: colors.foreground, borderColor: colors.border }]}
           />
 
           <TouchableOpacity
-            onPress={() => onSubmit({ lab_type: labType, value, unit, lab_date: labDate })}
-             disabled={!validValue || !validDate || loading}
-             style={[manualStyles.submitBtn, { backgroundColor: !validValue || !validDate || loading ? colors.muted : colors.primary }]}
+            onPress={handleSubmit}
+            disabled={!filledTypes.length || !validValues || !validDate || loading}
+            style={[manualStyles.submitBtn, { backgroundColor: !filledTypes.length || !validValues || !validDate || loading ? colors.muted : colors.primary }]}
           >
             {loading ? (
               <ActivityIndicator size="small" color="#fff" />
             ) : (
-              <Text style={manualStyles.submitBtnText}>Save Lab Result</Text>
+              <Text style={manualStyles.submitBtnText}>Save Lab {filledTypes.length === 1 ? "Result" : "Results"}</Text>
             )}
           </TouchableOpacity>
-           {error && <Text style={[manualStyles.formError, { color: colors.destructive }]}>{error}</Text>}
-           {!validDate && labDate.length > 0 && <Text style={[manualStyles.formError, { color: colors.destructive }]}>Enter a valid date (YYYY-MM-DD).</Text>}
+          {saveError && <Text style={[manualStyles.formError, { color: colors.destructive }]}>{saveError}</Text>}
+          {filledTypes.length > 0 && !validValues && <Text style={[manualStyles.formError, { color: colors.destructive }]}>Enter a positive number for each filled lab value.</Text>}
+          {!validDate && labDate.length > 0 && <Text style={[manualStyles.formError, { color: colors.destructive }]}>Enter a valid date (YYYY-MM-DD).</Text>}
         </KeyboardAwareScrollViewCompat>
       </View>
     </Modal>
@@ -480,24 +483,38 @@ export default function LabsScreen() {
   });
 
   const manualMutation = useMutation({
-    mutationFn: (data: { lab_type: string; value: string; unit: string; lab_date: string }) =>
-      apiFetch<UploadResponse>("/api/labs/upload", {
-        method: "POST",
-        body: JSON.stringify({
-          lab_type: data.lab_type,
-          value: parseFloat(data.value),
-          unit: data.unit,
-          lab_date: data.lab_date,
-        }),
-      }),
-    onSuccess: (data) => {
-      setShowManual(false);
+    mutationFn: async (entries: ManualLabEntry[]) => {
+      const results = await Promise.allSettled(entries.map((data) =>
+        apiFetch<UploadResponse>("/api/labs/upload", {
+          method: "POST",
+          body: JSON.stringify({
+            lab_type: data.lab_type,
+            value: Number(data.value),
+            unit: data.unit,
+            lab_date: data.lab_date,
+          }),
+        })
+      ));
+      const savedTypes: string[] = [];
+      const failedTypes: string[] = [];
+      const suggestions: ThresholdSuggestion[] = [];
+      results.forEach((result, index) => {
+        const type = entries[index].lab_type;
+        if (result.status === "fulfilled") {
+          savedTypes.push(type);
+          if (result.value.threshold_suggestion) suggestions.push(result.value.threshold_suggestion);
+        } else {
+          failedTypes.push(type);
+        }
+      });
+      return { savedTypes, failedTypes, suggestions };
+    },
+    onSuccess: ({ savedTypes, suggestions }) => {
+      if (!savedTypes.length) return;
       queryClient.invalidateQueries({ queryKey: ["labs-trends"] });
-      if (data.threshold_suggestion) {
-        setPendingSuggestions((prev) => [...prev, data.threshold_suggestion!]);
-      }
+      if (suggestions.length) setPendingSuggestions((prev) => [...prev, ...suggestions]);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      setOcrStatus({ message: "Lab result saved successfully.", type: "success" });
+      setOcrStatus({ message: `${savedTypes.length} lab result${savedTypes.length === 1 ? "" : "s"} saved successfully.`, type: "success" });
     },
     onError: (err: Error) => {
       setOcrStatus({ message: err.message ?? "Failed to save lab result.", type: "error" });
@@ -785,10 +802,9 @@ export default function LabsScreen() {
         visible={showManual}
         colors={colors}
         onClose={() => { setShowManual(false); manualMutation.reset(); }}
-        onSubmit={(data) => manualMutation.mutate(data)}
+        onSubmit={(data) => manualMutation.mutateAsync(data)}
         loading={manualMutation.isPending}
         prefillDate={manualPrefillDate}
-        error={manualMutation.error?.message}
       />
     </View>
   );
@@ -894,13 +910,11 @@ const manualStyles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 20 },
   title: { fontSize: 18, fontFamily: "Rubik_700Bold" },
   label: { fontSize: 12, fontFamily: "Rubik_500Medium", marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.8 },
-  entryRow: { flexDirection: "row", gap: 12, marginBottom: 16 },
+  columnHeaders: { flexDirection: "row", gap: 12 },
+  entryRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8, borderBottomWidth: 1 },
+  labTypeColumn: { flex: 1 },
   valueColumn: { flex: 1 },
-  typeColumn: { flex: 1.25 },
-  typeSelect: { flexDirection: "row", alignItems: "center", gap: 4, height: 48, borderRadius: 10, borderWidth: 1, paddingHorizontal: 10 },
-  typeSelectText: { flex: 1, fontSize: 14, fontFamily: "Rubik_400Regular" },
-  typeOptions: { maxHeight: 210, borderWidth: 1, borderRadius: 10, marginBottom: 16 },
-  typeOption: { minHeight: 42, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14 },
+  labTypeText: { fontSize: 14, fontFamily: "Rubik_500Medium" },
   valueInput: {
     height: 48,
     borderRadius: 10,
@@ -909,7 +923,7 @@ const manualStyles = StyleSheet.create({
     fontFamily: "Rubik_400Regular",
     borderWidth: 1,
   },
-  unitText: { fontSize: 13, fontFamily: "Rubik_400Regular", marginTop: 4 },
+  unitText: { fontSize: 12, fontFamily: "Rubik_400Regular", marginTop: 2 },
   dateInput: {
     height: 48,
     borderRadius: 10,
