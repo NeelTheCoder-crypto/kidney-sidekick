@@ -192,11 +192,14 @@ Respond ONLY with valid JSON. No markdown, no explanation outside the JSON.`;
 const MEAL_GEN_SYSTEM = `You are a renal dietitian creating CKD-safe meal plans.
 You must generate meals that fit within NKF/KDOQI nutrient guidelines for the user's CKD stage.
 Each meal must be delicious, realistic, and culturally appropriate to the user's cuisine preferences.
+Use short, everyday meal names and simple cooking steps that a fifth grader can follow.
+Prefer affordable, familiar ingredients sold at ordinary grocery stores. Never sacrifice the patient's medical limits, allergies, or food exclusions to reduce cost.
 Respond ONLY with valid JSON. No markdown, no explanation outside the JSON.`;
 
 const RECIPE_QA_SYSTEM = `You are a renal dietitian assistant. Answer questions about recipes and food preparation
 for CKD patients. Always consider the user's CKD stage, comorbidities, and nutrient thresholds.
-Be specific, practical, and clinically accurate. Keep responses under 200 words.`;
+Be specific, practical, and clinically accurate. Use everyday words, short sentences, and no unexplained medical terms. Keep responses under 100 words.
+If suggesting a cheaper or easier ingredient swap, check it against the patient's restrictions; never assume that canned, frozen, or packaged foods are safe without checking the label for sodium and additives.`;
 
 const INSIGHTS_SYSTEM = `You are a clinical nutrition analyst for CKD patients.
 Analyze the user's recent diet logs and provide 2–4 plain-language observations.
@@ -367,6 +370,8 @@ This ${mealType} must stay within its share of the daily limits: ${slotLimits ||
 Meals already used this week or otherwise forbidden as near-duplicates: ${avoidNames}.
 Reason the user rejected the prior meal: ${feedback}. Honor this request unless it conflicts with a medical limit or food exclusion.
 ${requestedCuisine ? `REQUIRED CUISINE: ${requestedCuisine}. The recipe must be a recognizable ${requestedCuisine} dish or a medically safe adaptation of one, use appropriate culinary flavors and techniques, and set cuisine_type to exactly "${requestedCuisine}". Do not substitute another cuisine.` : ""}
+ACCESS AND COST: Build the meal from a short list of common, low-cost grocery ingredients. Prefer pantry staples and low-cost frozen produce where medically suitable; fresh produce must not be required when a suitable affordable alternative exists. Use ingredients sold at ordinary US supermarkets, not specialty powders, rare produce, branded diet foods, or expensive substitutes. Reuse basic ingredients across meals when practical. For canned or packaged foods, name an appropriate no-salt-added or low-sodium variety when needed, and do not assume draining removes all sodium or potassium. Do not claim any ingredient is safe for every CKD patient.
+READABILITY: Give the meal a short everyday name. Write 3–6 short cooking steps with one action per step, familiar words, and household measures (cups, tablespoons, teaspoons, pieces, ounces). Avoid jargon and long explanations.
 Generate exactly 1 realistic CKD-safe ${mealType}. It must not duplicate or closely resemble an avoided meal. Prefer the user's cuisines, but vary cuisine, primary ingredient, cooking method, and texture across the week. Use specific ingredient quantities and verify every nutrient estimate before responding.
  Every ingredient quantity must be a JSON number greater than zero. Put units such as "tsp" in unit; never write unquoted values like to taste. For ingredients with no standard measure choose an actual measure such as "piece" or "pinch"; never leave unit blank.
  Return exactly one JSON object with these fields: meal_name (descriptive nonempty string), meal_type ("${mealType}"), cuisine_type (${requestedCuisine ? `exactly "${requestedCuisine}"` : "nonempty cuisine name"}), calories, protein_g, potassium_mg, sodium_mg, phosphorus_mg, fluid_ml (nonnegative numbers), ingredients (nonempty array of objects with nonempty name, positive numeric quantity, nonempty unit), and recipe_steps (nonempty array of nonempty instruction strings). No empty strings, placeholder zero-quantity ingredients, comments, or trailing commas.`;

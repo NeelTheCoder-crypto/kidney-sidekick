@@ -10,6 +10,7 @@ import {
   Modal,
   TextInput,
   FlatList,
+  Image,
   Platform,
   Alert,
 } from "react-native";
@@ -69,6 +70,12 @@ const MEAL_TYPE_CONFIG: Record<MealType, { label: string; icon: string; color: s
 };
 
 const MEAL_TYPES: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
+const MEAL_IMAGES = {
+  breakfast: require("../../assets/images/meal-breakfast.jpg"),
+  lunch: require("../../assets/images/meal-lunch.jpg"),
+  dinner: require("../../assets/images/meal-dinner.jpg"),
+  snack: require("../../assets/images/meal-snack.jpg"),
+};
 const SHOPPING_CATEGORIES = ["Produce", "Proteins", "Grains", "Dairy", "Pantry", "Beverages", "Manual", "Other"];
 
 function shoppingItemFromIngredient(ingredient: Ingredient): ShoppingItem {
@@ -177,22 +184,21 @@ function MealCard({
       style={[mcStyles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
       onPress={onPress}
       activeOpacity={0.85}
+      accessibilityRole="button"
+      accessibilityLabel={`${cfg.label}: ${meal.meal_name}. See recipe`}
     >
       <View style={mcStyles.header}>
-        <View style={[mcStyles.typeBadge, { backgroundColor: cfg.bg }]}>
-          <Feather name={cfg.icon as never} size={14} color={cfg.color} />
-          <Text style={[mcStyles.typeLabel, { color: cfg.color }]}>{cfg.label}</Text>
-        </View>
+        <Text style={[mcStyles.typeLabel, { color: colors.foreground }]}>{cfg.label}</Text>
         <View style={mcStyles.headerRight}>
           <TouchableOpacity
             onPress={(event) => { event.stopPropagation(); onPreference(preference === true ? false : true); }}
             disabled={isPreferencePending}
             accessibilityRole="button"
-            accessibilityLabel={`${preference === true ? "Remove" : "Favorite"} ${meal.meal_name}${preference === true ? " from favorites" : ""}`}
+            accessibilityLabel={`${preference === true ? "Remove from saved meals" : "Save meal"}: ${meal.meal_name}`}
             accessibilityState={{ selected: preference === true, disabled: isPreferencePending }}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            style={mcStyles.headerAction}
           >
-            <Feather name="heart" size={19} color={preference === true ? colors.destructive : colors.mutedForeground} />
+            <Feather name="heart" size={23} color={preference === true ? colors.destructive : colors.foreground} />
           </TouchableOpacity>
           <TouchableOpacity
             onPress={(event) => { event.stopPropagation(); onPreference(false); }}
@@ -200,31 +206,27 @@ function MealCard({
             accessibilityRole="button"
             accessibilityLabel={`${preference === false ? "Disliked" : "Dislike"} ${meal.meal_name}`}
             accessibilityState={{ selected: preference === false, disabled: isPreferencePending }}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            style={mcStyles.headerAction}
           >
-            <Feather name="thumbs-down" size={19} color={preference === false ? colors.primary : colors.mutedForeground} />
+            <Feather name="thumbs-down" size={23} color={preference === false ? colors.primary : colors.foreground} />
           </TouchableOpacity>
         </View>
       </View>
-      <Text style={[mcStyles.name, { color: colors.foreground }]} numberOfLines={2}>{meal.meal_name}</Text>
-      {meal.cuisine_type && (
-        <Text style={[mcStyles.cuisine, { color: colors.mutedForeground }]}>{meal.cuisine_type}</Text>
+      <Image source={MEAL_IMAGES[meal.meal_type]} style={mcStyles.photo} resizeMode="cover" accessible accessibilityLabel={`Example ${cfg.label.toLowerCase()} photo, not this exact recipe`} />
+      <Text style={[mcStyles.photoNote, { color: colors.mutedForeground }]}>Example photo · Your meal may look different</Text>
+      <Text style={[mcStyles.name, { color: colors.foreground }]}>{meal.meal_name}</Text>
+      {!!meal.ingredients?.length && (
+        <Text style={[mcStyles.summary, { color: colors.foreground }]} numberOfLines={2}>
+          Made with {meal.ingredients.slice(0, 3).map((item) => item.name).join(", ")}
+        </Text>
       )}
-      <View style={mcStyles.nutrients}>
-        <NutrientChip label="K" value={meal.potassium_mg} unit="mg" color="#f59e0b" />
-        <NutrientChip label="Na" value={meal.sodium_mg} unit="mg" color="#3b82f6" />
-        <NutrientChip label="P" value={meal.phosphorus_mg} unit="mg" color="#8b5cf6" />
-        <NutrientChip label="Prot" value={meal.protein_g} unit="g" color="#10b981" />
-      </View>
       <View style={mcStyles.footer}>
-        {meal.calories != null && (
-          <Text style={[mcStyles.cal, { color: colors.mutedForeground }]}>{Math.round(meal.calories)} kcal</Text>
-        )}
+        <Text style={[mcStyles.viewDetail, { color: colors.primary }]}>See recipe and food facts →</Text>
         <View style={mcStyles.footerActions}>
           {onSwap && (
-            <TouchableOpacity onPress={(event) => { event.stopPropagation(); onSwap(); }} style={[mcStyles.swapBtn, { borderColor: colors.border }]}>
-              <Feather name="shuffle" size={13} color={colors.mutedForeground} />
-              <Text style={[mcStyles.swapBtnText, { color: colors.mutedForeground }]}>Swap</Text>
+            <TouchableOpacity onPress={(event) => { event.stopPropagation(); onSwap(); }} accessibilityRole="button" accessibilityLabel={`Change ${meal.meal_name}`} style={[mcStyles.swapBtn, { borderColor: colors.primary }]}>
+              <Feather name="refresh-cw" size={19} color={colors.primary} />
+              <Text style={[mcStyles.swapBtnText, { color: colors.primary }]}>Change</Text>
             </TouchableOpacity>
           )}
           {onLog && (
@@ -235,31 +237,34 @@ function MealCard({
               accessibilityLabel={`${isLogged ? "Logged" : "Log"} ${meal.meal_name}`}
               style={[mcStyles.swapBtn, { borderColor: isLogged ? colors.success : colors.primary }]}
             >
-              {isLogging ? <ActivityIndicator size="small" color={colors.primary} /> : <Feather name={isLogged ? "check" : "plus-circle"} size={13} color={isLogged ? colors.success : colors.primary} />}
-              <Text style={[mcStyles.swapBtnText, { color: isLogged ? colors.success : colors.primary }]}>{isLogged ? "Logged" : "Log Meal"}</Text>
+              {isLogging ? <ActivityIndicator size="small" color={colors.primary} /> : <Feather name={isLogged ? "check" : "plus-circle"} size={19} color={isLogged ? colors.success : colors.primary} />}
+              <Text style={[mcStyles.swapBtnText, { color: isLogged ? colors.success : colors.primary }]}>{isLogged ? "Added" : "I ate this"}</Text>
             </TouchableOpacity>
           )}
-          <Text style={[mcStyles.viewDetail, { color: colors.primary }]}>View Recipe →</Text>
         </View>
       </View>
     </TouchableOpacity>
   );
 }
 const mcStyles = StyleSheet.create({
-  card: { borderRadius: 16, borderWidth: 1, padding: 16, marginBottom: 14 },
+  card: { borderRadius: 16, borderWidth: 1, padding: 16, marginBottom: 18 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 },
   typeBadge: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
-  typeLabel: { fontSize: 12, fontFamily: "Rubik_600SemiBold" },
-  headerRight: { flexDirection: "row", alignItems: "center", gap: 12 },
-  name: { fontSize: 16, fontFamily: "Rubik_600SemiBold", marginBottom: 4, lineHeight: 22 },
+  typeLabel: { fontSize: 20, fontFamily: "Rubik_700Bold" },
+  headerRight: { flexDirection: "row", alignItems: "center", gap: 4 },
+  headerAction: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  photo: { width: "100%", height: 170, borderRadius: 12 },
+  photoNote: { fontSize: 14, lineHeight: 20, fontFamily: "Rubik_400Regular", marginTop: 6, marginBottom: 10 },
+  name: { fontSize: 21, fontFamily: "Rubik_600SemiBold", marginBottom: 6, lineHeight: 27 },
+  summary: { fontSize: 17, lineHeight: 24, fontFamily: "Rubik_400Regular", marginBottom: 10 },
   cuisine: { fontSize: 13, fontFamily: "Rubik_400Regular", marginBottom: 8, fontStyle: "italic" },
   nutrients: { flexDirection: "row", flexWrap: "wrap", marginBottom: 8 },
   footer: { gap: 8 },
   footerActions: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
-  swapBtn: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
-  swapBtnText: { fontSize: 12, fontFamily: "Rubik_500Medium" },
+  swapBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 12, minHeight: 48, flex: 1 },
+  swapBtnText: { fontSize: 16, fontFamily: "Rubik_600SemiBold" },
   cal: { fontSize: 13, fontFamily: "Rubik_400Regular" },
-  viewDetail: { fontSize: 13, fontFamily: "Rubik_600SemiBold", marginLeft: "auto" },
+  viewDetail: { fontSize: 17, lineHeight: 24, fontFamily: "Rubik_600SemiBold", marginBottom: 6 },
 });
 
 function RecipeDetailModal({
@@ -366,8 +371,8 @@ function RecipeDetailModal({
       >
         <View style={[rdStyles.dragHandle, { backgroundColor: colors.border }]} />
         <View style={[rdStyles.header, { borderBottomColor: colors.border }]}>
-          <TouchableOpacity onPress={onClose} style={rdStyles.closeBtn}>
-            <Feather name="x" size={22} color={colors.foreground} />
+          <TouchableOpacity onPress={onClose} style={rdStyles.closeBtn} accessibilityRole="button" accessibilityLabel="Close recipe">
+            <Feather name="x" size={26} color={colors.foreground} />
           </TouchableOpacity>
           <Text style={[rdStyles.title, { color: colors.foreground }]} numberOfLines={2}>{meal.meal_name}</Text>
           <View style={rdStyles.prefButtons}>
@@ -395,8 +400,63 @@ function RecipeDetailModal({
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
         >
+          <Image source={MEAL_IMAGES[meal.meal_type]} style={rdStyles.photo} resizeMode="cover" accessible accessibilityLabel={`Example ${meal.meal_type} photo, not this exact recipe`} />
+          <Text style={[rdStyles.photoNote, { color: colors.mutedForeground }]}>Example photo · Your meal may look different</Text>
+          <Text style={[rdStyles.mealName, { color: colors.foreground }]}>{meal.meal_name}</Text>
+          <Text style={[rdStyles.simpleHelp, { color: colors.foreground }]}>Check the foods and amounts below. Your care team can help you decide if this meal is right for you.</Text>
+
+          {meal.ingredients && meal.ingredients.length > 0 && (
+            <View style={[rdStyles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>What you need</Text>
+              {meal.ingredients.map((ing, i) => {
+                const key = ing.name.trim().toLowerCase();
+                const isAdding = addingIngredient === key;
+                const isAdded = addedIngredients.has(key);
+                return (
+                  <View key={`${key}-${i}`} style={[rdStyles.ingRow, i < meal.ingredients!.length - 1 && { borderBottomColor: colors.border, borderBottomWidth: 1 }]}>
+                    <Text style={[rdStyles.ingName, { color: colors.foreground }]}>{ing.name}</Text>
+                    <Text style={[rdStyles.ingQty, { color: colors.foreground }]}>{ing.quantity} {ing.unit}</Text>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`${isAdded ? "Added" : "Add"} ${ing.name} to shopping list`}
+                      onPress={() => addIngredient(ing)}
+                      disabled={isAdding || isAdded}
+                      style={[
+                        rdStyles.addIngredientBtn,
+                        {
+                          backgroundColor: isAdded ? colors.primary : colors.background,
+                          borderColor: isAdded ? colors.primary : colors.border,
+                        },
+                      ]}
+                    >
+                      {isAdding ? (
+                        <ActivityIndicator size="small" color={colors.primary} />
+                      ) : (
+                        <Feather name={isAdded ? "check" : "plus"} size={22} color={isAdded ? colors.primaryForeground : colors.primary} />
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+
+          {meal.recipe_steps && meal.recipe_steps.length > 0 && (
+            <View style={[rdStyles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>How to make it</Text>
+              {meal.recipe_steps.map((step, i) => (
+                <View key={i} style={rdStyles.stepRow}>
+                  <View style={[rdStyles.stepNum, { backgroundColor: colors.primary }]}>
+                    <Text style={[rdStyles.stepNumText, { color: colors.primaryForeground }]}>{i + 1}</Text>
+                  </View>
+                  <Text style={[rdStyles.stepText, { color: colors.foreground }]}>{step}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+
           <View style={[rdStyles.nutrientCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>Nutrients</Text>
+            <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>Food facts for one serving</Text>
             <View style={rdStyles.nutrientGrid}>
               {[
                 { label: "Calories", val: meal.calories, unit: "kcal" },
@@ -416,64 +476,14 @@ function RecipeDetailModal({
             </View>
           </View>
 
-          {meal.ingredients && meal.ingredients.length > 0 && (
-            <View style={[rdStyles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>Ingredients</Text>
-              {meal.ingredients.map((ing, i) => {
-                const key = ing.name.trim().toLowerCase();
-                const isAdding = addingIngredient === key;
-                const isAdded = addedIngredients.has(key);
-                return (
-                  <View key={`${key}-${i}`} style={[rdStyles.ingRow, i < meal.ingredients!.length - 1 && { borderBottomColor: colors.border, borderBottomWidth: 1 }]}>
-                    <Text style={[rdStyles.ingName, { color: colors.foreground }]}>{ing.name}</Text>
-                    <Text style={[rdStyles.ingQty, { color: colors.mutedForeground }]}>{ing.quantity} {ing.unit}</Text>
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      accessibilityLabel={`${isAdded ? "Added" : "Add"} ${ing.name} to shopping list`}
-                      onPress={() => addIngredient(ing)}
-                      disabled={isAdding || isAdded}
-                      style={[
-                        rdStyles.addIngredientBtn,
-                        {
-                          backgroundColor: isAdded ? colors.primary : colors.background,
-                          borderColor: isAdded ? colors.primary : colors.border,
-                        },
-                      ]}
-                    >
-                      {isAdding ? (
-                        <ActivityIndicator size="small" color={colors.primary} />
-                      ) : (
-                        <Feather name={isAdded ? "check" : "plus"} size={16} color={isAdded ? "#fff" : colors.primary} />
-                      )}
-                    </TouchableOpacity>
-                  </View>
-                );
-              })}
-            </View>
-          )}
-
-          {meal.recipe_steps && meal.recipe_steps.length > 0 && (
-            <View style={[rdStyles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>Instructions</Text>
-              {meal.recipe_steps.map((step, i) => (
-                <View key={i} style={rdStyles.stepRow}>
-                  <View style={[rdStyles.stepNum, { backgroundColor: colors.primary }]}>
-                    <Text style={rdStyles.stepNumText}>{i + 1}</Text>
-                  </View>
-                  <Text style={[rdStyles.stepText, { color: colors.foreground }]}>{step}</Text>
-                </View>
-              ))}
-            </View>
-          )}
-
           <TouchableOpacity
             style={[rdStyles.qaToggle, { backgroundColor: colors.card, borderColor: colors.border }]}
             onPress={onRegenerate}
             accessibilityRole="button"
-            accessibilityLabel={`Regenerate ${meal.meal_name}`}
+            accessibilityLabel={`Try a different meal instead of ${meal.meal_name}`}
           >
             <Feather name="refresh-cw" size={18} color={colors.primary} />
-            <Text style={[rdStyles.qaToggleText, { color: colors.primary }]}>Regenerate meal</Text>
+            <Text style={[rdStyles.qaToggleText, { color: colors.primary }]}>Try a different meal</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -481,7 +491,7 @@ function RecipeDetailModal({
             onPress={() => setShowQA((v) => !v)}
           >
             <Feather name="message-circle" size={18} color={colors.primary} />
-            <Text style={[rdStyles.qaToggleText, { color: colors.primary }]}>Recipe Q&A</Text>
+            <Text style={[rdStyles.qaToggleText, { color: colors.primary }]}>Ask about this meal</Text>
             <Feather name={showQA ? "chevron-up" : "chevron-down"} size={16} color={colors.primary} />
           </TouchableOpacity>
 
@@ -495,7 +505,7 @@ function RecipeDetailModal({
               >
                 {qaMessages.length === 0 && (
                   <Text style={[rdStyles.qaEmpty, { color: colors.mutedForeground }]}>
-                    Ask anything — substitutions, portion tips, CKD guidance...
+                    Ask about an ingredient or how to make this meal.
                   </Text>
                 )}
                 {qaMessages.map((msg, i) => (
@@ -547,40 +557,44 @@ const rdStyles = StyleSheet.create({
   container: { flex: 1 },
   dragHandle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginTop: 8, marginBottom: 4 },
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, gap: 12 },
-  closeBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  title: { flex: 1, fontSize: 17, fontFamily: "Rubik_600SemiBold", lineHeight: 22 },
+  closeBtn: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  title: { flex: 1, fontSize: 19, fontFamily: "Rubik_600SemiBold", lineHeight: 25 },
   prefButtons: { flexDirection: "row", gap: 8 },
-  prefBtn: { width: 36, height: 36, borderRadius: 10, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  prefBtn: { width: 48, height: 48, borderRadius: 10, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: 16, paddingTop: 16 },
+  photo: { width: "100%", height: 190, borderRadius: 12 },
+  photoNote: { fontSize: 14, lineHeight: 20, fontFamily: "Rubik_400Regular", marginTop: 6 },
+  mealName: { fontSize: 24, lineHeight: 31, fontFamily: "Rubik_700Bold", marginTop: 12, marginBottom: 8 },
+  simpleHelp: { fontSize: 17, lineHeight: 25, fontFamily: "Rubik_400Regular", marginBottom: 18 },
   nutrientCard: { borderRadius: 14, borderWidth: 1, padding: 14, marginBottom: 14 },
-  sectionTitle: { fontSize: 15, fontFamily: "Rubik_600SemiBold", marginBottom: 12 },
+  sectionTitle: { fontSize: 20, lineHeight: 26, fontFamily: "Rubik_600SemiBold", marginBottom: 12 },
   nutrientGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   nutrientCell: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, minWidth: 80, alignItems: "center" },
-  nutrientVal: { fontSize: 14, fontFamily: "Rubik_700Bold" },
-  nutrientLabel: { fontSize: 11, fontFamily: "Rubik_400Regular", marginTop: 2 },
+  nutrientVal: { fontSize: 17, fontFamily: "Rubik_700Bold" },
+  nutrientLabel: { fontSize: 15, fontFamily: "Rubik_400Regular", marginTop: 2 },
   section: { borderRadius: 14, borderWidth: 1, padding: 14, marginBottom: 14 },
-  ingRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
-  ingName: { fontSize: 14, fontFamily: "Rubik_400Regular", flex: 1 },
-  ingQty: { fontSize: 13, fontFamily: "Rubik_500Medium" },
-  addIngredientBtn: { width: 34, height: 34, borderRadius: 10, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  ingRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },
+  ingName: { fontSize: 17, lineHeight: 24, fontFamily: "Rubik_400Regular", flex: 1 },
+  ingQty: { fontSize: 17, fontFamily: "Rubik_500Medium", maxWidth: 85 },
+  addIngredientBtn: { width: 48, height: 48, borderRadius: 10, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   stepRow: { flexDirection: "row", gap: 12, marginBottom: 12, alignItems: "flex-start" },
-  stepNum: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", flexShrink: 0 },
-  stepNumText: { fontSize: 12, fontFamily: "Rubik_700Bold", color: "#fff" },
-  stepText: { flex: 1, fontSize: 14, fontFamily: "Rubik_400Regular", lineHeight: 20 },
-  qaToggle: { flexDirection: "row", alignItems: "center", gap: 8, padding: 14, borderRadius: 14, borderWidth: 1, marginBottom: 12 },
-  qaToggleText: { flex: 1, fontSize: 15, fontFamily: "Rubik_600SemiBold" },
+  stepNum: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  stepNumText: { fontSize: 17, fontFamily: "Rubik_700Bold" },
+  stepText: { flex: 1, fontSize: 18, fontFamily: "Rubik_400Regular", lineHeight: 26 },
+  qaToggle: { flexDirection: "row", alignItems: "center", gap: 8, padding: 14, minHeight: 52, borderRadius: 14, borderWidth: 1, marginBottom: 12 },
+  qaToggleText: { flex: 1, fontSize: 17, fontFamily: "Rubik_600SemiBold" },
   qaPanel: { borderRadius: 14, borderWidth: 1, marginBottom: 14, overflow: "hidden" },
   qaMessages: { maxHeight: 260, padding: 12 },
-  qaEmpty: { fontSize: 13, fontFamily: "Rubik_400Regular", textAlign: "center", paddingVertical: 16, lineHeight: 20 },
+  qaEmpty: { fontSize: 17, fontFamily: "Rubik_400Regular", textAlign: "center", paddingVertical: 16, lineHeight: 24 },
   bubble: { borderRadius: 12, padding: 12, marginBottom: 8, maxWidth: "85%" },
   userBubble: { alignSelf: "flex-end" },
   aiBubble: { alignSelf: "flex-start", borderWidth: 1 },
-  bubbleText: { fontSize: 14, fontFamily: "Rubik_400Regular", lineHeight: 20 },
+  bubbleText: { fontSize: 17, fontFamily: "Rubik_400Regular", lineHeight: 25 },
   qaInputRow: { flexDirection: "row", gap: 8, padding: 12, borderTopWidth: 1, alignItems: "center" },
-  qaInput: { flex: 1, borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, fontFamily: "Rubik_400Regular" },
-  micBtn: { width: 36, height: 36, borderRadius: 10, borderWidth: 1, alignItems: "center", justifyContent: "center" },
-  sendBtn: { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  qaInput: { flex: 1, borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: 17, fontFamily: "Rubik_400Regular" },
+  micBtn: { width: 48, height: 48, borderRadius: 10, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  sendBtn: { width: 48, height: 48, borderRadius: 10, alignItems: "center", justifyContent: "center" },
 });
 
 function SwapModal({
@@ -634,9 +648,9 @@ function SwapModal({
           keyExtractor={(item) => item.meal_id}
           ListHeaderComponent={
             <View>
-              <Text style={[swapStyles.promptTitle, { color: colors.foreground }]}>What sounds good?</Text>
+              <Text style={[swapStyles.promptTitle, { color: colors.foreground }]}>What would you like?</Text>
               <Text style={[swapStyles.promptHelp, { color: colors.mutedForeground }]}>
-                 Share a craving and optionally choose a cuisine. We’ll make a version that fits your kidney-friendly limits.
+                 Tell us a food you want. We’ll try to make a meal that fits your food limits.
               </Text>
               <Text style={[swapStyles.fieldLabel, { color: colors.foreground }]}>Cuisine (optional)</Text>
               <View style={swapStyles.cuisineGrid}>
@@ -659,11 +673,11 @@ function SwapModal({
                   );
                 })}
               </View>
-              <Text style={[swapStyles.fieldLabel, { color: colors.foreground }]}>What are you craving?</Text>
+              <Text style={[swapStyles.fieldLabel, { color: colors.foreground }]}>Food you want</Text>
               <TextInput
                 value={suggestion}
                 onChangeText={setSuggestion}
-                placeholder="e.g. Pizza with a crispy crust"
+                placeholder="For example: chicken and rice"
                 placeholderTextColor={colors.mutedForeground}
                 maxLength={200}
                 style={[
@@ -684,7 +698,7 @@ function SwapModal({
                 ) : (
                   <>
                     <Feather name="zap" size={16} color="#fff" />
-                    <Text style={swapStyles.generateBtnText}>Make a safe version</Text>
+                    <Text style={swapStyles.generateBtnText}>Find another meal</Text>
                   </>
                 )}
               </TouchableOpacity>
@@ -774,7 +788,7 @@ function RegenerateModal({
             </TouchableOpacity>
           </View>
           <Text style={[regenStyles.help, { color: colors.mutedForeground }]}>
-            What didn’t work? Your medical limits and food restrictions will still be enforced.
+            What would you like instead? We’ll keep your food limits in mind.
           </Text>
           <TextInput
             value={feedback}
@@ -1181,16 +1195,19 @@ export default function MealsScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={[styles.topBar, { paddingTop: topPad + 12, backgroundColor: colors.background, borderBottomColor: colors.border }]}>
-        <Text style={[styles.screenTitle, { color: colors.foreground }]}>Meal Planner</Text>
+        <Text style={[styles.screenTitle, { color: colors.foreground }]}>My meals</Text>
         <View style={[styles.segmentRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {(["plan", "favorites", "shopping"] as TabId[]).map((tab) => (
             <TouchableOpacity
               key={tab}
               style={[styles.segmentBtn, activeTab === tab && { backgroundColor: colors.primary }]}
               onPress={() => setActiveTab(tab)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === tab }}
+              accessibilityLabel={tab === "plan" ? "Meals for the week" : tab === "favorites" ? "Saved meals" : "Shopping list"}
             >
-              <Text style={[styles.segmentText, { color: activeTab === tab ? "#fff" : colors.mutedForeground }]}>
-                {tab === "plan" ? "Plan" : tab === "favorites" ? "Favorites" : "Shopping"}
+              <Text style={[styles.segmentText, { color: activeTab === tab ? colors.primaryForeground : colors.foreground }]}>
+                {tab === "plan" ? "This week" : tab === "favorites" ? "Saved" : "Shopping"}
               </Text>
             </TouchableOpacity>
           ))}
@@ -1213,11 +1230,14 @@ export default function MealsScreen() {
                 day.isToday && selectedDate !== day.date && { borderColor: colors.primary, borderWidth: 1.5 },
               ]}
               onPress={() => setSelectedDate(day.date)}
+              accessibilityRole="button"
+              accessibilityLabel={`${day.isToday ? "Today, " : ""}${new Date(`${day.date}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}`}
+              accessibilityState={{ selected: selectedDate === day.date }}
             >
-              <Text style={[styles.dayLabel, { color: selectedDate === day.date ? "#fff" : colors.mutedForeground }]}>
-                {day.label}
+              <Text style={[styles.dayLabel, { color: selectedDate === day.date ? colors.primaryForeground : colors.foreground }]}>
+                {day.isToday ? "Today" : day.label}
               </Text>
-              <Text style={[styles.dayDate, { color: selectedDate === day.date ? "#fff" : colors.foreground }]}>
+              <Text style={[styles.dayDate, { color: selectedDate === day.date ? colors.primaryForeground : colors.foreground }]}>
                 {day.date.slice(8)}
               </Text>
               {day.isToday && <View style={[styles.todayDot, { backgroundColor: selectedDate === day.date ? "#fff" : colors.primary }]} />}
@@ -1251,11 +1271,14 @@ export default function MealsScreen() {
         {/* PLAN TAB */}
         {activeTab === "plan" && (
           <>
+            <Text style={[styles.planHelp, { color: colors.foreground }]}>
+              New plans use everyday groceries when they fit your food limits. Check the label on canned or frozen foods.
+            </Text>
             {mealsQuery.isLoading || weekQuery.isLoading || generatePlanMutation.isPending ? (
               <View style={styles.loadingState}>
                 <ActivityIndicator size="large" color={colors.primary} />
                 <Text style={[styles.loadingText, { color: colors.mutedForeground }]}>
-                  {generatePlanMutation.isPending ? "Generating CKD-safe meals..." : "Loading your saved meal plan..."}
+                  {generatePlanMutation.isPending ? "Making your meals..." : "Loading your meals..."}
                 </Text>
               </View>
             ) : mealsQuery.isError || (weekQuery.isError && meals.length === 0) ? (
@@ -1277,7 +1300,7 @@ export default function MealsScreen() {
                 <Feather name="book-open" size={36} color={colors.mutedForeground} />
                 <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No meals planned</Text>
                 <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
-                  Generate a CKD-safe meal plan for this day.
+                  Get simple meals for this week. Check each meal with your care team if you are unsure.
                 </Text>
                 {weekQuery.data?.complete ? (
                   <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
@@ -1290,12 +1313,12 @@ export default function MealsScreen() {
                     onPress={() => generatePlanMutation.mutate()}
                     style={[styles.retryBtn, { backgroundColor: colors.primary, marginTop: 8 }]}
                   >
-                    <Text style={styles.retryBtnText}>Generate Full Week</Text>
+                    <Text style={styles.retryBtnText}>Make my meal plan</Text>
                   </TouchableOpacity>
                 )}
                 {generatePlanMutation.isError && (
                   <Text style={{ color: colors.warning, fontSize: 13, marginTop: 4 }}>
-                    Generation failed. Please try again.
+                    We could not make your meals. Please try again.
                   </Text>
                 )}
               </View>
@@ -1333,7 +1356,7 @@ export default function MealsScreen() {
                 <Feather name="heart" size={36} color={colors.mutedForeground} />
                 <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No favorites yet</Text>
                 <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
-                  Like meals from the Plan tab to save them here.
+                  Tap the heart on a meal to save it here.
                 </Text>
               </View>
             ) : (
@@ -1368,7 +1391,7 @@ export default function MealsScreen() {
                 <Feather name="shopping-cart" size={36} color={colors.mutedForeground} />
                 <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No shopping list yet</Text>
                 <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
-                  Generate a meal plan or add an item below.
+                  Add a food below, or add one from a recipe.
                 </Text>
               </View>
             ) : (
@@ -1385,6 +1408,9 @@ export default function MealsScreen() {
                           onPress={() => checkOffShoppingItem(item.name)}
                           disabled={isCrossingOut}
                           activeOpacity={0.7}
+                          accessibilityRole="checkbox"
+                          accessibilityLabel={`${item.name}${item.quantity != null ? `, ${item.quantity} ${item.unit ?? ""}` : ""}`}
+                          accessibilityState={{ checked: isCrossingOut }}
                         >
                           <View style={[styles.checkbox, { borderColor: colors.border, backgroundColor: isCrossingOut ? colors.primary : "transparent" }]}>
                             {isCrossingOut && <Feather name="check" size={12} color="#fff" />}
@@ -1410,7 +1436,7 @@ export default function MealsScreen() {
                   <Feather name="plus" size={18} color={colors.primary} />
                   <TextInput
                     style={[styles.addItemInput, { color: colors.foreground }]}
-                    placeholder="Add item (e.g. Olive oil)"
+                    placeholder="Add a food, like rice"
                     placeholderTextColor={colors.mutedForeground}
                     value={addShoppingItem}
                     onChangeText={setAddShoppingItem}
@@ -1422,6 +1448,9 @@ export default function MealsScreen() {
                   ) : (
                     <TouchableOpacity
                       onPress={submitShoppingItem}
+                      style={styles.addItemButton}
+                      accessibilityRole="button"
+                      accessibilityLabel="Add food to shopping list"
                     >
                       <Text style={[styles.addItemBtn, { color: colors.primary }]}>Add</Text>
                     </TouchableOpacity>
@@ -1505,40 +1534,42 @@ const styles = StyleSheet.create({
   topBar: { paddingHorizontal: 20, paddingBottom: 12, borderBottomWidth: 1 },
   screenTitle: { fontSize: 26, fontFamily: "Rubik_700Bold", marginBottom: 14 },
   segmentRow: { flexDirection: "row", borderRadius: 12, borderWidth: 1, padding: 3, gap: 3 },
-  segmentBtn: { flex: 1, paddingVertical: 8, borderRadius: 9, alignItems: "center" },
-  segmentText: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
-  weekStrip: { borderBottomWidth: 1, maxHeight: 72 },
+  segmentBtn: { flex: 1, minHeight: 48, justifyContent: "center", borderRadius: 9, alignItems: "center" },
+  segmentText: { fontSize: 16, fontFamily: "Rubik_600SemiBold" },
+  weekStrip: { borderBottomWidth: 1, maxHeight: 82 },
   weekStripContent: { paddingHorizontal: 16, paddingVertical: 10, gap: 8, flexDirection: "row" },
-  dayPill: { width: 48, height: 52, borderRadius: 14, alignItems: "center", justifyContent: "center", gap: 2 },
-  dayLabel: { fontSize: 11, fontFamily: "Rubik_500Medium" },
-  dayDate: { fontSize: 16, fontFamily: "Rubik_700Bold" },
+  dayPill: { width: 64, height: 60, borderRadius: 14, alignItems: "center", justifyContent: "center", gap: 2 },
+  dayLabel: { fontSize: 15, fontFamily: "Rubik_500Medium" },
+  dayDate: { fontSize: 18, fontFamily: "Rubik_700Bold" },
   todayDot: { width: 4, height: 4, borderRadius: 2 },
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: 16, paddingTop: 16 },
+  planHelp: { fontSize: 16, lineHeight: 23, fontFamily: "Rubik_400Regular", marginBottom: 16 },
   loadingState: { alignItems: "center", paddingTop: 60, gap: 16 },
-  loadingText: { fontSize: 15, fontFamily: "Rubik_400Regular" },
+  loadingText: { fontSize: 17, fontFamily: "Rubik_400Regular" },
   emptyState: { alignItems: "center", paddingTop: 60, gap: 12 },
-  emptyTitle: { fontSize: 18, fontFamily: "Rubik_600SemiBold" },
-  emptySubtext: { fontSize: 14, fontFamily: "Rubik_400Regular", textAlign: "center", lineHeight: 22, maxWidth: 280 },
-  retryBtn: { paddingHorizontal: 24, paddingVertical: 10, borderRadius: 12 },
-  retryBtnText: { fontSize: 14, fontFamily: "Rubik_600SemiBold", color: "#fff" },
+  emptyTitle: { fontSize: 21, fontFamily: "Rubik_600SemiBold" },
+  emptySubtext: { fontSize: 17, fontFamily: "Rubik_400Regular", textAlign: "center", lineHeight: 25, maxWidth: 300 },
+  retryBtn: { paddingHorizontal: 24, minHeight: 52, justifyContent: "center", borderRadius: 12 },
+  retryBtnText: { fontSize: 17, fontFamily: "Rubik_600SemiBold", color: "#fff" },
   shoppingHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
-  shoppingDate: { fontSize: 13, fontFamily: "Rubik_400Regular", flex: 1 },
+  shoppingDate: { fontSize: 16, fontFamily: "Rubik_400Regular", flex: 1 },
   refreshBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, borderWidth: 1 },
   refreshBtnText: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
   shoppingGroup: { borderRadius: 14, borderWidth: 1, marginBottom: 12, overflow: "hidden" },
-  shoppingGroupTitle: { fontSize: 14, fontFamily: "Rubik_700Bold", padding: 12, paddingBottom: 8 },
-  shoppingItem: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, paddingVertical: 10 },
-  checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
-  itemName: { flex: 1, fontSize: 14, fontFamily: "Rubik_400Regular" },
-  itemQty: { fontSize: 12, fontFamily: "Rubik_500Medium" },
+  shoppingGroupTitle: { fontSize: 19, fontFamily: "Rubik_700Bold", padding: 12, paddingBottom: 8 },
+  shoppingItem: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, paddingVertical: 10, minHeight: 52 },
+  checkbox: { width: 26, height: 26, borderRadius: 6, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  itemName: { flex: 1, fontSize: 17, fontFamily: "Rubik_400Regular" },
+  itemQty: { fontSize: 16, fontFamily: "Rubik_500Medium" },
   addItemRow: { flexDirection: "row", alignItems: "center", gap: 10, borderRadius: 14, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 12, marginTop: 8 },
-  addItemInput: { flex: 1, fontSize: 14, fontFamily: "Rubik_400Regular" },
-  addItemBtn: { fontSize: 14, fontFamily: "Rubik_600SemiBold" },
+  addItemInput: { flex: 1, fontSize: 17, fontFamily: "Rubik_400Regular" },
+  addItemBtn: { fontSize: 17, fontFamily: "Rubik_600SemiBold" },
+  addItemButton: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
   amountRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 8, marginBottom: 14 },
-  amountInput: { width: 92, height: 42, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, fontSize: 14, fontFamily: "Rubik_400Regular" },
-  unitInput: { flex: 1, height: 42, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, fontSize: 14, fontFamily: "Rubik_400Regular" },
-  removeAmountBtn: { width: 34, height: 42, alignItems: "center", justifyContent: "center" },
+  amountInput: { width: 92, height: 48, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, fontSize: 17, fontFamily: "Rubik_400Regular" },
+  unitInput: { flex: 1, height: 48, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, fontSize: 17, fontFamily: "Rubik_400Regular" },
+  removeAmountBtn: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   addAmountLink: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", marginTop: 8, marginBottom: 14, paddingVertical: 4 },
-  addAmountText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
+  addAmountText: { fontSize: 16, fontFamily: "Rubik_500Medium" },
 });
