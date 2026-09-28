@@ -19,7 +19,7 @@ function NativeTabLayout() {
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="food">
         <NativeTabs.Trigger.Icon sf={{ default: "magnifyingglass", selected: "magnifyingglass.circle.fill" }} />
-        <NativeTabs.Trigger.Label>Food Checker</NativeTabs.Trigger.Label>
+         <NativeTabs.Trigger.Label>Check food</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="meals">
         <NativeTabs.Trigger.Icon sf={{ default: "fork.knife", selected: "fork.knife.circle.fill" }} />
@@ -27,11 +27,11 @@ function NativeTabLayout() {
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="log">
         <NativeTabs.Trigger.Icon sf={{ default: "plus.circle", selected: "plus.circle.fill" }} />
-        <NativeTabs.Trigger.Label>Log</NativeTabs.Trigger.Label>
+         <NativeTabs.Trigger.Label>Food log</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="labs">
         <NativeTabs.Trigger.Icon sf={{ default: "waveform.path.ecg", selected: "waveform.path.ecg.rectangle.fill" }} />
-        <NativeTabs.Trigger.Label>Labs</NativeTabs.Trigger.Label>
+         <NativeTabs.Trigger.Label>Lab tests</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
     </NativeTabs>
   );
@@ -51,6 +51,8 @@ function ClassicTabLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.mutedForeground,
+         tabBarLabelStyle: { fontSize: 16, fontFamily: "Rubik_500Medium", lineHeight: 19 },
+         tabBarItemStyle: { minHeight: 56, paddingTop: 6 },
         tabBarStyle: {
           position: "absolute",
           backgroundColor: isIOS ? "transparent" : colors.background,
@@ -58,7 +60,7 @@ function ClassicTabLayout() {
           borderTopColor: colors.border,
           elevation: 0,
           paddingBottom: isIOS ? safeAreaInsets.bottom : 0,
-          ...(isWeb ? { height: 84 } : {}),
+           height: isWeb ? 100 : 72 + safeAreaInsets.bottom,
         },
         tabBarBackground: () =>
           isIOS ? (
@@ -81,6 +83,7 @@ function ClassicTabLayout() {
         name="index"
         options={{
           title: "Home",
+           tabBarAccessibilityLabel: "Home tab",
           tabBarIcon: ({ color }) =>
             isIOS ? (
               <SymbolView name="house" tintColor={color} size={24} />
@@ -92,7 +95,8 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="food"
         options={{
-          title: "Food Checker",
+           title: "Food",
+           tabBarAccessibilityLabel: "Check food tab",
           tabBarIcon: ({ color }) =>
             isIOS ? (
               <SymbolView name="magnifyingglass" tintColor={color} size={24} />
@@ -105,6 +109,7 @@ function ClassicTabLayout() {
         name="meals"
         options={{
           title: "Meals",
+           tabBarAccessibilityLabel: "Meals tab",
           tabBarIcon: ({ color }) =>
             isIOS ? (
               <SymbolView name="fork.knife" tintColor={color} size={24} />
@@ -116,7 +121,8 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="log"
         options={{
-          title: "Log",
+           title: "Food log",
+           tabBarAccessibilityLabel: "Food log tab",
           tabBarIcon: ({ color }) =>
             isIOS ? (
               <SymbolView name="plus.circle" tintColor={color} size={24} />
@@ -128,7 +134,8 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="labs"
         options={{
-          title: "Labs",
+           title: "Lab tests",
+           tabBarAccessibilityLabel: "Lab results tab",
           tabBarIcon: ({ color }) =>
             isIOS ? (
               <SymbolView name="waveform.path.ecg" tintColor={color} size={24} />

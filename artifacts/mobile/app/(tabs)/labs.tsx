@@ -33,9 +33,21 @@ const LAB_DISPLAY_NAMES: Record<string, string> = {
   phosphorus: "Phosphorus",
   albumin: "Albumin",
   hemoglobin: "Hemoglobin",
-  bun: "BUN",
+  bun: "Blood urea nitrogen",
   calcium: "Calcium",
-  gfr: "GFR (eGFR)",
+  gfr: "Estimated kidney filtering rate",
+};
+
+const LAB_EXPLANATIONS: Record<string, string> = {
+  potassium: "A mineral in your blood that helps your heart and muscles work.",
+  sodium: "A mineral that can affect blood pressure and fluid in your body.",
+  creatinine: "A waste product used to help check how your kidneys work.",
+  phosphorus: "A mineral in food and blood that can affect bones.",
+  albumin: "A protein in your blood.",
+  hemoglobin: "The part of your blood that carries oxygen.",
+  bun: "A measure of waste from protein in your blood.",
+  calcium: "A mineral that helps keep bones strong.",
+  gfr: "An estimate of how well your kidneys filter your blood.",
 };
 
 const LAB_UNITS: Record<string, string> = {
@@ -47,8 +59,19 @@ const LAB_UNITS: Record<string, string> = {
   hemoglobin: "g/dL",
   bun: "mg/dL",
   calcium: "mg/dL",
-  gfr: "mL/min",
+  gfr: "mL/min/1.73m²",
 };
+
+const readableUnit = (unit?: string | null) => ({
+  "mmol/L": "millimoles per liter",
+  "mg/dL": "milligrams per deciliter",
+  "g/dL": "grams per deciliter",
+  "mL/min": "milliliters per minute",
+  "mL/min/1.73m²": "milliliters per minute per 1.73 square meters",
+  mg: "milligrams",
+  g: "grams",
+  ml: "milliliters",
+}[unit ?? ""] ?? unit ?? "");
 
 const LAB_COLORS: Record<string, string> = {
   potassium: "#8b5cf6",
@@ -69,9 +92,9 @@ const ALERT_COLORS = {
 };
 
 const ALERT_LABELS = {
-  normal: "Normal",
-  warning: "Borderline",
-  critical: "Out of Range",
+  normal: "In range",
+  warning: "Near range limit",
+  critical: "Outside range",
 };
 
 const MANUAL_LAB_TYPES = ["potassium", "sodium", "creatinine", "phosphorus", "albumin", "hemoglobin", "bun", "calcium", "gfr"];
@@ -206,7 +229,7 @@ function LabAccordion({
 
   return (
     <View style={[labStyles.accordion, { backgroundColor: colors.card, borderColor: colors.border }]}>
-      <TouchableOpacity onPress={toggle} style={labStyles.accordionHeader} activeOpacity={0.8}>
+      <TouchableOpacity onPress={toggle} style={labStyles.accordionHeader} activeOpacity={0.8} accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={`${displayName}, ${trend.current_value} ${readableUnit(trend.unit)}, ${ALERT_LABELS[trend.alert_level]}. ${expanded ? "Hide" : "Show"} details`} testID={`lab-${trend.lab_type}`}>
         <View style={[labStyles.labDot, { backgroundColor: labColor + "22" }]}>
           <View style={[labStyles.labDotInner, { backgroundColor: labColor }]} />
         </View>
@@ -215,13 +238,13 @@ function LabAccordion({
           <View style={labStyles.metaRow}>
             <Text style={[labStyles.labValue, { color: labColor }]}>
               {trend.current_value}{" "}
-              <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>{trend.unit}</Text>
+              <Text style={{ color: colors.mutedForeground, fontSize: 16 }}>{readableUnit(trend.unit)}</Text>
             </Text>
             <View style={[labStyles.alertBadge, { backgroundColor: alertColor + "22" }]}>
               <View style={[labStyles.alertDot, { backgroundColor: alertColor }]} />
               <Text style={[labStyles.alertText, { color: alertColor }]}>{ALERT_LABELS[trend.alert_level]}</Text>
             </View>
-            <Feather name={trendIconName} size={14} color={colors.mutedForeground} style={{ marginLeft: 4 }} />
+            <Feather name={trendIconName} size={20} color={colors.mutedForeground} style={{ marginLeft: 4 }} />
           </View>
         </View>
         <RNAnimated.View style={{ transform: [{ rotate: chevronRotate }] }}>
@@ -231,6 +254,8 @@ function LabAccordion({
 
       {expanded && (
         <View style={labStyles.accordionBody}>
+           {LAB_EXPLANATIONS[trend.lab_type] && <Text style={[labStyles.refRange, { color: colors.foreground }]}>{LAB_EXPLANATIONS[trend.lab_type]}</Text>}
+          <Text style={[labStyles.refRange, { color: colors.mutedForeground }]}>This result is {trend.trend === "increasing" ? "going up" : trend.trend === "decreasing" ? "going down" : "staying about the same"}. A change is not always good or bad. Ask your care team what it means for you.</Text>
           {trend.data_points.length > 0 && (
             <SparkLine
               dataPoints={trend.data_points}
@@ -242,15 +267,15 @@ function LabAccordion({
 
           {trend.reference_range && (
             <Text style={[labStyles.refRange, { color: colors.mutedForeground }]}>
-              Reference range: {trend.reference_range}
+              Lab's reference range: {trend.reference_range}
             </Text>
           )}
 
           {loadingInterp ? (
-            <ActivityIndicator size="small" color={colors.primary} style={{ marginTop: 8 }} />
+            <Text style={[labStyles.interpText, { color: colors.foreground }]}>Loading more information…</Text>
           ) : interpretation ? (
             <View style={[labStyles.interpBox, { backgroundColor: colors.muted }]}>
-              <Feather name="info" size={13} color={colors.primary} style={{ marginTop: 2 }} />
+               <Feather name="info" size={20} color={colors.primary} style={{ marginTop: 2 }} />
               <Text style={[labStyles.interpText, { color: colors.foreground }]}>{interpretation}</Text>
             </View>
           ) : null}
@@ -260,13 +285,15 @@ function LabAccordion({
             <View key={i} style={[labStyles.historyRow, { borderColor: colors.border }]}>
               <Text style={[labStyles.historyDate, { color: colors.mutedForeground }]}>{dp.date}</Text>
               <Text style={[labStyles.historyValue, { color: labColor }]}>
-                {dp.value} {trend.unit}
+                 {dp.value} {readableUnit(trend.unit)}
               </Text>
               <TouchableOpacity
                 onPress={() => onDelete(dp.lab_report_id, trend.lab_type)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                 style={{ minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" }}
+                 accessibilityRole="button"
+                 accessibilityLabel={`Delete ${displayName} result from ${dp.date}`}
               >
-                <Feather name="trash-2" size={14} color={colors.mutedForeground} />
+                 <Feather name="trash-2" size={22} color={colors.mutedForeground} />
               </TouchableOpacity>
             </View>
           ))}
@@ -352,20 +379,17 @@ function ManualEntryModal({
         >
           <View style={manualStyles.header}>
             <Text style={[manualStyles.title, { color: colors.foreground }]}>Enter Lab Results</Text>
-            <TouchableOpacity onPress={onClose} disabled={loading} accessibilityRole="button" accessibilityLabel="Close manual lab entry">
+             <TouchableOpacity onPress={onClose} disabled={loading} style={{ minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" }} accessibilityRole="button" accessibilityLabel="Close lab entry">
               <Feather name="x" size={22} color={colors.mutedForeground} />
             </TouchableOpacity>
           </View>
 
-          <View style={manualStyles.columnHeaders}>
-            <Text style={[manualStyles.label, manualStyles.labTypeColumn, { color: colors.mutedForeground }]}>Lab Type</Text>
-            <Text style={[manualStyles.label, manualStyles.valueColumn, { color: colors.mutedForeground }]}>Value</Text>
-          </View>
+           <Text style={[manualStyles.label, { color: colors.mutedForeground }]}>Enter only the results shown on your lab report. Leave the others blank.</Text>
           {MANUAL_LAB_TYPES.map((type) => (
             <View key={type} style={[manualStyles.entryRow, { borderBottomColor: colors.border }]}>
               <View style={manualStyles.labTypeColumn}>
                 <Text style={[manualStyles.labTypeText, { color: colors.foreground }]}>{LAB_DISPLAY_NAMES[type] ?? type}</Text>
-                <Text style={[manualStyles.unitText, { color: colors.mutedForeground }]}>{LAB_UNITS[type]}</Text>
+                 <Text style={[manualStyles.unitText, { color: colors.mutedForeground }]}>{readableUnit(LAB_UNITS[type])}</Text>
               </View>
               <TextInput
                 value={values[type] ?? ""}
@@ -375,18 +399,18 @@ function ManualEntryModal({
                 }}
                 keyboardType="decimal-pad"
                 placeholder="Enter value"
-                accessibilityLabel={`${LAB_DISPLAY_NAMES[type] ?? type} value`}
+                 accessibilityLabel={`${LAB_DISPLAY_NAMES[type] ?? type} result in ${readableUnit(LAB_UNITS[type])}`}
                 placeholderTextColor={colors.mutedForeground}
                 style={[manualStyles.valueInput, manualStyles.valueColumn, { backgroundColor: colors.muted, color: colors.foreground, borderColor: colors.border }]}
               />
             </View>
           ))}
 
-          <Text style={[manualStyles.label, { color: colors.mutedForeground }]}>Date (YYYY-MM-DD)</Text>
+           <Text style={[manualStyles.label, { color: colors.mutedForeground }]}>Date of test (year-month-day, such as 2025-01-15)</Text>
           <TextInput
             value={labDate}
             onChangeText={setLabDate}
-            accessibilityLabel="Lab date"
+             accessibilityLabel="Date of lab test, year-month-day"
             placeholder="2025-01-15"
             placeholderTextColor={colors.mutedForeground}
             style={[manualStyles.dateInput, { backgroundColor: colors.muted, color: colors.foreground, borderColor: colors.border }]}
@@ -395,7 +419,10 @@ function ManualEntryModal({
           <TouchableOpacity
             onPress={handleSubmit}
             disabled={!filledTypes.length || !validValues || !validDate || loading}
-            style={[manualStyles.submitBtn, { backgroundColor: !filledTypes.length || !validValues || !validDate || loading ? colors.muted : colors.primary }]}
+             accessibilityRole="button"
+             accessibilityLabel="Save lab results"
+             accessibilityState={{ disabled: !filledTypes.length || !validValues || !validDate || loading }}
+             style={[manualStyles.submitBtn, { backgroundColor: !filledTypes.length || !validValues || !validDate || loading ? colors.muted : colors.primary }]}
           >
             {loading ? (
               <ActivityIndicator size="small" color="#fff" />
@@ -405,7 +432,7 @@ function ManualEntryModal({
           </TouchableOpacity>
           {saveError && <Text style={[manualStyles.formError, { color: colors.destructive }]}>{saveError}</Text>}
           {filledTypes.length > 0 && !validValues && <Text style={[manualStyles.formError, { color: colors.destructive }]}>Enter a positive number for each filled lab value.</Text>}
-          {!validDate && labDate.length > 0 && <Text style={[manualStyles.formError, { color: colors.destructive }]}>Enter a valid date (YYYY-MM-DD).</Text>}
+           {!validDate && labDate.length > 0 && <Text style={[manualStyles.formError, { color: colors.destructive }]}>Enter a real date as year-month-day, for example 2025-01-15.</Text>}
         </KeyboardAwareScrollViewCompat>
       </View>
     </Modal>
@@ -435,19 +462,21 @@ function ThresholdBanner({
       <View style={{ flex: 1 }}>
         <Text style={bannerStyles.reason}>{suggestion.reason}</Text>
         <Text style={bannerStyles.detail}>
-          Suggested daily {nutrientLabel} limit: {suggestion.suggested_max}{unit}
-          {suggestion.current_max != null ? ` (currently ${suggestion.current_max}${unit})` : ""}
+           Suggested daily {nutrientLabel} limit: {suggestion.suggested_max} {readableUnit(unit)}
+           {suggestion.current_max != null ? ` (current limit: ${suggestion.current_max} ${readableUnit(unit)})` : ""}
         </Text>
       </View>
-      <View style={{ gap: 4 }}>
-        <TouchableOpacity onPress={onAccept} disabled={accepting} style={[bannerStyles.btn, { backgroundColor: "#f59e0b" }]}>
-          {accepting ? <ActivityIndicator size="small" color="#fff" /> : <Text style={bannerStyles.btnText}>Apply</Text>}
+       <View style={{ gap: 8 }}>
+         <TouchableOpacity onPress={onAccept} disabled={accepting} accessibilityRole="button" accessibilityLabel={`Use suggested daily ${nutrientLabel} limit of ${suggestion.suggested_max} ${readableUnit(unit)}`} style={[bannerStyles.btn, { backgroundColor: "#a35405" }]}>
+           {accepting ? <ActivityIndicator size="small" color="#fff" /> : <Text style={bannerStyles.btnText}>Use limit</Text>}
         </TouchableOpacity>
         <TouchableOpacity
-          onPress={onDismiss}
+           onPress={onDismiss}
+           accessibilityRole="button"
+           accessibilityLabel={`Keep current ${nutrientLabel} limit`}
           style={[bannerStyles.btn, { backgroundColor: "transparent", borderColor: "#f59e0b", borderWidth: 1 }]}
         >
-          <Text style={[bannerStyles.btnText, { color: "#92400e" }]}>Dismiss</Text>
+           <Text style={[bannerStyles.btnText, { color: "#92400e" }]}>Keep mine</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -459,7 +488,7 @@ export default function LabsScreen() {
   const insets = useSafeAreaInsets();
   const isWeb = Platform.OS === "web";
   const topPad = isWeb ? 67 : insets.top;
-  const bottomPad = isWeb ? 34 + 84 : insets.bottom + 84;
+   const bottomPad = isWeb ? 116 : insets.bottom + 96;
   const queryClient = useQueryClient();
 
   const [showManual, setShowManual] = useState(false);
@@ -528,8 +557,9 @@ export default function LabsScreen() {
         if (!nutrient) return;
         setPendingSuggestions((prev) => prev.filter((s) => s.nutrient !== nutrient));
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        setOcrStatus({ message: "Nutrient threshold updated.", type: "success" });
+         setOcrStatus({ message: "Your daily limit was updated.", type: "success" });
       },
+       onError: () => setOcrStatus({ message: "We could not update your daily limit. Please try again.", type: "error" }),
     },
   });
 
@@ -612,17 +642,17 @@ export default function LabsScreen() {
       const data = await apiFetchMultipart<UploadResponse>("/api/labs/upload", form);
 
       if (data.ocr_status === "failed") {
-        setOcrStatus({ message: "Could not read the image. Please try manual entry.", type: "error" });
+         setOcrStatus({ message: "We could not read the photo. Please enter your results from the report.", type: "error" });
         setShowManual(true);
         return;
       }
 
       if (data.ocr_status === "low_confidence") {
-        setOcrStatus({ message: data.message ?? "Some values may be unclear. Please verify below.", type: "warning" });
+         setOcrStatus({ message: "Some numbers in the photo may be wrong. Check your report and enter the correct numbers below.", type: "warning" });
         setShowManual(true);
       } else {
         const count = data.analyses?.length ?? 0;
-        setOcrStatus({ message: `${count} lab value${count !== 1 ? "s" : ""} extracted successfully!`, type: "success" });
+         setOcrStatus({ message: `${count} result${count !== 1 ? "s" : ""} read from your photo. Compare each number with your report before using it.`, type: "success" });
       }
 
       if (data.threshold_suggestions && data.threshold_suggestions.length > 0) {
@@ -647,8 +677,8 @@ export default function LabsScreen() {
 
   const handleDelete = useCallback((lab_report_id: string, lab_type: string) => {
     Alert.alert(
-      "Delete Entry",
-      `Remove this ${LAB_DISPLAY_NAMES[lab_type] ?? lab_type} result?`,
+       "Delete result?",
+       `Remove this ${LAB_DISPLAY_NAMES[lab_type] ?? lab_type} result? This cannot be undone.`,
       [
         { text: "Cancel", style: "cancel" },
         { text: "Delete", style: "destructive", onPress: () => deleteMutation.mutate(lab_report_id) },
@@ -660,47 +690,26 @@ export default function LabsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: topPad }]}>
-      <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <Text style={[styles.title, { color: colors.foreground }]}>Lab Results</Text>
-        <View style={styles.headerActions}>
-          <TouchableOpacity
-            onPress={() => { setShowManual(true); setManualPrefillDate(undefined); }}
-            style={[styles.iconBtn, { backgroundColor: colors.muted }]}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Feather name="edit-3" size={18} color={colors.primary} />
-          </TouchableOpacity>
-          {Platform.OS !== "web" && (
-            <TouchableOpacity
-              onPress={handleTakePhoto}
-              disabled={uploadLoading}
-              style={[styles.iconBtn, { backgroundColor: colors.muted, marginLeft: 8 }]}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Feather name="camera" size={18} color={colors.primary} />
-            </TouchableOpacity>
-          )}
-          <TouchableOpacity
-            onPress={handlePickImage}
-            disabled={uploadLoading}
-            style={[styles.uploadBtn, { backgroundColor: colors.primary }]}
-          >
-            {uploadLoading ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <>
-                <Feather name="upload" size={16} color="#fff" />
-                <Text style={styles.uploadBtnText}>Upload Report</Text>
-              </>
-            )}
-          </TouchableOpacity>
-        </View>
-      </View>
+       <View style={[styles.header, { borderBottomColor: colors.border }]}>
+         <Text style={[styles.title, { color: colors.foreground }]}>Lab results</Text>
+         <Text style={[styles.intro, { color: colors.mutedForeground }]}>Keep your test results in one place. Check all numbers against your lab report. Ask your care team what they mean for you.</Text>
+       </View>
 
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: bottomPad }}
         showsVerticalScrollIndicator={false}
       >
+         <View style={styles.headerActions}>
+           <TouchableOpacity onPress={() => { setShowManual(true); setManualPrefillDate(undefined); }} style={[styles.uploadBtn, { backgroundColor: colors.primary }]} accessibilityRole="button" accessibilityLabel="Type in lab results" testID="manual-labs">
+             <Feather name="edit-3" size={20} color="#fff" /><Text style={styles.uploadBtnText}>Type results</Text>
+           </TouchableOpacity>
+           {Platform.OS !== "web" && <TouchableOpacity onPress={handleTakePhoto} disabled={uploadLoading} style={[styles.uploadBtn, { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1 }]} accessibilityRole="button" accessibilityLabel="Take photo of lab report" testID="photo-labs">
+             <Feather name="camera" size={20} color={colors.foreground} /><Text style={[styles.uploadBtnText, { color: colors.foreground }]}>Take photo</Text>
+           </TouchableOpacity>}
+           <TouchableOpacity onPress={handlePickImage} disabled={uploadLoading} style={[styles.uploadBtn, { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1 }]} accessibilityRole="button" accessibilityLabel="Choose photo of lab report" testID="upload-labs">
+             <Feather name="upload" size={20} color={colors.foreground} /><Text style={[styles.uploadBtnText, { color: colors.foreground }]}>{uploadLoading ? "Reading photo…" : "Choose photo"}</Text>
+           </TouchableOpacity>
+         </View>
         {ocrStatus && (
           <View style={[
             styles.statusBanner,
@@ -717,13 +726,14 @@ export default function LabsScreen() {
             <Text style={[styles.statusText, {
               color: ocrStatus.type === "success" ? "#065f46" : ocrStatus.type === "warning" ? "#92400e" : "#991b1b",
             }]}>{ocrStatus.message}</Text>
-            <TouchableOpacity onPress={() => setOcrStatus(null)}>
+             <TouchableOpacity onPress={() => setOcrStatus(null)} style={{ minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" }} accessibilityRole="button" accessibilityLabel="Close message">
               <Feather name="x" size={14} color="#94a3b8" />
             </TouchableOpacity>
           </View>
         )}
 
-        {pendingSuggestions.map((s) => (
+         {pendingSuggestions.length > 0 && <Text style={[styles.intro, { color: colors.foreground, marginTop: 18 }]}>These limits are suggestions, not medical advice. Ask your kidney care team before changing your daily limits.</Text>}
+         {pendingSuggestions.map((s) => (
           <ThresholdBanner
             key={s.nutrient}
             suggestion={s}
@@ -746,9 +756,9 @@ export default function LabsScreen() {
         ) : trendsQuery.isError ? (
           <View style={styles.centered}>
             <Feather name="alert-circle" size={36} color={colors.danger} />
-            <Text style={[styles.errorText, { color: colors.danger }]}>Failed to load lab results</Text>
-            <TouchableOpacity onPress={() => trendsQuery.refetch()} style={[styles.retryBtn, { backgroundColor: colors.primary }]}>
-              <Text style={styles.retryBtnText}>Retry</Text>
+            <Text style={[styles.errorText, { color: colors.danger }]}>We could not load your results. Check your connection and try again.</Text>
+            <TouchableOpacity onPress={() => trendsQuery.refetch()} style={[styles.retryBtn, { backgroundColor: colors.primary }]} accessibilityRole="button" accessibilityLabel="Try loading lab results again">
+              <Text style={styles.retryBtnText}>Try again</Text>
             </TouchableOpacity>
           </View>
         ) : trends.length === 0 ? (
@@ -758,12 +768,14 @@ export default function LabsScreen() {
             </View>
             <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No Lab Results Yet</Text>
             <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-              Upload a photo of your lab report or enter values manually to start tracking your CKD markers.
+              Take or choose a photo of your lab report, or type in your results.
             </Text>
             <View style={styles.emptyActions}>
-              <TouchableOpacity
+               <TouchableOpacity
                 onPress={handlePickImage}
                 disabled={uploadLoading}
+                accessibilityRole="button"
+                accessibilityLabel="Choose a photo of your lab report"
                 style={[styles.emptyBtn, { backgroundColor: colors.primary }]}
               >
                 {uploadLoading ? (
@@ -771,16 +783,18 @@ export default function LabsScreen() {
                 ) : (
                   <>
                     <Feather name="upload" size={16} color="#fff" />
-                    <Text style={styles.emptyBtnText}>Upload Report</Text>
+                    <Text style={styles.emptyBtnText}>Choose photo</Text>
                   </>
                 )}
               </TouchableOpacity>
-              <TouchableOpacity
+               <TouchableOpacity
                 onPress={() => setShowManual(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Type in lab results"
                 style={[styles.emptyBtn, { backgroundColor: colors.muted, borderWidth: 1, borderColor: colors.border }]}
               >
                 <Feather name="edit-3" size={16} color={colors.foreground} />
-                <Text style={[styles.emptyBtnText, { color: colors.foreground }]}>Enter Manually</Text>
+                <Text style={[styles.emptyBtnText, { color: colors.foreground }]}>Type results</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -813,15 +827,13 @@ export default function LabsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
     paddingHorizontal: 16,
-    paddingBottom: 12,
+    paddingVertical: 16,
     borderBottomWidth: 1,
   },
-  title: { fontSize: 22, fontFamily: "Rubik_700Bold" },
-  headerActions: { flexDirection: "row", alignItems: "center" },
+  title: { fontSize: 28, fontFamily: "Rubik_700Bold" },
+  intro: { fontSize: 17, lineHeight: 25, fontFamily: "Rubik_400Regular", marginTop: 8 },
+  headerActions: { gap: 10, paddingTop: 16 },
   iconBtn: {
     width: 36,
     height: 36,
@@ -832,13 +844,13 @@ const styles = StyleSheet.create({
   uploadBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 10,
-    marginLeft: 8,
+    justifyContent: "center",
+    gap: 12,
+    paddingHorizontal: 18,
+    minHeight: 54,
+    borderRadius: 12,
   },
-  uploadBtnText: { color: "#fff", fontSize: 14, fontFamily: "Rubik_500Medium" },
+  uploadBtnText: { color: "#fff", fontSize: 17, fontFamily: "Rubik_600SemiBold" },
   statusBanner: {
     flexDirection: "row",
     alignItems: "center",
@@ -848,26 +860,27 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginTop: 12,
   },
-  statusText: { flex: 1, fontSize: 13, fontFamily: "Rubik_400Regular" },
+  statusText: { flex: 1, fontSize: 16, lineHeight: 23, fontFamily: "Rubik_400Regular" },
   centered: { alignItems: "center", justifyContent: "center", paddingTop: 60, gap: 12 },
-  loadingText: { fontSize: 14, fontFamily: "Rubik_400Regular" },
-  errorText: { fontSize: 14, fontFamily: "Rubik_500Medium" },
-  retryBtn: { paddingHorizontal: 20, paddingVertical: 8, borderRadius: 10 },
-  retryBtnText: { color: "#fff", fontSize: 14, fontFamily: "Rubik_500Medium" },
+  loadingText: { fontSize: 17, fontFamily: "Rubik_400Regular" },
+  errorText: { fontSize: 17, lineHeight: 25, textAlign: "center", fontFamily: "Rubik_500Medium" },
+  retryBtn: { paddingHorizontal: 20, minHeight: 52, justifyContent: "center", borderRadius: 10 },
+  retryBtnText: { color: "#fff", fontSize: 17, fontFamily: "Rubik_500Medium" },
   emptyState: { alignItems: "center", paddingTop: 60, gap: 16, paddingHorizontal: 16 },
   emptyIcon: { width: 80, height: 80, borderRadius: 24, alignItems: "center", justifyContent: "center" },
   emptyTitle: { fontSize: 20, fontFamily: "Rubik_700Bold" },
-  emptyText: { fontSize: 14, fontFamily: "Rubik_400Regular", textAlign: "center", lineHeight: 22 },
-  emptyActions: { flexDirection: "row", gap: 12, flexWrap: "wrap", justifyContent: "center" },
+  emptyText: { fontSize: 17, fontFamily: "Rubik_400Regular", textAlign: "center", lineHeight: 25 },
+  emptyActions: { gap: 12, alignSelf: "stretch" },
   emptyBtn: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
     gap: 6,
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    minHeight: 54,
     borderRadius: 10,
   },
-  emptyBtnText: { color: "#fff", fontSize: 14, fontFamily: "Rubik_500Medium" },
+  emptyBtnText: { color: "#fff", fontSize: 17, fontFamily: "Rubik_500Medium" },
 });
 
 const labStyles = StyleSheet.create({
@@ -875,18 +888,18 @@ const labStyles = StyleSheet.create({
   accordionHeader: { flexDirection: "row", alignItems: "center", padding: 16, gap: 12 },
   labDot: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   labDotInner: { width: 14, height: 14, borderRadius: 7 },
-  labName: { fontSize: 15, fontFamily: "Rubik_600SemiBold", marginBottom: 4 },
+  labName: { fontSize: 18, fontFamily: "Rubik_600SemiBold", marginBottom: 4 },
   metaRow: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
-  labValue: { fontSize: 18, fontFamily: "Rubik_700Bold" },
+  labValue: { fontSize: 20, fontFamily: "Rubik_700Bold" },
   alertBadge: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
   alertDot: { width: 6, height: 6, borderRadius: 3 },
-  alertText: { fontSize: 11, fontFamily: "Rubik_500Medium" },
+  alertText: { fontSize: 16, fontFamily: "Rubik_500Medium" },
   accordionBody: { paddingHorizontal: 16, paddingBottom: 16, gap: 8 },
-  refRange: { fontSize: 11, fontFamily: "Rubik_400Regular" },
+  refRange: { fontSize: 16, lineHeight: 23, fontFamily: "Rubik_400Regular" },
   interpBox: { flexDirection: "row", gap: 8, padding: 10, borderRadius: 10 },
-  interpText: { flex: 1, fontSize: 13, fontFamily: "Rubik_400Regular", lineHeight: 20 },
+  interpText: { flex: 1, fontSize: 16, fontFamily: "Rubik_400Regular", lineHeight: 24 },
   historyTitle: {
-    fontSize: 11,
+    fontSize: 17,
     fontFamily: "Rubik_500Medium",
     marginTop: 4,
     textTransform: "uppercase",
@@ -899,8 +912,8 @@ const labStyles = StyleSheet.create({
     paddingVertical: 8,
     borderBottomWidth: 1,
   },
-  historyDate: { fontSize: 13, fontFamily: "Rubik_400Regular", flex: 1 },
-  historyValue: { fontSize: 13, fontFamily: "Rubik_600SemiBold", marginRight: 12 },
+  historyDate: { fontSize: 16, fontFamily: "Rubik_400Regular", flex: 1 },
+  historyValue: { fontSize: 16, fontFamily: "Rubik_600SemiBold", marginRight: 12, flexShrink: 1 },
 });
 
 const manualStyles = StyleSheet.create({
@@ -908,39 +921,39 @@ const manualStyles = StyleSheet.create({
   sheet: { maxHeight: "90%", borderTopLeftRadius: 24, borderTopRightRadius: 24 },
   sheetContent: { padding: 24, paddingBottom: 40 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 20 },
-  title: { fontSize: 18, fontFamily: "Rubik_700Bold" },
-  label: { fontSize: 12, fontFamily: "Rubik_500Medium", marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.8 },
+  title: { fontSize: 23, fontFamily: "Rubik_700Bold" },
+  label: { fontSize: 16, lineHeight: 24, fontFamily: "Rubik_500Medium", marginBottom: 8 },
   columnHeaders: { flexDirection: "row", gap: 12 },
   entryRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8, borderBottomWidth: 1 },
   labTypeColumn: { flex: 1 },
   valueColumn: { flex: 1 },
-  labTypeText: { fontSize: 14, fontFamily: "Rubik_500Medium" },
+  labTypeText: { fontSize: 17, fontFamily: "Rubik_500Medium" },
   valueInput: {
-    height: 48,
+    minHeight: 54,
     borderRadius: 10,
     paddingHorizontal: 14,
-    fontSize: 16,
+    fontSize: 17,
     fontFamily: "Rubik_400Regular",
     borderWidth: 1,
   },
-  unitText: { fontSize: 12, fontFamily: "Rubik_400Regular", marginTop: 2 },
+  unitText: { fontSize: 16, fontFamily: "Rubik_400Regular", marginTop: 2 },
   dateInput: {
-    height: 48,
+    minHeight: 54,
     borderRadius: 10,
     paddingHorizontal: 14,
-    fontSize: 16,
+    fontSize: 17,
     fontFamily: "Rubik_400Regular",
     borderWidth: 1,
     marginBottom: 20,
   },
-  submitBtn: { height: 52, borderRadius: 14, alignItems: "center", justifyContent: "center" },
-  submitBtnText: { color: "#fff", fontSize: 16, fontFamily: "Rubik_600SemiBold" },
-  formError: { fontSize: 13, fontFamily: "Rubik_400Regular", marginTop: 8 },
+  submitBtn: { minHeight: 54, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  submitBtnText: { color: "#fff", fontSize: 17, fontFamily: "Rubik_600SemiBold" },
+  formError: { fontSize: 16, lineHeight: 23, fontFamily: "Rubik_400Regular", marginTop: 8 },
 });
 
 const bannerStyles = StyleSheet.create({
   container: {
-    flexDirection: "row",
+    flexDirection: "column",
     alignItems: "flex-start",
     gap: 10,
     padding: 12,
@@ -948,15 +961,15 @@ const bannerStyles = StyleSheet.create({
     borderWidth: 1,
     marginTop: 12,
   },
-  reason: { fontSize: 13, fontFamily: "Rubik_500Medium", color: "#92400e", marginBottom: 2 },
-  detail: { fontSize: 12, fontFamily: "Rubik_400Regular", color: "#92400e" },
+  reason: { fontSize: 17, lineHeight: 25, fontFamily: "Rubik_500Medium", color: "#92400e", marginBottom: 6 },
+  detail: { fontSize: 16, lineHeight: 24, fontFamily: "Rubik_400Regular", color: "#92400e" },
   btn: {
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    minHeight: 50,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
     minWidth: 68,
   },
-  btnText: { fontSize: 12, fontFamily: "Rubik_600SemiBold", color: "#fff" },
+  btnText: { fontSize: 17, fontFamily: "Rubik_600SemiBold", color: "#fff" },
 });

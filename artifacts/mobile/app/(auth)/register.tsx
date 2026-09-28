@@ -19,10 +19,10 @@ import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollV
 
 const CKD_STAGES = [1, 2, 3, 4, 5] as const;
 const DIALYSIS_TYPES = [
-  { value: "none" as const, label: "None" },
-  { value: "hemodialysis" as const, label: "Hemodialysis" },
-  { value: "peritoneal" as const, label: "Peritoneal" },
-  { value: "home" as const, label: "Home Hemodialysis" },
+  { value: "none" as const, label: "I do not get dialysis" },
+  { value: "hemodialysis" as const, label: "Blood dialysis at a center" },
+  { value: "peritoneal" as const, label: "Belly dialysis" },
+  { value: "home" as const, label: "Blood dialysis at home" },
 ];
 const GENDERS = [
   { value: "male" as const, label: "Male" },
@@ -30,7 +30,7 @@ const GENDERS = [
   { value: "other" as const, label: "Other" },
 ];
 const COMORBIDITY_OPTIONS = [
-  "Diabetes", "Hypertension", "Heart Disease", "Anemia",
+   "Diabetes", "Hypertension", "Heart Disease", "Anemia",
   "Obesity", "Gout", "Liver Disease", "Osteoporosis",
 ];
 const CUISINE_OPTIONS = [
@@ -52,7 +52,7 @@ const NUTRIENT_CONFIGS: Array<{
   {
     key: "calories_level",
     label: "Calories",
-    unit: "kcal/day",
+     unit: "calories per day",
     icon: "zap",
     hint: "Total daily energy intake",
     levels: { low: "1,600", standard: "2,000", high: "2,400" },
@@ -60,23 +60,23 @@ const NUTRIENT_CONFIGS: Array<{
   {
     key: "protein_level",
     label: "Protein",
-    unit: "g/kg/day",
+     unit: "grams per kilogram of body weight per day",
     icon: "trending-up",
-    hint: "Central to CKD management",
-    levels: { low: "0.6", standard: "KDOQI auto", high: "1.2" },
+     hint: "Ask your care team how much protein is right for you",
+     levels: { low: "0.6", standard: "Set for your kidney care plan", high: "1.2" },
   },
   {
     key: "potassium_level",
     label: "Potassium",
-    unit: "mg/day",
+     unit: "milligrams per day",
     icon: "droplet",
-    hint: "Can be dangerous at high levels in CKD",
+     hint: "Your blood test helps guide your limit",
     levels: { low: "1,500", standard: "2,500", high: "3,500" },
   },
   {
     key: "phosphorus_level",
     label: "Phosphorus",
-    unit: "mg/day",
+     unit: "milligrams per day",
     icon: "shield",
     hint: "Linked to bone and heart health",
     levels: { low: "700", standard: "900", high: "1,200" },
@@ -84,7 +84,7 @@ const NUTRIENT_CONFIGS: Array<{
   {
     key: "sodium_level",
     label: "Sodium",
-    unit: "mg/day",
+     unit: "milligrams per day",
     icon: "wind",
     hint: "Controls blood pressure and fluid balance",
     levels: { low: "1,500", standard: "2,300", high: "3,000" },
@@ -92,9 +92,9 @@ const NUTRIENT_CONFIGS: Array<{
   {
     key: "fluid_level",
     label: "Fluid",
-    unit: "ml/day",
+     unit: "milliliters per day",
     icon: "coffee",
-    hint: "Critical for hemodialysis patients",
+     hint: "Only limit drinks if your care team tells you to",
     levels: { low: "1,000", standard: "1,500", high: "2,500" },
   },
 ];
@@ -164,7 +164,7 @@ export default function RegisterScreen() {
     gender: "male",
     height_cm: "",
     weight_kg: "",
-    ckd_stage: 3,
+     ckd_stage: 0,
     dialysis_type: "none",
     calories_level: "standard",
     protein_level: "standard",
@@ -190,28 +190,11 @@ export default function RegisterScreen() {
   }
 
   function validateStep2(): string | null {
-    if (!form.date_of_birth || !/^\d{4}-\d{2}-\d{2}$/.test(form.date_of_birth)) return "Enter date of birth (YYYY-MM-DD)";
+     const birthday = new Date(`${form.date_of_birth}T00:00:00Z`);
+     if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date_of_birth) || Number.isNaN(birthday.getTime()) || birthday.toISOString().slice(0, 10) !== form.date_of_birth || birthday > new Date()) return "Enter a real date of birth as year-month-day, for example 1950-06-15.";
     if (!form.height_cm || isNaN(Number(form.height_cm)) || Number(form.height_cm) <= 0) return "Enter a valid height";
     if (!form.weight_kg || isNaN(Number(form.weight_kg)) || Number(form.weight_kg) <= 0) return "Enter a valid weight";
     return null;
-  }
-
-  function applyStageDefaults(stage: number) {
-    const map: Record<number, {
-      calories_level: NutrientLevel;
-      potassium_level: NutrientLevel;
-      phosphorus_level: NutrientLevel;
-      sodium_level: NutrientLevel;
-      fluid_level: NutrientLevel;
-    }> = {
-      1: { calories_level: "high",     potassium_level: "high",     phosphorus_level: "high",     sodium_level: "high",     fluid_level: "high"     },
-      2: { calories_level: "high",     potassium_level: "high",     phosphorus_level: "high",     sodium_level: "standard", fluid_level: "high"     },
-      3: { calories_level: "standard", potassium_level: "standard", phosphorus_level: "standard", sodium_level: "standard", fluid_level: "standard" },
-      4: { calories_level: "standard", potassium_level: "low",      phosphorus_level: "low",      sodium_level: "low",      fluid_level: "standard" },
-      5: { calories_level: "low",      potassium_level: "low",      phosphorus_level: "low",      sodium_level: "low",      fluid_level: "low"      },
-    };
-    const defaults = map[stage] ?? map[3];
-    setForm((prev) => ({ ...prev, ...defaults }));
   }
 
   function validateStep5(): string | null {
@@ -229,8 +212,8 @@ export default function RegisterScreen() {
       const err = validateStep2();
       if (err) { Alert.alert("Invalid Input", err); return; }
       setStep(3);
-    } else if (step === 3) {
-      applyStageDefaults(form.ckd_stage);
+     } else if (step === 3) {
+       if (!form.ckd_stage) { Alert.alert("Choose your kidney disease stage", "Find your stage in your doctor's notes. Ask your care team if you are not sure."); return; }
       setStep(4);
     } else if (step === 4) {
       setStep(5);
@@ -268,7 +251,7 @@ export default function RegisterScreen() {
     } catch (err: unknown) {
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       const msg = err instanceof Error ? err.message : "Registration failed";
-      Alert.alert("Registration Failed", msg);
+       Alert.alert("Could not create account", msg);
     } finally {
       setIsLoading(false);
     }
@@ -286,11 +269,11 @@ export default function RegisterScreen() {
       >
         <View style={styles.topRow}>
           {step > 1 ? (
-            <TouchableOpacity onPress={() => setStep((s) => (s - 1) as Step)} style={styles.backBtn}>
+             <TouchableOpacity onPress={() => setStep((s) => (s - 1) as Step)} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Go to previous step">
               <Feather name="arrow-left" size={22} color={colors.foreground} />
             </TouchableOpacity>
           ) : (
-            <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+             <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Close registration">
               <Feather name="x" size={22} color={colors.foreground} />
             </TouchableOpacity>
           )}
@@ -307,6 +290,7 @@ export default function RegisterScreen() {
           </View>
           <View style={{ width: 40 }} />
         </View>
+         <Text style={[styles.progressText, { color: colors.mutedForeground }]}>Step {step} of {TOTAL_STEPS}</Text>
 
         {step === 1 && <Step1 colors={colors} form={form} update={(k, v) => update(k, v as never)} />}
         {step === 2 && <Step2 colors={colors} form={form} update={(k, v) => update(k, v as never)} />}
@@ -363,6 +347,8 @@ export default function RegisterScreen() {
           <TouchableOpacity
             style={[styles.nextBtn, { backgroundColor: colors.primary }]}
             onPress={handleNext}
+             accessibilityRole="button"
+             accessibilityLabel={`Continue to step ${step + 1}`}
           >
             <Text style={styles.nextBtnText}>Continue</Text>
             <Feather name="arrow-right" size={18} color="#ffffff" />
@@ -372,6 +358,9 @@ export default function RegisterScreen() {
             style={[styles.nextBtn, { backgroundColor: colors.primary, opacity: isLoading ? 0.7 : 1 }]}
             onPress={handleSubmit}
             disabled={isLoading}
+             accessibilityRole="button"
+             accessibilityLabel="Create account"
+             accessibilityState={{ disabled: isLoading, busy: isLoading }}
             testID="submit-register"
           >
             {isLoading ? (
@@ -388,7 +377,7 @@ export default function RegisterScreen() {
         {step === 1 && (
           <View style={styles.loginRow}>
             <Text style={[styles.loginText, { color: colors.mutedForeground }]}>Already have an account?</Text>
-            <TouchableOpacity onPress={() => router.push("/(auth)/login")}>
+             <TouchableOpacity onPress={() => router.push("/(auth)/login")} style={styles.loginLinkButton} accessibilityRole="button" accessibilityLabel="Sign in to an existing account">
               <Text style={[styles.loginLink, { color: colors.primary }]}> Sign In</Text>
             </TouchableOpacity>
           </View>
@@ -408,8 +397,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function InputBox({
-  value, onChangeText, placeholder, keyboardType, secureTextEntry, icon, colors, onPressIcon, selectTextOnFocus, autoComplete,
+ function InputBox({
+   value, onChangeText, placeholder, keyboardType, secureTextEntry, icon, colors, onPressIcon, selectTextOnFocus, autoComplete, label,
 }: {
   value: string;
   onChangeText: (v: string) => void;
@@ -421,6 +410,7 @@ function InputBox({
   onPressIcon?: () => void;
   selectTextOnFocus?: boolean;
   autoComplete?: string;
+   label: string;
 }) {
   return (
     <View style={[fStyles.inputWrap, { borderColor: colors.border, backgroundColor: colors.background }]}>
@@ -436,9 +426,11 @@ function InputBox({
         selectTextOnFocus={selectTextOnFocus}
         autoComplete={autoComplete as never}
         autoCorrect={false}
+         accessibilityLabel={label}
+         allowFontScaling
       />
       {onPressIcon && (
-        <TouchableOpacity onPress={onPressIcon} style={{ padding: 4 }}>
+         <TouchableOpacity onPress={onPressIcon} style={fStyles.iconButton} accessibilityRole="button" accessibilityLabel={secureTextEntry ? "Show password" : "Hide password"}>
           <Feather name={secureTextEntry ? "eye" : "eye-off"} size={15} color={colors.mutedForeground} />
         </TouchableOpacity>
       )}
@@ -451,18 +443,18 @@ function Step1({ colors, form, update }: { colors: ReturnType<typeof useColors>;
   return (
     <View>
       <Text style={[styles.stepTitle, { color: colors.foreground }]}>Create your account</Text>
-      <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>Start your CKD food safety journey</Text>
+       <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>First, add the details you will use to sign in.</Text>
       <Field label="Your Name">
-        <InputBox value={form.username} onChangeText={(v) => update("username", v)} placeholder="John Doe" icon="user" colors={colors} />
+         <InputBox label="Your name" value={form.username} onChangeText={(v) => update("username", v)} placeholder="Your name" icon="user" colors={colors} />
       </Field>
       <Field label="Email Address">
-        <InputBox value={form.email} onChangeText={(v) => update("email", v)} placeholder="you@example.com" keyboardType="email-address" icon="mail" colors={colors} />
+         <InputBox label="Email address" value={form.email} onChangeText={(v) => update("email", v)} placeholder="you@example.com" keyboardType="email-address" icon="mail" colors={colors} />
       </Field>
       <Field label="Password">
-        <InputBox value={form.password} onChangeText={(v) => update("password", v)} placeholder="Min 8 characters" secureTextEntry={!showPwd} icon="lock" colors={colors} onPressIcon={() => setShowPwd(!showPwd)} />
+         <InputBox label="Password" value={form.password} onChangeText={(v) => update("password", v)} placeholder="At least 8 characters" secureTextEntry={!showPwd} icon="lock" colors={colors} onPressIcon={() => setShowPwd(!showPwd)} />
       </Field>
       <Field label="Confirm Password">
-        <InputBox value={form.confirmPassword} onChangeText={(v) => update("confirmPassword", v)} placeholder="Re-enter password" secureTextEntry={!showPwd} icon="lock" colors={colors} />
+         <InputBox label="Type password again" value={form.confirmPassword} onChangeText={(v) => update("confirmPassword", v)} placeholder="Type password again" secureTextEntry={!showPwd} icon="lock" colors={colors} />
       </Field>
     </View>
   );
@@ -496,7 +488,7 @@ function Step2({ colors, form, update }: { colors: ReturnType<typeof useColors>;
   return (
     <View>
       <Text style={[styles.stepTitle, { color: colors.foreground }]}>About you</Text>
-      <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>Used to calculate personalized nutrient limits</Text>
+       <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>We use this information to help show food goals. Your care team should check your goals.</Text>
       <Field label="Date of Birth">
         <View style={[fStyles.inputWrap, { borderColor: colors.border, backgroundColor: colors.background }]}>
           <Feather name="calendar" size={15} color={colors.mutedForeground} style={{ marginRight: 8 }} />
@@ -504,14 +496,15 @@ function Step2({ colors, form, update }: { colors: ReturnType<typeof useColors>;
             style={[fStyles.input, { color: colors.foreground }]}
             value={form.date_of_birth}
             onChangeText={handleDateChange}
-            placeholder="YYYY-MM-DD"
+             placeholder="Year-month-day"
+             accessibilityLabel="Date of birth, year-month-day"
             placeholderTextColor={colors.mutedForeground}
             keyboardType="numeric"
             maxLength={10}
           />
           {form.date_of_birth.length > 0 && (
             <Text style={[fStyles.dateMask, { color: colors.mutedForeground }]}>
-              {form.date_of_birth.length < 10 ? "YYYY-MM-DD".slice(form.date_of_birth.length) : ""}
+               {form.date_of_birth.length < 10 ? "YYYY-MM-DD".slice(form.date_of_birth.length) : ""}
             </Text>
           )}
         </View>
@@ -528,7 +521,10 @@ function Step2({ colors, form, update }: { colors: ReturnType<typeof useColors>;
             <TouchableOpacity
               key={g.value}
               style={[styles.choiceBtn, { borderColor: form.gender === g.value ? colors.primary : colors.border, backgroundColor: form.gender === g.value ? colors.secondary : colors.background }]}
-              onPress={() => update("gender", g.value)}
+               onPress={() => update("gender", g.value)}
+               accessibilityRole="radio"
+               accessibilityState={{ checked: form.gender === g.value }}
+               accessibilityLabel={g.label}
             >
               <Text style={[styles.choiceBtnText, { color: form.gender === g.value ? colors.primary : colors.mutedForeground }]}>{g.label}</Text>
             </TouchableOpacity>
@@ -537,14 +533,14 @@ function Step2({ colors, form, update }: { colors: ReturnType<typeof useColors>;
       </Field>
       <View style={styles.row2}>
         <View style={{ flex: 1 }}>
-          <Field label="Height (cm)">
-            <InputBox value={form.height_cm} onChangeText={(v) => update("height_cm", v)} placeholder="170" keyboardType="numeric" icon="trending-up" colors={colors} selectTextOnFocus autoComplete="off" />
+           <Field label="Height in centimeters">
+             <InputBox label="Height in centimeters" value={form.height_cm} onChangeText={(v) => update("height_cm", v)} placeholder="170" keyboardType="numeric" icon="trending-up" colors={colors} selectTextOnFocus autoComplete="off" />
           </Field>
         </View>
         <View style={{ width: 12 }} />
         <View style={{ flex: 1 }}>
-          <Field label="Weight (kg)">
-            <InputBox value={form.weight_kg} onChangeText={(v) => update("weight_kg", v)} placeholder="70" keyboardType="numeric" icon="droplet" colors={colors} selectTextOnFocus autoComplete="off" />
+           <Field label="Weight in kilograms">
+             <InputBox label="Weight in kilograms" value={form.weight_kg} onChangeText={(v) => update("weight_kg", v)} placeholder="70" keyboardType="numeric" icon="droplet" colors={colors} selectTextOnFocus autoComplete="off" />
           </Field>
         </View>
       </View>
@@ -555,31 +551,37 @@ function Step2({ colors, form, update }: { colors: ReturnType<typeof useColors>;
 function Step3({ colors, form, update }: { colors: ReturnType<typeof useColors>; form: FormData; update: (k: keyof FormData, v: number | string) => void }) {
   return (
     <View>
-      <Text style={[styles.stepTitle, { color: colors.foreground }]}>Your CKD profile</Text>
-      <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>We'll set your nutrient thresholds based on NKF/KDOQI guidelines</Text>
-      <Field label="CKD Stage">
+       <Text style={[styles.stepTitle, { color: colors.foreground }]}>Your kidney care</Text>
+       <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>Choose the stage your care team told you. Do not guess. This does not replace your care plan.</Text>
+       <Field label="Kidney disease stage">
         <View style={styles.stageRow}>
           {CKD_STAGES.map((s) => (
             <TouchableOpacity
               key={s}
               style={[styles.stageBtn, { borderColor: form.ckd_stage === s ? colors.primary : colors.border, backgroundColor: form.ckd_stage === s ? colors.primary : colors.background }]}
               onPress={() => update("ckd_stage", s)}
+               accessibilityRole="radio"
+               accessibilityState={{ checked: form.ckd_stage === s }}
+               accessibilityLabel={`Kidney disease stage ${s}`}
             >
               <Text style={[styles.stageBtnText, { color: form.ckd_stage === s ? "#ffffff" : colors.mutedForeground }]}>{s}</Text>
             </TouchableOpacity>
           ))}
         </View>
         <Text style={[styles.stageHint, { color: colors.mutedForeground }]}>
-          {form.ckd_stage <= 2 ? "Early stage — kidney function is still fairly good" : form.ckd_stage === 3 ? "Moderate — some diet restrictions recommended" : form.ckd_stage === 4 ? "Severe — significant dietary restrictions needed" : "Kidney failure — strictest dietary management"}
+           {form.ckd_stage ? `Stage ${form.ckd_stage} selected. Your food and drink limits depend on your own test results and care plan.` : "Not sure of your stage? Ask your care team before you continue."}
         </Text>
       </Field>
-      <Field label="Dialysis Type">
+       <Field label="Do you get dialysis?">
         <View style={styles.choiceCol}>
           {DIALYSIS_TYPES.map((d) => (
             <TouchableOpacity
               key={d.value}
               style={[styles.dialysisBtn, { borderColor: form.dialysis_type === d.value ? colors.primary : colors.border, backgroundColor: form.dialysis_type === d.value ? colors.secondary : colors.background }]}
               onPress={() => update("dialysis_type", d.value)}
+               accessibilityRole="radio"
+               accessibilityState={{ checked: form.dialysis_type === d.value }}
+               accessibilityLabel={d.label}
             >
               <View style={[styles.radio, { borderColor: form.dialysis_type === d.value ? colors.primary : colors.border }]}>
                 {form.dialysis_type === d.value && <View style={[styles.radioDot, { backgroundColor: colors.primary }]} />}
@@ -607,22 +609,22 @@ function Step4({
   onCategoryToggle: (items: string[]) => void;
 }) {
   const LEVELS: NutrientLevel[] = ["low", "standard", "high"];
-  const levelLabels: Record<NutrientLevel, string> = { low: "Low", standard: "Standard", high: "High" };
+  const levelLabels: Record<NutrientLevel, string> = { low: "Low", standard: "Usual", high: "High" };
 
   return (
     <View>
-      <Text style={[styles.stepTitle, { color: colors.foreground }]}>Dietary Goals & Restrictions</Text>
-      <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>Personalize your nutrient targets and food exclusions</Text>
+       <Text style={[styles.stepTitle, { color: colors.foreground }]}>Food and drink goals</Text>
+       <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>These are starting settings, not a prescription. Check them with your kidney care team, especially if you get dialysis.</Text>
 
       <View style={[styles.stageBanner, { backgroundColor: colors.secondary, borderColor: colors.primary }]}>
         <Feather name="info" size={14} color={colors.primary} />
         <Text style={[styles.stageBannerText, { color: colors.primary }]}>
-          Pre-filled for CKD Stage {form.ckd_stage} — adjust any target to fit your needs
+           Your stage is {form.ckd_stage}. These are starting settings, not limits chosen for your stage. Ask your care team what is right for you.
         </Text>
       </View>
 
-      <Text style={[styles.sectionLabel, { color: colors.foreground }]}>Nutrient Goals</Text>
-      <Text style={[styles.sectionHint, { color: colors.mutedForeground }]}>Adjust each nutrient target to match your needs. Standard follows NKF/KDOQI guidelines.</Text>
+       <Text style={[styles.sectionLabel, { color: colors.foreground }]}>Daily goals</Text>
+       <Text style={[styles.sectionHint, { color: colors.mutedForeground }]}>Choose low, usual, or high only if your care team gave you a goal. Your test results matter more than your stage alone.</Text>
 
       {NUTRIENT_CONFIGS.map((nutrient) => {
         const currentLevel = form[nutrient.key] as NutrientLevel;
@@ -637,7 +639,7 @@ function Step4({
                 <Text style={[styles.nutrientHint, { color: colors.mutedForeground }]}>{nutrient.hint}</Text>
               </View>
               <Text style={[styles.nutrientValue, { color: colors.primary }]}>
-                {nutrient.levels[currentLevel]} <Text style={{ fontSize: 10 }}>{nutrient.unit}</Text>
+                 {nutrient.levels[currentLevel]} <Text style={{ fontSize: 16 }}>{nutrient.unit}</Text>
               </Text>
             </View>
             <View style={styles.levelBtns}>
@@ -652,6 +654,9 @@ function Step4({
                     },
                   ]}
                   onPress={() => onLevelChange(nutrient.key, level)}
+                   accessibilityRole="radio"
+                   accessibilityState={{ checked: currentLevel === level }}
+                   accessibilityLabel={`${nutrient.label}, ${level === "standard" ? "usual" : level}, ${nutrient.levels[level]} ${nutrient.unit}`}
                 >
                   <Text style={[styles.levelBtnText, { color: currentLevel === level ? "#ffffff" : colors.mutedForeground }]}>
                     {levelLabels[level]}
@@ -664,7 +669,7 @@ function Step4({
       })}
 
       <View style={styles.exclusionHeader}>
-        <Text style={[styles.sectionLabel, { color: colors.foreground }]}>Food Exclusions</Text>
+       <Text style={[styles.sectionLabel, { color: colors.foreground }]}>Foods to leave out</Text>
         {form.food_exclusions.length > 0 && (
           <View style={[styles.exclusionBadge, { backgroundColor: colors.primary }]}>
             <Text style={styles.exclusionBadgeText}>{form.food_exclusions.length} selected</Text>
@@ -672,7 +677,7 @@ function Step4({
         )}
       </View>
       <Text style={[styles.sectionHint, { color: colors.mutedForeground }]}>
-        Select foods you can't eat due to allergies, intolerances, or dietary restrictions. Tap a category to select all.
+         Choose foods you cannot eat. Tap a group to choose all foods in that group.
       </Text>
 
       {EXCLUSION_CATEGORIES.map(({ category, items }) => {
@@ -683,6 +688,9 @@ function Step4({
             <TouchableOpacity
               style={styles.categoryRow}
               onPress={() => onCategoryToggle(items)}
+               accessibilityRole="checkbox"
+               accessibilityState={{ checked: allSelected }}
+               accessibilityLabel={`${category} group, ${allSelected ? "all selected" : someSelected ? "some selected" : "none selected"}`}
             >
               <Text style={[styles.categoryLabel, { color: colors.foreground }]}>{category}</Text>
               <View style={[
@@ -708,6 +716,9 @@ function Step4({
                       backgroundColor: selected ? colors.primary : colors.background,
                     }]}
                     onPress={() => onExclusionToggle(item)}
+                   accessibilityRole="checkbox"
+                   accessibilityState={{ checked: selected }}
+                   accessibilityLabel={item}
                   >
                     <Text style={[styles.chipText, { color: selected ? "#ffffff" : colors.mutedForeground }]}>{item}</Text>
                   </TouchableOpacity>
@@ -731,8 +742,8 @@ function Step5({
 }) {
   return (
     <View>
-      <Text style={[styles.stepTitle, { color: colors.foreground }]}>Health & Food Preferences</Text>
-      <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>Helps us personalize your food recommendations</Text>
+       <Text style={[styles.stepTitle, { color: colors.foreground }]}>Your health and favorite foods</Text>
+       <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>This helps us suggest foods you may like. Check food advice with your care team.</Text>
 
       <Text style={[styles.sectionLabel, { color: colors.foreground }]}>Other health conditions (optional)</Text>
       <View style={styles.chipGrid}>
@@ -743,15 +754,18 @@ function Step5({
               key={name}
               style={[styles.chip, { borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? colors.secondary : colors.background }]}
               onPress={() => onComorbidityToggle(name)}
+               accessibilityRole="checkbox"
+               accessibilityState={{ checked: !!selected }}
+               accessibilityLabel={name === "Hypertension" ? "High blood pressure" : name}
             >
-              <Text style={[styles.chipText, { color: selected ? colors.primary : colors.mutedForeground }]}>{name}</Text>
+               <Text style={[styles.chipText, { color: selected ? colors.primary : colors.mutedForeground }]}>{name === "Hypertension" ? "High blood pressure" : name}</Text>
             </TouchableOpacity>
           );
         })}
       </View>
 
       <Text style={[styles.sectionLabel, { color: colors.foreground, marginTop: 20 }]}>
-        Top 3 cuisine preferences <Text style={{ color: colors.primary }}>({form.top_cuisines.length}/3)</Text>
+        Favorite kinds of food <Text style={{ color: colors.primary }}>({form.top_cuisines.length} of 3)</Text>
       </Text>
       <Text style={[styles.stepSubtitle, { color: colors.mutedForeground, marginTop: -4 }]}>Select up to 3 favorites</Text>
       <View style={styles.chipGrid}>
@@ -769,6 +783,9 @@ function Step5({
               }]}
               onPress={() => onCuisineToggle(cuisine)}
               disabled={isMaxed}
+               accessibilityRole="checkbox"
+               accessibilityState={{ checked: selected, disabled: isMaxed }}
+               accessibilityLabel={`${cuisine} food`}
             >
               <Text style={[styles.chipText, { color: selected ? colors.primary : colors.mutedForeground }]}>
                 {selected ? `${rank}. ` : ""}{cuisine}
@@ -782,65 +799,68 @@ function Step5({
 }
 
 const fStyles = StyleSheet.create({
-  label: { fontSize: 13, fontFamily: "Rubik_500Medium", marginBottom: 6 },
-  inputWrap: { flexDirection: "row", alignItems: "center", borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 12, height: 48 },
-  input: { flex: 1, fontSize: 15, fontFamily: "Rubik_400Regular" },
-  dateMask: { fontSize: 15, fontFamily: "Rubik_400Regular", opacity: 0.35 },
+   label: { fontSize: 17, fontFamily: "Rubik_500Medium", marginBottom: 8 },
+   inputWrap: { flexDirection: "row", alignItems: "center", borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 12, minHeight: 56 },
+   input: { flex: 1, fontSize: 17, minHeight: 54, fontFamily: "Rubik_400Regular" },
+   dateMask: { fontSize: 16, fontFamily: "Rubik_400Regular", opacity: 0.35 },
+   iconButton: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
 });
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  scroll: { flexGrow: 1, paddingHorizontal: 24 },
-  topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 28 },
-  backBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
+   scroll: { flexGrow: 1, paddingHorizontal: 20 },
+   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 },
+   backBtn: { width: 52, height: 52, alignItems: "center", justifyContent: "center" },
+   progressText: { fontSize: 17, fontFamily: "Rubik_500Medium", marginBottom: 20 },
   progressWrap: { flexDirection: "row", gap: 6 },
   progressDot: { width: 20, height: 4, borderRadius: 2 },
-  stepTitle: { fontSize: 24, fontFamily: "Rubik_700Bold", marginBottom: 6 },
-  stepSubtitle: { fontSize: 14, fontFamily: "Rubik_400Regular", lineHeight: 20, marginBottom: 24 },
+   stepTitle: { fontSize: 26, fontFamily: "Rubik_700Bold", marginBottom: 8 },
+   stepSubtitle: { fontSize: 17, fontFamily: "Rubik_400Regular", lineHeight: 25, marginBottom: 24 },
   nextBtn: {
-    height: 52, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 8, marginBottom: 16,
+     minHeight: 56, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 8, marginBottom: 16,
     shadowColor: "#0891b2", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4,
   },
-  nextBtnText: { fontSize: 16, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
-  loginRow: { flexDirection: "row", justifyContent: "center", alignItems: "center" },
-  loginText: { fontSize: 14, fontFamily: "Rubik_400Regular" },
-  loginLink: { fontSize: 14, fontFamily: "Rubik_600SemiBold" },
-  choiceRow: { flexDirection: "row", gap: 8 },
-  choiceBtn: { flex: 1, height: 42, borderRadius: 10, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
-  choiceBtnText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
-  row2: { flexDirection: "row" },
+   nextBtnText: { fontSize: 18, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
+   loginRow: { justifyContent: "center", alignItems: "center" },
+   loginText: { fontSize: 17, fontFamily: "Rubik_400Regular" },
+   loginLinkButton: { minHeight: 52, justifyContent: "center" },
+   loginLink: { fontSize: 18, fontFamily: "Rubik_600SemiBold" },
+   choiceRow: { gap: 8 },
+   choiceBtn: { minHeight: 50, borderRadius: 10, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+   choiceBtnText: { fontSize: 17, fontFamily: "Rubik_500Medium" },
+   row2: { gap: 12 },
   stageRow: { flexDirection: "row", gap: 8, marginBottom: 10 },
-  stageBtn: { flex: 1, height: 48, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
-  stageBtnText: { fontSize: 16, fontFamily: "Rubik_700Bold" },
-  stageHint: { fontSize: 12, fontFamily: "Rubik_400Regular", lineHeight: 18, marginBottom: 16 },
+   stageBtn: { flex: 1, minHeight: 52, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+   stageBtnText: { fontSize: 18, fontFamily: "Rubik_700Bold" },
+   stageHint: { fontSize: 17, fontFamily: "Rubik_400Regular", lineHeight: 25, marginBottom: 16 },
   choiceCol: { gap: 8 },
   dialysisBtn: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 12, borderWidth: 1.5 },
-  dialysisBtnText: { fontSize: 14, fontFamily: "Rubik_500Medium" },
+   dialysisBtnText: { fontSize: 17, fontFamily: "Rubik_500Medium" },
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   radioDot: { width: 10, height: 10, borderRadius: 5 },
-  sectionLabel: { fontSize: 15, fontFamily: "Rubik_600SemiBold", marginBottom: 6 },
-  sectionHint: { fontSize: 12, fontFamily: "Rubik_400Regular", lineHeight: 18, marginBottom: 14 },
+   sectionLabel: { fontSize: 20, fontFamily: "Rubik_600SemiBold", marginBottom: 8 },
+   sectionHint: { fontSize: 17, fontFamily: "Rubik_400Regular", lineHeight: 25, marginBottom: 14 },
   chipGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
-  chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20, borderWidth: 1.5 },
-  chipText: { fontSize: 12, fontFamily: "Rubik_500Medium" },
+   chip: { paddingHorizontal: 16, minHeight: 50, justifyContent: "center", borderRadius: 20, borderWidth: 1.5 },
+   chipText: { fontSize: 17, fontFamily: "Rubik_500Medium" },
   ageBadge: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, alignSelf: "flex-start" },
-  ageText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
+   ageText: { fontSize: 17, fontFamily: "Rubik_500Medium" },
   nutrientCard: { borderWidth: 1.5, borderRadius: 14, padding: 14, marginBottom: 10 },
-  nutrientHeader: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 12 },
+   nutrientHeader: { gap: 8, marginBottom: 12 },
   nutrientIconWrap: { width: 32, height: 32, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-  nutrientLabel: { fontSize: 14, fontFamily: "Rubik_600SemiBold" },
-  nutrientHint: { fontSize: 11, fontFamily: "Rubik_400Regular", marginTop: 1 },
-  nutrientValue: { fontSize: 13, fontFamily: "Rubik_700Bold", textAlign: "right" },
+   nutrientLabel: { fontSize: 18, fontFamily: "Rubik_600SemiBold" },
+   nutrientHint: { fontSize: 16, lineHeight: 23, fontFamily: "Rubik_400Regular", marginTop: 4 },
+   nutrientValue: { fontSize: 17, fontFamily: "Rubik_700Bold" },
   levelBtns: { flexDirection: "row", gap: 6 },
-  levelBtn: { flex: 1, height: 34, borderRadius: 8, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
-  levelBtnText: { fontSize: 12, fontFamily: "Rubik_600SemiBold" },
+   levelBtn: { flex: 1, minHeight: 52, borderRadius: 8, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+   levelBtnText: { fontSize: 17, fontFamily: "Rubik_600SemiBold" },
   exclusionHeader: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 6 },
   exclusionBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
-  exclusionBadgeText: { fontSize: 11, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
+   exclusionBadgeText: { fontSize: 16, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
   exclusionGroup: { marginBottom: 16 },
   stageBanner: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 16 },
-  stageBannerText: { flex: 1, fontSize: 13, fontFamily: "Rubik_500Medium", lineHeight: 18 },
-  categoryRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
-  categoryLabel: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
+   stageBannerText: { flex: 1, fontSize: 17, fontFamily: "Rubik_500Medium", lineHeight: 25 },
+   categoryRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8, minHeight: 52 },
+   categoryLabel: { fontSize: 17, fontFamily: "Rubik_600SemiBold" },
   categoryToggle: { width: 18, height: 18, borderRadius: 4, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
 });

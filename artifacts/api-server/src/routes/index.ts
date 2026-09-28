@@ -12,6 +12,7 @@ import shoppingRouter from "./shopping";
 import transcribeRouter from "./transcribe";
 import guidanceRouter from "./guidance";
 import mealOptimizationRouter from "./meal-optimization";
+import mealImagesRouter from "./meal-images";
 
 const router: IRouter = Router();
 
@@ -20,6 +21,7 @@ router.use(foodRouter);
 router.use(guidanceRouter);
 router.use(mealOptimizationRouter);
 router.use(authRouter);
+router.use(mealImagesRouter);
 router.use(mealsRouter);
 router.use(logsRouter);
 router.use(labsRouter);

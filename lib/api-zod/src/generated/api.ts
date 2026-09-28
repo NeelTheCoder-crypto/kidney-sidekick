@@ -621,6 +621,14 @@ export const CreateMealBody = zod.object({
 });
 
 /**
+ * Requires a bearer token and verifies meal ownership. Returns an illustrative persistent private image for this meal ID, generating and verifying it once if absent; exact recipe or photo fidelity is not guaranteed. Successful responses are image/png with Cache-Control private, max-age=86400, must-revalidate; the object is never public. A cache miss incurs one image-generation charge and one image-understanding verification call billed through the Replit AI integration; failed generations are not cached and are temporarily throttled.
+ * @summary Get or generate a saved meal image
+ */
+export const GetSavedMealImageParams = zod.object({
+  meal_id: zod.coerce.string().uuid(),
+});
+
+/**
  * Records whether the authenticated user liked or disliked a meal.
  * @summary Record a meal preference (like/dislike)
  */
@@ -630,7 +638,7 @@ export const RecordMealPreferenceBody = zod.object({
 });
 
 /**
- * Returns an existing complete Sunday-Saturday plan unchanged, or atomically creates breakfast, lunch, dinner, and snack meals that pass dietary and cuisine-variety validation.
+ * Returns an existing complete Sunday-Saturday plan unchanged, or atomically creates breakfast, lunch, dinner, and snack meals that pass dietary and cuisine-variety validation. Set replace_existing to true only after confirming with the user; this deletes the existing week's meals and favorites associated with them, but preserves food logs.
  * @summary Generate a complete seven-day meal plan
  */
 export const generateMealWeekBodyWeekStartRegExp = new RegExp(
@@ -639,6 +647,12 @@ export const generateMealWeekBodyWeekStartRegExp = new RegExp(
 
 export const GenerateMealWeekBody = zod.object({
   week_start: zod.string().regex(generateMealWeekBodyWeekStartRegExp),
+  replace_existing: zod
+    .boolean()
+    .optional()
+    .describe(
+      "Replace existing meals for the week after user confirmation. Saved favorites tied to those meals are removed.",
+    ),
 });
 
 export const GenerateMealWeekResponse = zod.object({

@@ -283,6 +283,13 @@ export interface UserAIContext {
   diet_type?: "high" | "normal" | "low";
 }
 
+export interface MealPantryOptions {
+  /** Affordable, widely stocked ingredients available for reuse this week. */
+  weeklyPantry?: string[];
+  /** Shared ingredients the generated recipe should use when medically suitable. */
+  requiredPantryStaples?: string[];
+}
+
 export async function checkFoodWithAI(
   foodName: string,
   servings: number,
@@ -335,7 +342,13 @@ Return JSON with this exact structure:
 export function buildMealPrompt(
   mealType: "breakfast" | "lunch" | "dinner" | "snack",
   context: UserAIContext,
-  options?: { avoidMealNames?: string[]; regenerationFeedback?: string; requestedCuisine?: string }
+  options?: {
+    avoidMealNames?: string[];
+    regenerationFeedback?: string;
+    requestedCuisine?: string;
+    weeklyPantry?: string[];
+    requiredPantryStaples?: string[];
+  }
 ): string {
   const cuisineStr = context.top_cuisines?.length
     ? ` Preferred cuisines: ${context.top_cuisines.join(", ")}.`
@@ -358,6 +371,8 @@ export function buildMealPrompt(
     : "none";
   const feedback = options?.regenerationFeedback?.trim() || "none";
   const requestedCuisine = options?.requestedCuisine?.trim();
+  const pantry = options?.weeklyPantry ?? [];
+  const pantryStaples = options?.requiredPantryStaples ?? [];
   const slotShare = mealType === "breakfast" ? 0.25 : mealType === "lunch" ? 0.3 : mealType === "dinner" ? 0.3 : 0.15;
   const slotLimits = Object.entries(context.thresholds)
     .filter(([, value]) => value != null)
@@ -371,6 +386,11 @@ Meals already used this week or otherwise forbidden as near-duplicates: ${avoidN
 Reason the user rejected the prior meal: ${feedback}. Honor this request unless it conflicts with a medical limit or food exclusion.
 ${requestedCuisine ? `REQUIRED CUISINE: ${requestedCuisine}. The recipe must be a recognizable ${requestedCuisine} dish or a medically safe adaptation of one, use appropriate culinary flavors and techniques, and set cuisine_type to exactly "${requestedCuisine}". Do not substitute another cuisine.` : ""}
 ACCESS AND COST: Build the meal from a short list of common, low-cost grocery ingredients. Prefer pantry staples and low-cost frozen produce where medically suitable; fresh produce must not be required when a suitable affordable alternative exists. Use ingredients sold at ordinary US supermarkets, not specialty powders, rare produce, branded diet foods, or expensive substitutes. Reuse basic ingredients across meals when practical. For canned or packaged foods, name an appropriate no-salt-added or low-sodium variety when needed, and do not assume draining removes all sodium or potassium. Do not claim any ingredient is safe for every CKD patient.
+${pantry.length ? `WEEKLY SHOPPING PALETTE: Prefer ingredients from this shared, affordable weekly palette: ${pantry.join(", ")}. Use at least one shared staple from this list when it fits this meal and the patient's individual restrictions: ${pantryStaples.join(", ") || pantry.join(", ")}. Reuse these ingredients across multiple meals. Try to add no more than two new grocery items outside the palette for this meal, and avoid ingredients that would be bought for just one dish; common tap water does not count. The palette is a shopping aid, not a claim that these foods are universally safe for CKD; portion and nutrient suitability must follow this patient's limits and restrictions. Medical, allergy, and culturally important needs take priority over pantry matching.` : ""}
+${context.comorbidities.some((item) => /diabet/i.test(item)) ? "For diabetes, avoid added sugar and consider the patient's individual carbohydrate needs." : ""}
+${context.comorbidities.some((item) => /hypertension|high blood pressure/i.test(item)) ? "For hypertension, prioritize low-sodium choices and do not add salt unless explicitly appropriate to the patient's plan." : ""}
+${context.comorbidities.some((item) => /heart|cardiovascular/i.test(item)) ? "For heart disease, avoid unnecessary saturated-fat-heavy additions while respecting the patient's overall nutrition needs." : ""}
+Do not introduce obvious luxury or specialty one-off ingredients (for example truffle, caviar, lobster, scallops, or pine nuts) unless the user explicitly requests them or they are culturally important to the requested cuisine and medically suitable. Never override an allergy, exclusion, or patient-specific medical restriction to preserve the palette.
 READABILITY: Give the meal a short everyday name. Write 3–6 short cooking steps with one action per step, familiar words, and household measures (cups, tablespoons, teaspoons, pieces, ounces). Avoid jargon and long explanations.
 Generate exactly 1 realistic CKD-safe ${mealType}. It must not duplicate or closely resemble an avoided meal. Prefer the user's cuisines, but vary cuisine, primary ingredient, cooking method, and texture across the week. Use specific ingredient quantities and verify every nutrient estimate before responding.
  Every ingredient quantity must be a JSON number greater than zero. Put units such as "tsp" in unit; never write unquoted values like to taste. For ingredients with no standard measure choose an actual measure such as "piece" or "pinch"; never leave unit blank.
@@ -380,7 +400,13 @@ Generate exactly 1 realistic CKD-safe ${mealType}. It must not duplicate or clos
 export async function generateMealsWithAI(
   context: UserAIContext,
   mealTypes: Array<"breakfast" | "lunch" | "dinner" | "snack">,
-  options?: { avoidMealNames?: string[]; regenerationFeedback?: string; requestedCuisine?: string }
+  options?: {
+    avoidMealNames?: string[];
+    regenerationFeedback?: string;
+    requestedCuisine?: string;
+    weeklyPantry?: string[];
+    requiredPantryStaples?: string[];
+  }
 ): Promise<MealAIResult[]> {
   const results: MealAIResult[] = [];
   for (const mealType of mealTypes) {

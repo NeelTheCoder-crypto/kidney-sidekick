@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   buildWeeklyCuisineSchedule,
+  buildWeeklyPantry,
   isCompleteMealWeek,
+  mealUsesCostlySpecialtyIngredient,
   mealMatchesRequestedCuisine,
   mealUsesExcludedFood,
+  mealUsesWeeklyPantryStaple,
   normalizedMealName,
 } from "../routes/meals";
 import type { MealAIResult } from "../lib/ai";
@@ -51,6 +54,67 @@ describe("meal safety validation", () => {
       ...mealWith("rice"),
       ingredients: [{ name: "rice", quantity: 1, unit: "" }],
     }))).toThrow();
+  });
+
+  it("builds a shared low-cost pantry that respects food restrictions and cuisine", () => {
+    const pantry = buildWeeklyPantry({
+      ckd_stage: 3,
+      weight_kg: 75,
+      comorbidities: ["hypertension"],
+      thresholds: { sodium_mg_max: 1800 },
+      dietary_restrictions: ["garlic", "corn"],
+    }, ["Mexican"]);
+    expect(pantry.weeklyPantry).toContain("white rice");
+    expect(pantry.weeklyPantry).toContain("cumin");
+    expect(pantry.weeklyPantry).not.toContain("garlic");
+    expect(pantry.weeklyPantry).not.toContain("corn tortillas");
+    expect(pantry.requiredPantryStaples).toContain("white rice");
+    expect(pantry.requiredPantryStaples).not.toContain("garlic");
+  });
+
+  it("does not recommend shared animal proteins when poultry or all animal foods are excluded", () => {
+    const context = {
+      ckd_stage: 3,
+      weight_kg: 75,
+      comorbidities: [],
+      thresholds: { sodium_mg_max: 1800 },
+    };
+    expect(buildWeeklyPantry({ ...context, dietary_restrictions: ["poultry"] }, ["American"]).weeklyPantry)
+      .not.toContain("chicken thighs");
+    const veganPantry = buildWeeklyPantry({ ...context, dietary_restrictions: ["vegan"] }, ["American"]).weeklyPantry;
+    expect(veganPantry).not.toContain("eggs");
+    expect(veganPantry).not.toContain("chicken thighs");
+  });
+
+  it("instructs recipes to reuse the shared palette without making blanket CKD safety claims", () => {
+    const prompt = buildMealPrompt("dinner", {
+      ckd_stage: 4,
+      weight_kg: 65,
+      comorbidities: ["hypertension", "diabetes"],
+      thresholds: { sodium_mg_max: 1600 },
+    }, {
+      weeklyPantry: ["white rice", "cabbage", "cumin"],
+      requiredPantryStaples: ["white rice", "cabbage"],
+    });
+    expect(prompt).toContain("WEEKLY SHOPPING PALETTE");
+    expect(prompt).toContain("white rice, cabbage, cumin");
+    expect(prompt).toContain("at least one shared staple");
+    expect(prompt).toContain("not a claim that these foods are universally safe for CKD");
+    expect(prompt).toContain("For hypertension");
+    expect(prompt).toContain("For diabetes");
+  });
+
+  it("requires a candidate to reuse a shared pantry staple", () => {
+    expect(mealUsesWeeklyPantryStaple(mealWith("white rice", "cabbage"), ["white rice", "cabbage"])).toBe(true);
+    expect(mealUsesWeeklyPantryStaple(mealWith("salmon", "saffron"), ["white rice", "cabbage"])).toBe(false);
+  });
+
+  it("rejects costly one-off ingredients while allowing explicit or cuisine-relevant exceptions", () => {
+    expect(mealUsesCostlySpecialtyIngredient(mealWith("truffle oil"), "Italian")).toBe(true);
+    expect(mealUsesCostlySpecialtyIngredient(mealWith("pine nuts"), "Italian")).toBe(false);
+    expect(mealUsesCostlySpecialtyIngredient(mealWith("saffron"), "Persian")).toBe(false);
+    expect(mealUsesCostlySpecialtyIngredient(mealWith("lobster"), "American", "I specifically want lobster")).toBe(false);
+    expect(mealUsesCostlySpecialtyIngredient(mealWith("lobster"), "American", "Do not use lobster")).toBe(true);
   });
 
   it("rates a nutrient-heavy snack portion red even below the whole-day limit", () => {

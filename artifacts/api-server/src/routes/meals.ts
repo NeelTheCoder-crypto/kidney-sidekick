@@ -4,7 +4,7 @@ import { db } from "@workspace/db";
 import { mealsTable, mealPreferenceLogsTable } from "@workspace/db";
 import { eq, desc, and, between, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
-import { generateMealsWithAI } from "../lib/ai";
+import { generateMealsWithAI, type MealAIResult, type MealPantryOptions } from "../lib/ai";
 import { getUserAIContext } from "../lib/userContext";
 import { makerCheckerMeal } from "../lib/makerChecker";
 import { logger } from "../lib/logger";
@@ -32,6 +32,46 @@ const DEFAULT_WEEKLY_CUISINES = [
   "East Asian",
   "Middle Eastern",
 ] as const;
+const SHARED_WEEKLY_STAPLES = [
+  "white rice",
+  "rolled oats",
+  "eggs",
+  "chicken thighs",
+  "cabbage",
+  "carrots",
+  "yellow onion",
+  "garlic",
+  "apples",
+  "frozen green beans",
+  "frozen cauliflower",
+  "canola oil",
+] as const;
+const CUISINE_PANTRY: Record<string, string[]> = {
+  american: ["black pepper", "dried oregano", "cornmeal"],
+  mediterranean: ["lemon", "dried oregano", "paprika"],
+  mexican: ["corn tortillas", "cumin", "lime", "paprika"],
+  italian: ["pasta", "dried oregano", "paprika"],
+  indian: ["cumin", "ground coriander", "turmeric", "ginger"],
+  "east asian": ["ginger", "rice vinegar", "sesame oil"],
+  "middle eastern": ["lemon", "cumin", "ground coriander", "paprika"],
+};
+const COSTLY_SPECIALTY_INGREDIENTS = [
+  "truffle",
+  "caviar",
+  "lobster",
+  "scallop",
+  "pine nut",
+  "macadamia",
+  "saffron",
+  "wagyu",
+  "foie gras",
+  "edible gold",
+];
+const CUISINE_INGREDIENT_EXCEPTIONS: Record<string, string[]> = {
+  italian: ["pine nut"],
+  persian: ["saffron"],
+  spanish: ["saffron"],
+};
 
 const CreateMealSchema = z.object({
   meal_name: z.string().min(1).max(100),
@@ -62,6 +102,7 @@ const RegenerateMealSchema = z.object({
 
 const GenerateWeekSchema = z.object({
   week_start: z.string().regex(DATE_RE),
+  replace_existing: z.boolean().optional(),
 });
 
 const EXCLUSION_ALIASES: Record<string, string[]> = {
@@ -69,7 +110,17 @@ const EXCLUSION_ALIASES: Record<string, string[]> = {
   egg: ["egg", "mayonnaise", "mayo", "aioli"],
   eggs: ["egg", "mayonnaise", "mayo", "aioli"],
   chicken: ["chicken", "poultry", "chicken broth", "chicken stock"],
+  poultry: ["chicken", "turkey", "duck", "poultry", "chicken broth", "chicken stock"],
+  vegan: ["chicken", "egg", "milk", "butter", "cheese", "yogurt", "fish", "meat"],
+  vegetarian: ["chicken", "fish", "meat", "turkey", "duck"],
   gluten: ["wheat", "barley", "rye", "malt", "bread", "pasta"],
+  wheat: ["wheat", "barley", "rye", "malt", "bread", "pasta"],
+  corn: ["corn", "maize", "cornmeal", "tortilla"],
+  grain: ["rice", "oats", "wheat", "barley", "rye", "corn", "pasta"],
+  grains: ["rice", "oats", "wheat", "barley", "rye", "corn", "pasta"],
+  soy: ["soy", "soya", "tofu", "edamame", "miso", "soy sauce"],
+  fish: ["fish", "salmon", "tuna", "anchovy", "fish sauce"],
+  shellfish: ["shellfish", "shrimp", "prawn", "crab", "lobster", "scallop"],
   nuts: ["almond", "walnut", "pecan", "cashew", "pistachio", "hazelnut", "peanut"],
 };
 
@@ -92,6 +143,83 @@ export function mealUsesExcludedFood(meal: Awaited<ReturnType<typeof generateMea
     const terms = [exclusion, ...(EXCLUSION_ALIASES[exclusion] ?? [])].map(normalizedMealName);
     return terms.some((term) => term.length > 1 && ingredientText.includes(term));
   });
+}
+
+function restrictionMatchesIngredient(ingredientName: string, rawRestriction: string): boolean {
+  const restriction = normalizedMealName(rawRestriction);
+  const terms = [restriction, ...(EXCLUSION_ALIASES[restriction] ?? [])].map(normalizedMealName);
+  const ingredient = normalizedMealName(ingredientName);
+  return terms.some((term) => term.length > 1 && ingredient.includes(term));
+}
+
+export function buildWeeklyPantry(
+  context: NonNullable<Awaited<ReturnType<typeof getUserAIContext>>>,
+  cuisines: string[]
+): MealPantryOptions {
+  const restrictions = context.dietary_restrictions ?? [];
+  const cuisineIngredients = cuisines.flatMap((cuisine) => CUISINE_PANTRY[cuisine.trim().toLowerCase()] ?? []);
+  const availableIngredients = [...new Set([...SHARED_WEEKLY_STAPLES, ...cuisineIngredients])]
+    .filter((ingredient) => !restrictions.some((restriction) => restrictionMatchesIngredient(ingredient, restriction)));
+  const availableStaples = SHARED_WEEKLY_STAPLES.filter((ingredient) => availableIngredients.includes(ingredient));
+  return { weeklyPantry: availableIngredients, requiredPantryStaples: availableStaples };
+}
+
+export function mealUsesWeeklyPantryStaple(meal: MealAIResult, staples: string[]): boolean {
+  const ingredients = meal.ingredients.map((ingredient) => normalizedMealName(ingredient.name));
+  return staples.some((staple) => {
+    const normalizedStaple = normalizedMealName(staple);
+    return ingredients.some((ingredient) => ingredient.includes(normalizedStaple) || normalizedStaple.includes(ingredient));
+  });
+}
+
+export function mealUsesCostlySpecialtyIngredient(
+  meal: MealAIResult,
+  requestedCuisine?: string,
+  explicitRequest?: string
+): boolean {
+  const cuisine = requestedCuisine?.trim().toLowerCase() ?? "";
+  const userRequest = normalizedMealName(explicitRequest ?? "");
+  return meal.ingredients.some(({ name }) => {
+    const ingredient = normalizedMealName(name);
+    return COSTLY_SPECIALTY_INGREDIENTS.some((specialty) => {
+      const normalizedSpecialty = normalizedMealName(specialty);
+      if (!ingredient.includes(normalizedSpecialty)) return false;
+      const requestIndex = userRequest.indexOf(normalizedSpecialty);
+      const precedingRequestText = requestIndex >= 0 ? userRequest.slice(Math.max(0, requestIndex - 48), requestIndex) : "";
+      const explicitlyRequested = requestIndex >= 0 &&
+        !/(?:no|without|avoid|skip|not|dont|don t|do not)(?:\s+\w+){0,3}\s*$/.test(precedingRequestText);
+      const culturallyRelevant = (CUISINE_INGREDIENT_EXCEPTIONS[cuisine] ?? [])
+        .some((exception) => normalizedSpecialty === exception);
+      return !explicitlyRequested && !culturallyRelevant;
+    });
+  });
+}
+
+function mergeReusablePantry(
+  palette: MealPantryOptions,
+  existingMeals: Array<{ ingredients: unknown }>
+): MealPantryOptions {
+  const ingredientCounts = new Map<string, number>();
+  for (const meal of existingMeals) {
+    if (!Array.isArray(meal.ingredients)) continue;
+    const uniqueMealIngredients = new Set(
+      meal.ingredients.flatMap((ingredient) =>
+        ingredient && typeof ingredient === "object" && "name" in ingredient && typeof ingredient.name === "string"
+          ? [ingredient.name.trim()]
+          : []
+      ).map((name) => normalizedMealName(name))
+    );
+    for (const name of uniqueMealIngredients) ingredientCounts.set(name, (ingredientCounts.get(name) ?? 0) + 1);
+  }
+  const recurringIngredients = [...ingredientCounts.entries()]
+    .filter(([name]) => !COSTLY_SPECIALTY_INGREDIENTS.some((specialty) => name.includes(normalizedMealName(specialty))))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 12)
+    .map(([name]) => name);
+  return {
+    ...palette,
+    weeklyPantry: [...new Set([...(palette.weeklyPantry ?? []), ...recurringIngredients])],
+  };
 }
 
 function addDays(dateString: string, days: number): string {
@@ -141,7 +269,8 @@ async function generateAcceptedMeal(
   mealType: "breakfast" | "lunch" | "dinner" | "snack",
   avoidMealNames: string[],
   regenerationFeedback?: string,
-  requestedCuisine?: string
+  requestedCuisine?: string,
+  pantryOptions?: MealPantryOptions
 ) {
   const avoidSet = new Set(avoidMealNames.map(normalizedMealName));
   let retryFeedback: string | undefined;
@@ -151,6 +280,7 @@ async function generateAcceptedMeal(
         avoidMealNames,
         regenerationFeedback: [regenerationFeedback, retryFeedback].filter(Boolean).join(" "),
         requestedCuisine,
+        ...pantryOptions,
       });
       if (!candidate || candidate.meal_type !== mealType) {
         retryFeedback = `Return exactly one ${mealType} meal with the required fields.`;
@@ -166,6 +296,14 @@ async function generateAcceptedMeal(
       }
       if (mealUsesExcludedFood(candidate, context.dietary_restrictions ?? [])) {
         retryFeedback = "The prior recipe used an excluded food. Do not include excluded foods or their derivatives.";
+        continue;
+      }
+      if (mealUsesCostlySpecialtyIngredient(candidate, requestedCuisine, regenerationFeedback)) {
+        retryFeedback = "The prior recipe used a costly specialty ingredient for one use. Replace it with a common low-cost palette ingredient unless the user explicitly requested it or it is culturally important to this cuisine.";
+        continue;
+      }
+      if (pantryOptions?.requiredPantryStaples?.length && !mealUsesWeeklyPantryStaple(candidate, pantryOptions.requiredPantryStaples) && attempt < 3) {
+        retryFeedback = "The prior recipe did not reuse a shared weekly pantry staple. Include at least one listed staple when medically and culturally appropriate; preserve any necessary exception.";
         continue;
       }
       const { meal: checkedMeal, warnings } = await makerCheckerMeal(user_id, candidate, context.thresholds);
@@ -291,11 +429,12 @@ async function generateForDate(
       .from(mealsTable)
       .where(and(eq(mealsTable.user_id, user_id), between(mealsTable.plan_date, bounds.start, bounds.end)));
     const avoidMealNames = existingWeekMeals.map((meal) => meal.meal_name);
+    const pantryOptions = buildWeeklyPantry(context, context.top_cuisines?.length ? context.top_cuisines : [...DEFAULT_WEEKLY_CUISINES]);
     const prepared: Array<{ meal: Awaited<ReturnType<typeof generateMealsWithAI>>[number]; warnings: string[]; reviewNeeded?: boolean }> = [];
     for (const mealType of typesToGenerate) {
       let accepted = false;
       try {
-        const meal = await generateAcceptedMeal(user_id, context, mealType, avoidMealNames);
+        const meal = await generateAcceptedMeal(user_id, context, mealType, avoidMealNames, undefined, undefined, pantryOptions);
         prepared.push({ meal, warnings: [], reviewNeeded: false });
         avoidMealNames.push(meal.meal_name);
         accepted = true;
@@ -353,7 +492,7 @@ router.post("/meals/generate-week", requireAuth, async (req, res) => {
     .from(mealsTable)
     .where(and(eq(mealsTable.user_id, user_id), between(mealsTable.plan_date, bounds.start, bounds.end)))
     .orderBy(mealsTable.plan_date, mealsTable.meal_type);
-  if (isCompleteMealWeek(existingMeals, bounds.start)) {
+  if (!parse.data.replace_existing && isCompleteMealWeek(existingMeals, bounds.start)) {
     validateAndRespond(req, res, GenerateMealWeekResponseSchema, {
       meals: existingMeals,
       count: existingMeals.length,
@@ -380,7 +519,15 @@ router.post("/meals/generate-week", requireAuth, async (req, res) => {
       for (let dayAttempt = 0; dayAttempt < 3; dayAttempt += 1) {
         dayMeals = await Promise.all(
           MEAL_TYPES.map((mealType, slot) =>
-            generateAcceptedMeal(user_id, context, mealType, avoidNames, undefined, cuisineSchedule[day]![slot])
+            generateAcceptedMeal(
+              user_id,
+              context,
+              mealType,
+              avoidNames,
+              undefined,
+              cuisineSchedule[day]![slot],
+              mergeReusablePantry(buildWeeklyPantry(context, [cuisineSchedule[day]![slot]]), generated)
+            )
           )
         );
         const uniqueDayNames = new Set(dayMeals.map((meal) => normalizedMealName(meal.meal_name)));
@@ -401,7 +548,7 @@ router.post("/meals/generate-week", requireAuth, async (req, res) => {
         .from(mealsTable)
         .where(and(eq(mealsTable.user_id, user_id), between(mealsTable.plan_date, bounds.start, bounds.end)))
         .orderBy(mealsTable.plan_date, mealsTable.meal_type);
-      if (isCompleteMealWeek(completedWhileGenerating, bounds.start)) {
+      if (!parse.data.replace_existing && isCompleteMealWeek(completedWhileGenerating, bounds.start)) {
         return { meals: completedWhileGenerating, reused: true };
       }
       await tx.delete(mealsTable).where(and(eq(mealsTable.user_id, user_id), between(mealsTable.plan_date, bounds.start, bounds.end)));
@@ -614,7 +761,7 @@ router.post("/meals/:meal_id/swap", requireAuth, async (req, res) => {
   try {
     const bounds = weekBounds(targetDate);
     const otherMeals = await db
-      .select({ meal_name: mealsTable.meal_name })
+      .select({ meal_name: mealsTable.meal_name, ingredients: mealsTable.ingredients })
       .from(mealsTable)
       .where(and(eq(mealsTable.user_id, user_id), between(mealsTable.plan_date, bounds.start, bounds.end)));
     const aiMeal = await generateAcceptedMeal(
@@ -623,7 +770,11 @@ router.post("/meals/:meal_id/swap", requireAuth, async (req, res) => {
       existingMeal.meal_type,
       otherMeals.map((meal) => meal.meal_name),
       `The user is craving or suggesting: ${parse.data.suggestion}. Create a recognizably satisfying but medically safe version.`,
-      parse.data.cuisine
+      parse.data.cuisine ?? existingMeal.cuisine_type ?? undefined,
+      mergeReusablePantry(
+        buildWeeklyPantry(context, [parse.data.cuisine ?? existingMeal.cuisine_type ?? "", ...(context.top_cuisines ?? [])]),
+        otherMeals
+      )
     );
     const checkedMeal = { ...aiMeal, review_needed: false };
     const warnings: string[] = [];
@@ -694,7 +845,7 @@ router.post("/meals/:meal_id/regenerate", requireAuth, async (req, res) => {
   try {
     const bounds = weekBounds(existingMeal.plan_date ?? new Date().toISOString().slice(0, 10));
     const otherMeals = await db
-      .select({ meal_name: mealsTable.meal_name })
+      .select({ meal_name: mealsTable.meal_name, ingredients: mealsTable.ingredients })
       .from(mealsTable)
       .where(and(eq(mealsTable.user_id, user_id), between(mealsTable.plan_date, bounds.start, bounds.end)));
     const aiMeal = await generateAcceptedMeal(
@@ -702,7 +853,12 @@ router.post("/meals/:meal_id/regenerate", requireAuth, async (req, res) => {
       context,
       existingMeal.meal_type,
       otherMeals.map((meal) => meal.meal_name),
-      parse.data.feedback
+      parse.data.feedback,
+      existingMeal.cuisine_type ?? undefined,
+      mergeReusablePantry(
+        buildWeeklyPantry(context, [existingMeal.cuisine_type ?? "", ...(context.top_cuisines ?? [])]),
+        otherMeals
+      )
     );
     const warnings: string[] = [];
     const checkedMeal = { ...aiMeal, review_needed: false };

@@ -282,6 +282,40 @@ paths:
           description: Invalid request
         "401":
           description: Unauthorized
+  /meals/{meal_id}/image:
+    get:
+      operationId: getSavedMealImage
+      tags: [meals]
+      summary: Get or generate a saved meal image
+      description: Requires a bearer token and verifies meal ownership. Returns an illustrative persistent private image for this meal ID, generating and verifying it once if absent; exact recipe or photo fidelity is not guaranteed. Successful responses are image/png with Cache-Control private, max-age=86400, must-revalidate; the object is never public. A cache miss incurs one image-generation charge and one image-understanding verification call billed through the Replit AI integration; failed generations are not cached and are temporarily throttled.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: meal_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Private PNG image of the saved meal
+          headers:
+            Cache-Control:
+              description: Private client cache for 24 hours; never shared/public.
+              schema:
+                type: string
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: Unauthorized
+        "404":
+          description: Meal not found or not owned by the authenticated user
+        "502":
+          description: Image generation, verification, or storage failed
   /meals/preference:
     post:
       operationId: recordMealPreference
@@ -312,7 +346,7 @@ paths:
       operationId: generateMealWeek
       tags: [meals]
       summary: Generate a complete seven-day meal plan
-      description: Returns an existing complete Sunday-Saturday plan unchanged, or atomically creates breakfast, lunch, dinner, and snack meals that pass dietary and cuisine-variety validation.
+      description: Returns an existing complete Sunday-Saturday plan unchanged, or atomically creates breakfast, lunch, dinner, and snack meals that pass dietary and cuisine-variety validation. Set replace_existing to true only after confirming with the user; this deletes the existing week's meals and favorites associated with them, but preserves food logs.
       requestBody:
         required: true
         content:
@@ -602,6 +636,10 @@ paths:
         "401":
           description: Unauthorized
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
   schemas:
     HealthStatus:
       type: object
@@ -1438,6 +1476,9 @@ components:
         week_start:
           type: string
           pattern: '^\d{4}-\d{2}-\d{2}$'
+        replace_existing:
+          type: boolean
+          description: Replace existing meals for the week after user confirmation. Saved favorites tied to those meals are removed.
       required:
         - week_start
     MealWeekResponse:

@@ -574,6 +574,8 @@ export interface MealRegenerationInput {
 export interface MealWeekInput {
   /** @pattern ^\d{4}-\d{2}-\d{2}$ */
   week_start: string;
+  /** Replace existing meals for the week after user confirmation. Saved favorites tied to those meals are removed. */
+  replace_existing?: boolean;
 }
 
 export interface MealWeekResponse {

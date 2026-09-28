@@ -1039,6 +1039,95 @@ export const useCreateMeal = <
 };
 
 /**
+ * Requires a bearer token and verifies meal ownership. Returns an illustrative persistent private image for this meal ID, generating and verifying it once if absent; exact recipe or photo fidelity is not guaranteed. Successful responses are image/png with Cache-Control private, max-age=86400, must-revalidate; the object is never public. A cache miss incurs one image-generation charge and one image-understanding verification call billed through the Replit AI integration; failed generations are not cached and are temporarily throttled.
+ * @summary Get or generate a saved meal image
+ */
+export const getGetSavedMealImageUrl = (mealId: string) => {
+  return `/api/meals/${mealId}/image`;
+};
+
+export const getSavedMealImage = async (
+  mealId: string,
+  options?: RequestInit,
+): Promise<Blob> => {
+  return customFetch<Blob>(getGetSavedMealImageUrl(mealId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSavedMealImageQueryKey = (mealId: string) => {
+  return [`/api/meals/${mealId}/image`] as const;
+};
+
+export const getGetSavedMealImageQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSavedMealImage>>,
+  TError = ErrorType<void>,
+>(
+  mealId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSavedMealImage>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetSavedMealImageQueryKey(mealId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSavedMealImage>>
+  > = ({ signal }) => getSavedMealImage(mealId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!mealId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSavedMealImage>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSavedMealImageQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSavedMealImage>>
+>;
+export type GetSavedMealImageQueryError = ErrorType<void>;
+
+/**
+ * @summary Get or generate a saved meal image
+ */
+
+export function useGetSavedMealImage<
+  TData = Awaited<ReturnType<typeof getSavedMealImage>>,
+  TError = ErrorType<void>,
+>(
+  mealId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSavedMealImage>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSavedMealImageQueryOptions(mealId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
  * Records whether the authenticated user liked or disliked a meal.
  * @summary Record a meal preference (like/dislike)
  */
@@ -1126,7 +1215,7 @@ export const useRecordMealPreference = <
 };
 
 /**
- * Returns an existing complete Sunday-Saturday plan unchanged, or atomically creates breakfast, lunch, dinner, and snack meals that pass dietary and cuisine-variety validation.
+ * Returns an existing complete Sunday-Saturday plan unchanged, or atomically creates breakfast, lunch, dinner, and snack meals that pass dietary and cuisine-variety validation. Set replace_existing to true only after confirming with the user; this deletes the existing week's meals and favorites associated with them, but preserves food logs.
  * @summary Generate a complete seven-day meal plan
  */
 export const getGenerateMealWeekUrl = () => {

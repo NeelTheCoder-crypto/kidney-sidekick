@@ -19,7 +19,8 @@ import { KeyboardAvoidingView, KeyboardAwareScrollView } from "react-native-keyb
 import { Feather } from "@expo/vector-icons";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useColors } from "@/hooks/useColors";
-import { apiFetch } from "@/lib/apiClient";
+import { apiFetch, getApiBaseUrl } from "@/lib/apiClient";
+import { useAuth } from "@/contexts/AuthContext";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import * as Haptics from "expo-haptics";
 
@@ -70,13 +71,93 @@ const MEAL_TYPE_CONFIG: Record<MealType, { label: string; icon: string; color: s
 };
 
 const MEAL_TYPES: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
-const MEAL_IMAGES = {
-  breakfast: require("../../assets/images/meal-breakfast.jpg"),
-  lunch: require("../../assets/images/meal-lunch.jpg"),
-  dinner: require("../../assets/images/meal-dinner.jpg"),
-  snack: require("../../assets/images/meal-snack.jpg"),
-};
 const SHOPPING_CATEGORIES = ["Produce", "Proteins", "Grains", "Dairy", "Pantry", "Beverages", "Manual", "Other"];
+
+function MealPhoto({ meal, height }: { meal: Meal; height: number }) {
+  const colors = useColors();
+  const { token } = useAuth();
+  const [webUri, setWebUri] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
+  const imageUrl = `${getApiBaseUrl()}/api/meals/${encodeURIComponent(meal.meal_id)}/image`;
+
+  React.useEffect(() => {
+    if (Platform.OS !== "web" || !token) return;
+    const controller = new AbortController();
+    let objectUrl: string | null = null;
+    setStatus("loading");
+    setWebUri(null);
+    fetch(imageUrl, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Image unavailable (${res.status})`);
+        return res.blob();
+      })
+      .then((blob) => {
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        setWebUri(objectUrl);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setStatus("error");
+      });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [imageUrl, token, attempt]);
+
+  const uri = Platform.OS === "web" ? webUri : imageUrl;
+  return (
+    <View>
+      <View style={[photoStyles.frame, { height, backgroundColor: colors.muted }]}>
+        {uri && status !== "error" && (
+          <Image
+            source={{ uri, ...(Platform.OS === "web" ? {} : { headers: token ? { Authorization: `Bearer ${token}` } : {} }) }}
+            style={photoStyles.image}
+            resizeMode="cover"
+            accessible
+            accessibilityLabel={`AI-made picture for ${meal.meal_name}. Check the written ingredients.`}
+            onLoad={() => setStatus("loaded")}
+            onError={() => setStatus("error")}
+          />
+        )}
+        {status !== "loaded" && (
+          <View style={[photoStyles.overlay, { backgroundColor: colors.muted }]}>
+            {status === "loading" ? (
+              <>
+                <ActivityIndicator size="large" color={colors.primary} />
+                <Text style={[photoStyles.message, { color: colors.foreground }]}>Making a picture of this meal…</Text>
+              </>
+            ) : (
+              <TouchableOpacity
+                onPress={() => { setStatus("loading"); setWebUri(null); setAttempt((n) => n + 1); }}
+                accessibilityRole="button"
+                accessibilityLabel={`Picture unavailable for ${meal.meal_name}. Try again`}
+                style={photoStyles.retry}
+              >
+                <Feather name="image" size={30} color={colors.primary} />
+                <Text style={[photoStyles.message, { color: colors.foreground }]}>Picture not ready for {meal.meal_name}</Text>
+                <Text style={[photoStyles.retryText, { color: colors.primary }]}>Try again</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+      </View>
+      <Text style={[photoStyles.note, { color: colors.foreground }]}>
+        AI-made picture of this recipe. Check the foods listed below.
+      </Text>
+    </View>
+  );
+}
+const photoStyles = StyleSheet.create({
+  frame: { borderRadius: 12, overflow: "hidden", width: "100%" },
+  image: { width: "100%", height: "100%" },
+  overlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center", padding: 16, gap: 10 },
+  message: { textAlign: "center", fontFamily: "Rubik_500Medium", fontSize: 17, lineHeight: 24 },
+  retry: { minHeight: 52, alignItems: "center", justifyContent: "center", gap: 8 },
+  retryText: { fontFamily: "Rubik_600SemiBold", fontSize: 17 },
+  note: { marginTop: 8, marginBottom: 10, fontSize: 16, lineHeight: 23, fontFamily: "Rubik_400Regular" },
+});
 
 function shoppingItemFromIngredient(ingredient: Ingredient): ShoppingItem {
   const name = ingredient.name.trim();
@@ -142,19 +223,6 @@ function getWeekDays() {
   return days;
 }
 
-function NutrientChip({ label, value, unit, color }: { label: string; value?: number | null; unit: string; color: string }) {
-  if (!value) return null;
-  return (
-    <View style={[chipStyles.chip, { backgroundColor: color + "22" }]}>
-      <Text style={[chipStyles.text, { color }]}>{Math.round(value)}{unit} {label}</Text>
-    </View>
-  );
-}
-const chipStyles = StyleSheet.create({
-  chip: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, marginRight: 4, marginBottom: 4 },
-  text: { fontSize: 11, fontFamily: "Rubik_500Medium" },
-});
-
 function MealCard({
   meal,
   colors,
@@ -212,8 +280,7 @@ function MealCard({
           </TouchableOpacity>
         </View>
       </View>
-      <Image source={MEAL_IMAGES[meal.meal_type]} style={mcStyles.photo} resizeMode="cover" accessible accessibilityLabel={`Example ${cfg.label.toLowerCase()} photo, not this exact recipe`} />
-      <Text style={[mcStyles.photoNote, { color: colors.mutedForeground }]}>Example photo · Your meal may look different</Text>
+      <MealPhoto key={meal.meal_id} meal={meal} height={170} />
       <Text style={[mcStyles.name, { color: colors.foreground }]}>{meal.meal_name}</Text>
       {!!meal.ingredients?.length && (
         <Text style={[mcStyles.summary, { color: colors.foreground }]} numberOfLines={2}>
@@ -249,21 +316,15 @@ function MealCard({
 const mcStyles = StyleSheet.create({
   card: { borderRadius: 16, borderWidth: 1, padding: 16, marginBottom: 18 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 },
-  typeBadge: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
   typeLabel: { fontSize: 20, fontFamily: "Rubik_700Bold" },
   headerRight: { flexDirection: "row", alignItems: "center", gap: 4 },
   headerAction: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
-  photo: { width: "100%", height: 170, borderRadius: 12 },
-  photoNote: { fontSize: 14, lineHeight: 20, fontFamily: "Rubik_400Regular", marginTop: 6, marginBottom: 10 },
   name: { fontSize: 21, fontFamily: "Rubik_600SemiBold", marginBottom: 6, lineHeight: 27 },
   summary: { fontSize: 17, lineHeight: 24, fontFamily: "Rubik_400Regular", marginBottom: 10 },
-  cuisine: { fontSize: 13, fontFamily: "Rubik_400Regular", marginBottom: 8, fontStyle: "italic" },
-  nutrients: { flexDirection: "row", flexWrap: "wrap", marginBottom: 8 },
   footer: { gap: 8 },
   footerActions: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
   swapBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 12, minHeight: 48, flex: 1 },
   swapBtnText: { fontSize: 16, fontFamily: "Rubik_600SemiBold" },
-  cal: { fontSize: 13, fontFamily: "Rubik_400Regular" },
   viewDetail: { fontSize: 17, lineHeight: 24, fontFamily: "Rubik_600SemiBold", marginBottom: 6 },
 });
 
@@ -400,8 +461,7 @@ function RecipeDetailModal({
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
         >
-          <Image source={MEAL_IMAGES[meal.meal_type]} style={rdStyles.photo} resizeMode="cover" accessible accessibilityLabel={`Example ${meal.meal_type} photo, not this exact recipe`} />
-          <Text style={[rdStyles.photoNote, { color: colors.mutedForeground }]}>Example photo · Your meal may look different</Text>
+          <MealPhoto key={meal.meal_id} meal={meal} height={190} />
           <Text style={[rdStyles.mealName, { color: colors.foreground }]}>{meal.meal_name}</Text>
           <Text style={[rdStyles.simpleHelp, { color: colors.foreground }]}>Check the foods and amounts below. Your care team can help you decide if this meal is right for you.</Text>
 
@@ -563,8 +623,6 @@ const rdStyles = StyleSheet.create({
   prefBtn: { width: 48, height: 48, borderRadius: 10, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: 16, paddingTop: 16 },
-  photo: { width: "100%", height: 190, borderRadius: 12 },
-  photoNote: { fontSize: 14, lineHeight: 20, fontFamily: "Rubik_400Regular", marginTop: 6 },
   mealName: { fontSize: 24, lineHeight: 31, fontFamily: "Rubik_700Bold", marginTop: 12, marginBottom: 8 },
   simpleHelp: { fontSize: 17, lineHeight: 25, fontFamily: "Rubik_400Regular", marginBottom: 18 },
   nutrientCard: { borderRadius: 14, borderWidth: 1, padding: 14, marginBottom: 14 },
@@ -744,19 +802,19 @@ const swapStyles = StyleSheet.create({
   title: { fontSize: 18, fontFamily: "Rubik_600SemiBold" },
   list: { padding: 16 },
   generateBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 50, borderRadius: 14, marginBottom: 16 },
-  generateBtnText: { fontSize: 15, fontFamily: "Rubik_600SemiBold", color: "#fff" },
+  generateBtnText: { fontSize: 17, fontFamily: "Rubik_600SemiBold", color: "#fff" },
   promptTitle: { fontSize: 20, fontFamily: "Rubik_700Bold", marginBottom: 6 },
-  promptHelp: { fontSize: 14, lineHeight: 20, fontFamily: "Rubik_400Regular", marginBottom: 18 },
-  fieldLabel: { fontSize: 14, fontFamily: "Rubik_600SemiBold", marginBottom: 9 },
+  promptHelp: { fontSize: 17, lineHeight: 25, fontFamily: "Rubik_400Regular", marginBottom: 18 },
+  fieldLabel: { fontSize: 17, fontFamily: "Rubik_600SemiBold", marginBottom: 9 },
   cuisineGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 18 },
-  cuisineChip: { borderWidth: 1.5, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9 },
-  cuisineText: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
-  suggestionInput: { borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, fontFamily: "Rubik_400Regular", marginBottom: 14 },
-  favoriteTitle: { fontSize: 15, fontFamily: "Rubik_600SemiBold", marginBottom: 10 },
-  empty: { textAlign: "center", fontSize: 14, fontFamily: "Rubik_400Regular", paddingVertical: 24, lineHeight: 22 },
-  favItem: { flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14, borderWidth: 1, marginBottom: 10 },
-  favName: { fontSize: 15, fontFamily: "Rubik_500Medium", marginBottom: 2 },
-  favCuisine: { fontSize: 13, fontFamily: "Rubik_400Regular", fontStyle: "italic" },
+  cuisineChip: { borderWidth: 1.5, borderRadius: 999, paddingHorizontal: 16, minHeight: 48, justifyContent: "center" },
+  cuisineText: { fontSize: 16, fontFamily: "Rubik_600SemiBold" },
+  suggestionInput: { borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, minHeight: 52, fontSize: 17, fontFamily: "Rubik_400Regular", marginBottom: 14 },
+  favoriteTitle: { fontSize: 18, fontFamily: "Rubik_600SemiBold", marginBottom: 10 },
+  empty: { textAlign: "center", fontSize: 17, fontFamily: "Rubik_400Regular", paddingVertical: 24, lineHeight: 25 },
+  favItem: { flexDirection: "row", alignItems: "center", padding: 14, minHeight: 56, borderRadius: 14, borderWidth: 1, marginBottom: 10 },
+  favName: { fontSize: 17, fontFamily: "Rubik_500Medium", marginBottom: 2 },
+  favCuisine: { fontSize: 16, fontFamily: "Rubik_400Regular" },
 });
 
 function RegenerateModal({
@@ -817,10 +875,10 @@ const regenStyles = StyleSheet.create({
   card: { borderRadius: 18, borderWidth: 1, padding: 18 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
   title: { fontSize: 19, fontFamily: "Rubik_600SemiBold" },
-  help: { fontSize: 14, lineHeight: 20, fontFamily: "Rubik_400Regular", marginBottom: 14 },
-  input: { minHeight: 100, borderWidth: 1.5, borderRadius: 12, padding: 12, textAlignVertical: "top", fontSize: 14, fontFamily: "Rubik_400Regular" },
+  help: { fontSize: 17, lineHeight: 25, fontFamily: "Rubik_400Regular", marginBottom: 14 },
+  input: { minHeight: 100, borderWidth: 1.5, borderRadius: 12, padding: 12, textAlignVertical: "top", fontSize: 17, fontFamily: "Rubik_400Regular" },
   button: { height: 48, borderRadius: 12, alignItems: "center", justifyContent: "center", marginTop: 14 },
-  buttonText: { color: "#fff", fontSize: 15, fontFamily: "Rubik_600SemiBold" },
+  buttonText: { color: "#fff", fontSize: 17, fontFamily: "Rubik_600SemiBold" },
 });
 
 export default function MealsScreen() {
@@ -1006,10 +1064,10 @@ export default function MealsScreen() {
   });
 
   const generatePlanMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (replaceExisting: boolean = false) => {
       const data = await apiFetch<{ meals: Array<Meal & { plan_date?: string }>; week_start: string }>("/api/meals/generate-week", {
         method: "POST",
-        body: JSON.stringify({ week_start: weekStartStr }),
+        body: JSON.stringify({ week_start: weekStartStr, replace_existing: replaceExisting }),
       });
       if (data.meals.length !== 28) throw new Error("Incomplete weekly plan");
       return data.meals;
@@ -1026,8 +1084,21 @@ export default function MealsScreen() {
         count: generatedMeals.length,
         complete: generatedMeals.length === 28,
       });
+      queryClient.invalidateQueries({ queryKey: ["meals-favorites"] });
     },
   });
+
+  const confirmReplacePlan = () => {
+    const message = "This will replace every planned meal this week. Saved favorites from this week will also be removed. Your food log will stay. Making a new week can take a few minutes. Continue?";
+    if (Platform.OS === "web") {
+      if (window.confirm(message)) generatePlanMutation.mutate(true);
+    } else {
+      Alert.alert("Replace this week's meals?", message, [
+        { text: "Keep my meals", style: "cancel" },
+        { text: "Replace meals", style: "destructive", onPress: () => generatePlanMutation.mutate(true) },
+      ]);
+    }
+  };
 
   const replaceMealInCaches = useCallback((replacedMealId: string, newMeal: Meal) => {
     queryClient.setQueryData<{ meals: Meal[]; ai_generated: boolean }>(["meals", selectedDate], (old) => {
@@ -1101,6 +1172,22 @@ export default function MealsScreen() {
     }
     return map;
   }, [meals]);
+
+  const reusedFoods = React.useMemo(() => {
+    const counts = new Map<string, { name: string; meals: number }>();
+    for (const meal of weekQuery.data?.meals ?? []) {
+      const seen = new Set<string>();
+      for (const item of meal.ingredients ?? []) {
+        const name = item.name.trim();
+        const key = name.toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        const previous = counts.get(key);
+        counts.set(key, { name: previous?.name ?? name, meals: (previous?.meals ?? 0) + 1 });
+      }
+    }
+    return [...counts.values()].filter((item) => item.meals >= 2).sort((a, b) => b.meals - a.meals).slice(0, 5);
+  }, [weekQuery.data?.meals]);
 
   const groupedShopping = React.useMemo(() => {
     const items = shoppingList?.items ?? [];
@@ -1274,6 +1361,28 @@ export default function MealsScreen() {
             <Text style={[styles.planHelp, { color: colors.foreground }]}>
               New plans use everyday groceries when they fit your food limits. Check the label on canned or frozen foods.
             </Text>
+            {reusedFoods.length > 0 && (
+              <View style={[styles.reuseCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <Text style={[styles.reuseTitle, { color: colors.foreground }]}>Foods used again this week</Text>
+                <Text style={[styles.reuseHelp, { color: colors.foreground }]}>Use what you already have before buying more.</Text>
+                {reusedFoods.map((item) => (
+                  <Text key={item.name.toLowerCase()} style={[styles.reuseItem, { color: colors.foreground }]}>
+                    • {item.name} · {item.meals} meals
+                  </Text>
+                ))}
+              </View>
+            )}
+            {weekQuery.data?.complete && meals.length > 0 && (
+              <TouchableOpacity
+                onPress={confirmReplacePlan}
+                disabled={generatePlanMutation.isPending}
+                accessibilityRole="button"
+                accessibilityLabel="Replace this week's meals with a new plan using everyday groceries"
+                style={[styles.replacePlanButton, { borderColor: colors.primary }]}
+              >
+                <Text style={[styles.replacePlanText, { color: colors.primary }]}>Make a new plan with everyday groceries</Text>
+              </TouchableOpacity>
+            )}
             {mealsQuery.isLoading || weekQuery.isLoading || generatePlanMutation.isPending ? (
               <View style={styles.loadingState}>
                 <ActivityIndicator size="large" color={colors.primary} />
@@ -1310,14 +1419,14 @@ export default function MealsScreen() {
                   <ActivityIndicator size="small" color={colors.primary} style={{ marginTop: 8 }} />
                 ) : (
                   <TouchableOpacity
-                    onPress={() => generatePlanMutation.mutate()}
+                    onPress={() => generatePlanMutation.mutate(false)}
                     style={[styles.retryBtn, { backgroundColor: colors.primary, marginTop: 8 }]}
                   >
                     <Text style={styles.retryBtnText}>Make my meal plan</Text>
                   </TouchableOpacity>
                 )}
                 {generatePlanMutation.isError && (
-                  <Text style={{ color: colors.warning, fontSize: 13, marginTop: 4 }}>
+                  <Text style={{ color: colors.warning, fontSize: 16, marginTop: 4 }}>
                     We could not make your meals. Please try again.
                   </Text>
                 )}
@@ -1545,6 +1654,12 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: 16, paddingTop: 16 },
   planHelp: { fontSize: 16, lineHeight: 23, fontFamily: "Rubik_400Regular", marginBottom: 16 },
+  reuseCard: { borderWidth: 1, borderRadius: 14, padding: 16, marginBottom: 16, gap: 5 },
+  reuseTitle: { fontSize: 19, lineHeight: 26, fontFamily: "Rubik_700Bold" },
+  reuseHelp: { fontSize: 16, lineHeight: 23, fontFamily: "Rubik_400Regular", marginBottom: 5 },
+  reuseItem: { fontSize: 17, lineHeight: 25, fontFamily: "Rubik_500Medium" },
+  replacePlanButton: { minHeight: 52, borderWidth: 1.5, borderRadius: 12, padding: 12, justifyContent: "center", marginBottom: 18 },
+  replacePlanText: { fontSize: 17, lineHeight: 24, fontFamily: "Rubik_600SemiBold", textAlign: "center" },
   loadingState: { alignItems: "center", paddingTop: 60, gap: 16 },
   loadingText: { fontSize: 17, fontFamily: "Rubik_400Regular" },
   emptyState: { alignItems: "center", paddingTop: 60, gap: 12 },

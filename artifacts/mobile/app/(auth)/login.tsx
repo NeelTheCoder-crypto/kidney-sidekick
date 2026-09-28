@@ -7,7 +7,6 @@ import {
   StyleSheet,
   ActivityIndicator,
   Platform,
-  ScrollView,
   Alert,
 } from "react-native";
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
@@ -31,9 +30,9 @@ export default function LoginScreen() {
 
   function validate() {
     const errs: typeof errors = {};
-    if (!email.trim()) errs.email = "Email is required";
-    else if (!/\S+@\S+\.\S+/.test(email)) errs.email = "Enter a valid email";
-    if (!password) errs.password = "Password is required";
+     if (!email.trim()) errs.email = "Enter your email address.";
+     else if (!/\S+@\S+\.\S+/.test(email)) errs.email = "Check your email address and try again.";
+     if (!password) errs.password = "Enter your password.";
     setErrors(errs);
     return Object.keys(errs).length === 0;
   }
@@ -48,7 +47,7 @@ export default function LoginScreen() {
     } catch (err: unknown) {
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       const msg = err instanceof Error ? err.message : "Login failed";
-      Alert.alert("Login Failed", msg);
+       Alert.alert("Could not sign in", msg);
     } finally {
       setIsLoading(false);
     }
@@ -73,15 +72,15 @@ export default function LoginScreen() {
           </View>
           <Text style={[styles.title, { color: colors.foreground }]}>Kidney Sidekick</Text>
           <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-            Your personal CKD food safety companion
+             Help with food choices and kidney health
           </Text>
         </View>
 
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.cardTitle, { color: colors.foreground }]}>Welcome back</Text>
+           <Text style={[styles.cardTitle, { color: colors.foreground }]}>Sign in to your account</Text>
 
           <View style={styles.field}>
-            <Text style={[styles.label, { color: colors.mutedForeground }]}>Email</Text>
+             <Text style={[styles.label, { color: colors.foreground }]}>Email address</Text>
             <View style={[styles.inputWrap, { borderColor: errors.email ? colors.destructive : colors.border, backgroundColor: colors.background }]}>
               <Feather name="mail" size={16} color={colors.mutedForeground} style={styles.inputIcon} />
               <TextInput
@@ -93,37 +92,45 @@ export default function LoginScreen() {
                 autoCapitalize="none"
                 keyboardType="email-address"
                 autoComplete="email"
+                 accessibilityLabel="Email address"
+                 accessibilityHint="Type the email address you used to create your account"
+                 allowFontScaling
                 testID="email-input"
               />
             </View>
-            {errors.email ? <Text style={[styles.error, { color: colors.destructive }]}>{errors.email}</Text> : null}
+             {errors.email ? <Text accessibilityRole="alert" style={[styles.error, { color: colors.destructive }]}>{errors.email}</Text> : null}
           </View>
 
           <View style={styles.field}>
-            <Text style={[styles.label, { color: colors.mutedForeground }]}>Password</Text>
+             <Text style={[styles.label, { color: colors.foreground }]}>Password</Text>
             <View style={[styles.inputWrap, { borderColor: errors.password ? colors.destructive : colors.border, backgroundColor: colors.background }]}>
               <Feather name="lock" size={16} color={colors.mutedForeground} style={styles.inputIcon} />
               <TextInput
                 style={[styles.input, { color: colors.foreground }]}
-                placeholder="••••••••"
+                 placeholder="Enter your password"
                 placeholderTextColor={colors.mutedForeground}
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry={!showPassword}
                 autoComplete="password"
+                 accessibilityLabel="Password"
+                 allowFontScaling
                 testID="password-input"
               />
-              <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
+               <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn} accessibilityRole="button" accessibilityLabel={showPassword ? "Hide password" : "Show password"}>
                 <Feather name={showPassword ? "eye-off" : "eye"} size={16} color={colors.mutedForeground} />
               </TouchableOpacity>
             </View>
-            {errors.password ? <Text style={[styles.error, { color: colors.destructive }]}>{errors.password}</Text> : null}
+             {errors.password ? <Text accessibilityRole="alert" style={[styles.error, { color: colors.destructive }]}>{errors.password}</Text> : null}
           </View>
 
           <TouchableOpacity
             style={[styles.loginBtn, { backgroundColor: colors.primary, opacity: isLoading ? 0.7 : 1 }]}
             onPress={handleLogin}
             disabled={isLoading}
+             accessibilityRole="button"
+             accessibilityLabel="Sign in"
+             accessibilityState={{ disabled: isLoading, busy: isLoading }}
             testID="login-button"
           >
             {isLoading ? (
@@ -136,8 +143,8 @@ export default function LoginScreen() {
 
         <View style={styles.footer}>
           <Text style={[styles.footerText, { color: colors.mutedForeground }]}>Don't have an account?</Text>
-          <TouchableOpacity onPress={() => router.push("/(auth)/register")} testID="register-link">
-            <Text style={[styles.footerLink, { color: colors.primary }]}> Create Account</Text>
+           <TouchableOpacity onPress={() => router.push("/(auth)/register")} testID="register-link" style={styles.footerButton} accessibilityRole="button" accessibilityLabel="Create a new account">
+             <Text style={[styles.footerLink, { color: colors.primary }]}>Create an account</Text>
           </TouchableOpacity>
         </View>
       </KeyboardAwareScrollViewCompat>
@@ -147,7 +154,7 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  scroll: { flexGrow: 1, paddingHorizontal: 24 },
+  scroll: { flexGrow: 1, paddingHorizontal: 20 },
   header: { alignItems: "center", marginBottom: 32 },
   logoContainer: {
     width: 64,
@@ -163,11 +170,11 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   title: { fontSize: 26, fontFamily: "Rubik_700Bold", marginBottom: 6 },
-  subtitle: { fontSize: 14, fontFamily: "Rubik_400Regular", textAlign: "center", lineHeight: 20 },
+  subtitle: { fontSize: 17, fontFamily: "Rubik_400Regular", textAlign: "center", lineHeight: 25 },
   card: {
     borderRadius: 20,
     borderWidth: 1,
-    padding: 24,
+     padding: 20,
     marginBottom: 24,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
@@ -175,23 +182,23 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 2,
   },
-  cardTitle: { fontSize: 20, fontFamily: "Rubik_600SemiBold", marginBottom: 24 },
-  field: { marginBottom: 16 },
-  label: { fontSize: 13, fontFamily: "Rubik_500Medium", marginBottom: 6 },
+  cardTitle: { fontSize: 22, fontFamily: "Rubik_600SemiBold", marginBottom: 24 },
+  field: { marginBottom: 22 },
+  label: { fontSize: 17, fontFamily: "Rubik_500Medium", marginBottom: 8 },
   inputWrap: {
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1.5,
     borderRadius: 12,
     paddingHorizontal: 12,
-    height: 48,
+     minHeight: 56,
   },
   inputIcon: { marginRight: 8 },
-  input: { flex: 1, fontSize: 15, fontFamily: "Rubik_400Regular" },
-  eyeBtn: { padding: 4 },
-  error: { fontSize: 12, fontFamily: "Rubik_400Regular", marginTop: 4 },
+  input: { flex: 1, fontSize: 17, fontFamily: "Rubik_400Regular", minHeight: 54 },
+  eyeBtn: { minWidth: 48, minHeight: 48, justifyContent: "center", alignItems: "center" },
+  error: { fontSize: 16, fontFamily: "Rubik_400Regular", marginTop: 6 },
   loginBtn: {
-    height: 52,
+     minHeight: 56,
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
@@ -202,8 +209,9 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 4,
   },
-  loginBtnText: { fontSize: 16, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
-  footer: { flexDirection: "row", justifyContent: "center", alignItems: "center" },
-  footerText: { fontSize: 14, fontFamily: "Rubik_400Regular" },
-  footerLink: { fontSize: 14, fontFamily: "Rubik_600SemiBold" },
+  loginBtnText: { fontSize: 18, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
+  footer: { justifyContent: "center", alignItems: "center", paddingBottom: 16 },
+  footerText: { fontSize: 17, fontFamily: "Rubik_400Regular" },
+  footerButton: { minHeight: 52, justifyContent: "center", paddingHorizontal: 12 },
+  footerLink: { fontSize: 18, fontFamily: "Rubik_600SemiBold" },
 });

@@ -216,19 +216,20 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
   return (
     <KeyboardAwareScrollViewCompat
       style={[addStyles.sheet, { backgroundColor: colors.background }]}
-      contentContainerStyle={addStyles.sheetContent}
+       contentContainerStyle={addStyles.sheetContent}
       bottomOffset={20}
       keyboardShouldPersistTaps="handled"
     >
       <View style={[addStyles.handle, { backgroundColor: colors.border }]} />
       <View style={addStyles.header}>
-        <Text style={[addStyles.title, { color: colors.foreground }]}>Log Food</Text>
-        <TouchableOpacity onPress={onClose} style={addStyles.closeBtn}>
+         <Text style={[addStyles.title, { color: colors.foreground }]}>Add food to your log</Text>
+         <TouchableOpacity onPress={onClose} style={addStyles.closeBtn} accessibilityRole="button" accessibilityLabel="Close add food form">
           <Feather name="x" size={22} color={colors.mutedForeground} />
         </TouchableOpacity>
       </View>
 
-      <View style={addStyles.mealRow}>
+       <Text style={[addStyles.fieldLabel, { color: colors.foreground }]}>When did you eat it?</Text>
+       <View style={addStyles.mealRow}>
         {MEAL_TYPES.map((m) => (
           <TouchableOpacity
             key={m.value}
@@ -240,6 +241,9 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
               },
             ]}
             onPress={() => setMealType(m.value)}
+             accessibilityRole="radio"
+             accessibilityLabel={m.label}
+             accessibilityState={{ checked: mealType === m.value }}
           >
             <Feather name={m.icon} size={16} color={mealType === m.value ? m.color : colors.mutedForeground} />
             <Text style={[addStyles.mealBtnText, { color: mealType === m.value ? m.color : colors.mutedForeground }]}>
@@ -249,7 +253,8 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
         ))}
       </View>
 
-      <View style={[addStyles.inputWrap, { borderColor: colors.border }]}>
+       <Text style={[addStyles.fieldLabel, { color: colors.foreground }]}>What did you eat?</Text>
+       <View style={[addStyles.inputWrap, { borderColor: colors.border }]}>
         <Feather name="package" size={15} color={colors.mutedForeground} style={{ marginRight: 8 }} />
         <TextInput
           style={[addStyles.input, { color: colors.foreground }]}
@@ -262,14 +267,15 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
             setCheckError(null);
           }}
           placeholder="Food name (e.g. chicken)"
+           accessibilityLabel="Food name"
           placeholderTextColor={colors.mutedForeground}
           returnKeyType="next"
         />
       </View>
 
-      <View style={addStyles.qtyRow}>
+       <Text style={[addStyles.fieldLabel, { color: colors.foreground }]}>How many servings?</Text>
+       <View style={addStyles.qtyRow}>
         <View style={[addStyles.stepperWrap, { borderColor: colors.border }]}>
-          <Text style={[addStyles.stepperLabel, { color: colors.mutedForeground }]}>Servings</Text>
           <TouchableOpacity
             onPress={() => {
               setServings((s) => Math.max(0.5, Math.round((s - 0.5) * 10) / 10));
@@ -277,16 +283,21 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
             }}
             disabled={servings <= 0.5}
             style={addStyles.stepBtn}
+             accessibilityRole="button"
+             accessibilityLabel="Remove half a serving"
+             accessibilityState={{ disabled: servings <= 0.5 }}
           >
             <Feather name="minus" size={15} color={servings <= 0.5 ? colors.border : colors.primary} />
           </TouchableOpacity>
-          <Text style={[addStyles.stepperVal, { color: colors.foreground }]}>{servings}</Text>
+           <Text style={[addStyles.stepperVal, { color: colors.foreground }]} accessibilityLabel={`${servings} servings`}>{servings}</Text>
           <TouchableOpacity
             onPress={() => {
               setServings((s) => Math.round((s + 0.5) * 10) / 10);
               setCheckedNutrients(null);
             }}
             style={addStyles.stepBtn}
+             accessibilityRole="button"
+             accessibilityLabel="Add half a serving"
           >
             <Feather name="plus" size={15} color={colors.primary} />
           </TouchableOpacity>
@@ -295,11 +306,14 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
           style={[addStyles.lookupBtn, { borderColor: colors.primary, backgroundColor: colors.secondary }]}
           onPress={lookupNutrients}
           disabled={checking || !foodName.trim()}
+           accessibilityRole="button"
+           accessibilityLabel="Look up nutrition amounts"
+           accessibilityState={{ disabled: checking || !foodName.trim() }}
         >
           {checking ? (
             <ActivityIndicator size="small" color={colors.primary} />
           ) : (
-            <Text style={[addStyles.lookupBtnText, { color: colors.primary }]}>Look up nutrients</Text>
+             <Text style={[addStyles.lookupBtnText, { color: colors.primary }]}>Look up nutrition</Text>
           )}
         </TouchableOpacity>
       </View>
@@ -310,7 +324,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
 
       {checkedNutrients != null && (
         <View style={[addStyles.nutrientPreview, { backgroundColor: colors.secondary, borderColor: colors.border }]}>
-          <Text style={[addStyles.nutrientPreviewTitle, { color: colors.foreground }]}>Nutrients found</Text>
+           <Text style={[addStyles.nutrientPreviewTitle, { color: colors.foreground }]}>Nutrition found</Text>
           {nutritionSource != null && (
             <Text style={[addStyles.sourceLabel, { color: colors.primary }]}>
               {nutritionSource}
@@ -323,19 +337,19 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
           )}
           <View style={addStyles.nutrientGrid}>
             {checkedNutrients.potassium_mg != null && (
-              <Text style={addStyles.nutrientChip}>K: {checkedNutrients.potassium_mg}mg</Text>
+               <Text style={[addStyles.nutrientChip, { color: colors.foreground, backgroundColor: colors.card }]}>Potassium: {checkedNutrients.potassium_mg} milligrams</Text>
             )}
             {checkedNutrients.sodium_mg != null && (
-              <Text style={addStyles.nutrientChip}>Na: {checkedNutrients.sodium_mg}mg</Text>
+               <Text style={[addStyles.nutrientChip, { color: colors.foreground, backgroundColor: colors.card }]}>Sodium: {checkedNutrients.sodium_mg} milligrams</Text>
             )}
             {checkedNutrients.phosphorus_mg != null && (
-              <Text style={addStyles.nutrientChip}>P: {checkedNutrients.phosphorus_mg}mg</Text>
+               <Text style={[addStyles.nutrientChip, { color: colors.foreground, backgroundColor: colors.card }]}>Phosphorus: {checkedNutrients.phosphorus_mg} milligrams</Text>
             )}
             {checkedNutrients.protein_g != null && (
-              <Text style={addStyles.nutrientChip}>Protein: {checkedNutrients.protein_g}g</Text>
+               <Text style={[addStyles.nutrientChip, { color: colors.foreground, backgroundColor: colors.card }]}>Protein: {checkedNutrients.protein_g} grams</Text>
             )}
             {checkedNutrients.calories != null && (
-              <Text style={addStyles.nutrientChip}>{checkedNutrients.calories} kcal</Text>
+               <Text style={[addStyles.nutrientChip, { color: colors.foreground, backgroundColor: colors.card }]}>Calories: {checkedNutrients.calories}</Text>
             )}
           </View>
         </View>
@@ -346,13 +360,16 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
         onPress={handleSubmit}
         disabled={isLoading || checking || !foodName.trim()}
         testID="add-food-submit"
+         accessibilityRole="button"
+         accessibilityLabel="Add food to log"
+         accessibilityState={{ disabled: isLoading || checking || !foodName.trim() }}
       >
         {(isLoading || checking) ? (
           <ActivityIndicator color="#ffffff" />
         ) : (
           <>
             <Feather name="plus-circle" size={18} color="#ffffff" />
-            <Text style={addStyles.submitBtnText}>Add to Log</Text>
+             <Text style={addStyles.submitBtnText}>Add food to log</Text>
           </>
         )}
       </TouchableOpacity>
@@ -362,58 +379,59 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
 
 const addStyles = StyleSheet.create({
   sheet: { flex: 1 },
-  sheetContent: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 },
+   sheetContent: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 80, flexGrow: 1 },
   handle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginBottom: 16 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 20 },
-  title: { fontSize: 20, fontFamily: "Rubik_700Bold" },
-  closeBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  mealRow: { flexDirection: "row", gap: 8, marginBottom: 16 },
-  mealBtn: { flex: 1, paddingVertical: 10, borderRadius: 12, borderWidth: 1.5, alignItems: "center", gap: 4 },
-  mealBtnText: { fontSize: 11, fontFamily: "Rubik_600SemiBold" },
+   title: { fontSize: 22, fontFamily: "Rubik_700Bold", flex: 1 },
+   closeBtn: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+   fieldLabel: { fontSize: 18, fontFamily: "Rubik_600SemiBold", marginBottom: 10 },
+   mealRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 22 },
+   mealBtn: { width: "48%", minHeight: 56, paddingVertical: 10, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center", gap: 4 },
+   mealBtnText: { fontSize: 16, fontFamily: "Rubik_600SemiBold" },
   inputWrap: {
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1.5,
     borderRadius: 12,
     paddingHorizontal: 12,
-    height: 50,
-    marginBottom: 12,
+     minHeight: 56,
+     marginBottom: 22,
   },
-  input: { flex: 1, fontSize: 15, fontFamily: "Rubik_400Regular" },
-  qtyRow: { flexDirection: "row", gap: 10, alignItems: "center", marginBottom: 12 },
+   input: { flex: 1, minHeight: 56, fontSize: 17, fontFamily: "Rubik_400Regular" },
+   qtyRow: { flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "center", marginBottom: 18 },
   stepperWrap: {
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1.5,
     borderRadius: 12,
-    height: 50,
+     minHeight: 54,
     paddingHorizontal: 4,
     gap: 2,
   },
   stepperLabel: { fontSize: 13, fontFamily: "Rubik_400Regular", paddingHorizontal: 6 },
-  stepBtn: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
-  stepperVal: { minWidth: 28, textAlign: "center", fontSize: 15, fontFamily: "Rubik_600SemiBold" },
+   stepBtn: { width: 48, minHeight: 54, alignItems: "center", justifyContent: "center" },
+   stepperVal: { minWidth: 42, textAlign: "center", fontSize: 18, fontFamily: "Rubik_600SemiBold" },
   lookupBtn: {
     borderWidth: 1.5,
     borderRadius: 12,
     paddingHorizontal: 12,
-    height: 50,
+     minHeight: 54,
     alignItems: "center",
     justifyContent: "center",
     minWidth: 120,
   },
-  lookupBtnText: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
-  lookupError: { fontSize: 12, fontFamily: "Rubik_400Regular", marginBottom: 10, fontStyle: "italic" },
+   lookupBtnText: { fontSize: 16, fontFamily: "Rubik_600SemiBold" },
+   lookupError: { fontSize: 16, lineHeight: 24, fontFamily: "Rubik_400Regular", marginBottom: 10 },
   nutrientPreview: { borderRadius: 12, borderWidth: 1, padding: 12, marginBottom: 16 },
-  nutrientPreviewTitle: { fontSize: 13, fontFamily: "Rubik_600SemiBold", marginBottom: 8 },
-  sourceLabel: { fontSize: 11, fontFamily: "Rubik_500Medium", marginBottom: 8 },
+   nutrientPreviewTitle: { fontSize: 20, fontFamily: "Rubik_600SemiBold", marginBottom: 8 },
+   sourceLabel: { fontSize: 16, fontFamily: "Rubik_500Medium", marginBottom: 8 },
   servingLabelChip: {
     alignSelf: "flex-start",
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: 8,
     borderWidth: 1,
-    fontSize: 12,
+     fontSize: 16,
     fontFamily: "Rubik_400Regular",
     marginBottom: 8,
   },
@@ -423,12 +441,11 @@ const addStyles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 8,
     backgroundColor: "rgba(255,255,255,0.5)",
-    fontSize: 12,
+     fontSize: 16,
     fontFamily: "Rubik_500Medium",
-    color: "#334155",
   },
   submitBtn: {
-    height: 52,
+     minHeight: 56,
     borderRadius: 14,
     flexDirection: "row",
     alignItems: "center",
@@ -436,7 +453,7 @@ const addStyles = StyleSheet.create({
     gap: 8,
     marginTop: 8,
   },
-  submitBtnText: { fontSize: 16, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
+   submitBtnText: { fontSize: 17, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
 });
 
 export default function LogScreen() {
@@ -771,7 +788,7 @@ export default function LogScreen() {
         </View>
 
         <View style={[styles.dateSelector, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <TouchableOpacity onPress={() => moveDate(-1)} style={styles.dateBtn} hitSlop={12}>
+           <TouchableOpacity onPress={() => moveDate(-1)} style={styles.dateBtn} accessibilityRole="button" accessibilityLabel="Previous day">
             <Feather name="chevron-left" size={20} color={colors.foreground} />
           </TouchableOpacity>
 
@@ -783,17 +800,56 @@ export default function LogScreen() {
             onPress={() => moveDate(1)}
             style={[styles.dateBtn, isActualToday && { opacity: 0.3 }]}
             disabled={isActualToday}
-            hitSlop={12}
+             accessibilityRole="button"
+             accessibilityLabel="Next day"
+             accessibilityState={{ disabled: isActualToday }}
           >
             <Feather name="chevron-right" size={20} color={colors.foreground} />
           </TouchableOpacity>
         </View>
 
+         <View style={styles.floatingActionRow}>
+           <RNAnimated.View style={[styles.fab, { backgroundColor: colors.primary, transform: [{ scale: fabScale }] }]}>
+             <Pressable style={styles.fabInner} onPress={() => openAddForm()} testID="open-add-food" accessibilityRole="button" accessibilityLabel={`Add food to ${dateStr}'s log`}>
+               <Feather name="plus" size={24} color={colors.primaryForeground} />
+               <Text style={[styles.fabText, { color: colors.primaryForeground }]}>Add food</Text>
+             </Pressable>
+           </RNAnimated.View>
+           {voiceLog.isSupported && (
+             <TouchableOpacity
+               style={[styles.floatingVoiceBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
+               accessibilityRole="button"
+               accessibilityLabel={voiceLog.state === "listening" ? "Stop speaking food" : "Speak food to add"}
+               onPress={async () => {
+                 if (voiceLog.state === "listening") await voiceLog.stop();
+                 else await voiceLog.start();
+               }}
+             >
+               <Feather name="mic" size={20} color={colors.primary} />
+               <Text style={[styles.voiceBtnText, { color: colors.foreground }]}>{voiceLog.state === "listening" ? "Stop" : "Speak food"}</Text>
+             </TouchableOpacity>
+           )}
+         </View>
+
+         {(logsQuery.isError || prefsQuery.isError) && (
+           <View style={[styles.warningBanner, { backgroundColor: colors.card, borderColor: colors.border }]}>
+             <Text style={[styles.warningText, { color: colors.foreground, flex: 1 }]}>We could not load your food log. Check your connection and try again.</Text>
+             <TouchableOpacity onPress={onRefresh} style={styles.dismissBtn} accessibilityRole="button" accessibilityLabel="Try loading the food log again">
+               <Text style={[styles.actionText, { color: colors.primary }]}>Try again</Text>
+             </TouchableOpacity>
+           </View>
+         )}
+         {(logsQuery.isLoading || prefsQuery.isLoading) && !logsQuery.data && (
+           <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+             <Text style={[styles.amountText, { color: colors.foreground }]}>Loading your food log...</Text>
+           </View>
+         )}
+
         {voiceLog.state === "listening" && (
           <View style={[styles.listeningBanner, { backgroundColor: "#fef2f2" }]}>
             <Feather name="mic" size={14} color="#ef4444" />
             <Text style={[styles.listeningText, { color: "#dc2626" }]}>
-              Listening… say "I had 2 servings of chicken for lunch"
+               Listening. Say, "I had 2 servings of chicken for lunch."
             </Text>
           </View>
         )}
@@ -801,9 +857,9 @@ export default function LogScreen() {
         <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.summaryHeader}>
             <View>
-              <Text style={[styles.cardTitle, { color: colors.foreground }]}>{isActualToday ? "Today's Progress" : "Daily Progress"}</Text>
+               <Text style={[styles.cardTitle, { color: colors.foreground }]}>{isActualToday ? "Today's amounts" : "Amounts for this day"}</Text>
               <Text style={[styles.summarySubtitle, { color: colors.mutedForeground }]}>
-                Used vs daily limit
+                 Food you added compared with your daily limits
               </Text>
             </View>
             {(logsQuery.isLoading || prefsQuery.isLoading) && (
@@ -817,6 +873,11 @@ export default function LogScreen() {
               </View>
             ))}
           </View>
+           {nutrientBars.map((n) => (
+             <View key={`${n.label}-amount`} style={[styles.amountRow, { borderColor: colors.border }]}>
+               <Text style={[styles.amountText, { color: colors.foreground }]}>{n.label}: {Math.round(n.value).toLocaleString()} of {Math.round(n.max).toLocaleString()} {n.unit === "mg" ? "milligrams" : "grams"}</Text>
+             </View>
+           ))}
         </View>
 
         {warnings.map((w) => (
@@ -834,13 +895,14 @@ export default function LogScreen() {
             <Text
               style={[styles.warningText, { color: w.isOver ? "#dc2626" : "#92400e", flex: 1 }]}
             >
-              {w.label} is at{" "}
-              <Text style={{ fontFamily: "Rubik_700Bold" }}>{w.pct}%</Text> of your daily limit
-              {w.isOver ? " — exceeded!" : " — approaching limit"}
+               {w.isOver ? `${w.label} is over your daily limit` : `${w.label} is getting close to your daily limit`}. You have used{" "}
+               <Text style={{ fontFamily: "Rubik_700Bold" }}>{w.pct}%</Text> of it.
             </Text>
             <TouchableOpacity
               onPress={() => setDismissedWarnings((s) => new Set([...s, w.key]))}
-              style={{ padding: 4 }}
+               style={styles.dismissBtn}
+               accessibilityRole="button"
+               accessibilityLabel={`Dismiss ${w.label} warning`}
             >
               <Feather name="x" size={16} color={w.isOver ? "#dc2626" : "#92400e"} />
             </TouchableOpacity>
@@ -849,7 +911,7 @@ export default function LogScreen() {
 
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.cardHeader}>
-            <Text style={[styles.cardTitle, { color: colors.foreground }]}>{isActualToday ? "Today's Intake" : "Daily Intake"}</Text>
+           <Text style={[styles.cardTitle, { color: colors.foreground }]}>{isActualToday ? "Today's nutrition" : "Nutrition for this day"}</Text>
             {(logsQuery.isLoading || prefsQuery.isLoading) && (
               <ActivityIndicator size="small" color={colors.primary} />
             )}
@@ -858,38 +920,32 @@ export default function LogScreen() {
             <NutrientBar key={n.label} {...n} />
           ))}
           {thresholds?.fluid_ml_max != null && (
-            <NutrientBar
-              label="Fluid Intake"
-              value={todayLog?.total_fluid_ml ?? 0}
-              max={thresholds.fluid_ml_max}
-              unit="ml"
-              color={colors.primary}
-            />
+             <View>
+               <NutrientBar label="Fluids" value={todayLog?.total_fluid_ml ?? 0} max={thresholds.fluid_ml_max} unit="ml" color={colors.primary} />
+               <Text style={[styles.amountText, { color: colors.foreground }]}>Fluids: {Math.round(todayLog?.total_fluid_ml ?? 0)} of {Math.round(thresholds.fluid_ml_max)} milliliters</Text>
+             </View>
           )}
           {todayLog?.total_calories != null && thresholds?.calories_max != null && (
-            <NutrientBar
-              label="Calories"
-              value={todayLog.total_calories}
-              max={thresholds.calories_max}
-              unit="kcal"
-              color="#6366f1"
-            />
+             <View>
+               <NutrientBar label="Calories" value={todayLog.total_calories} max={thresholds.calories_max} unit="kcal" color={colors.primary} />
+               <Text style={[styles.amountText, { color: colors.foreground }]}>Calories: {Math.round(todayLog.total_calories)} of {Math.round(thresholds.calories_max)}</Text>
+             </View>
           )}
         </View>
 
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.cardTitle, { color: colors.foreground }]}>{isActualToday ? "Foods Today" : "Foods Logged"}</Text>
-          {MEAL_TYPES.every((m) => foodsByMeal[m.value].length === 0) ? (
+           <Text style={[styles.cardTitle, { color: colors.foreground }]}>{isActualToday ? "Foods added today" : "Foods added this day"}</Text>
+           {MEAL_TYPES.every((m) => foodsByMeal[m.value].length === 0) && !logsQuery.isLoading && !logsQuery.isError ? (
             <View style={styles.emptyState}>
               <Feather name="clipboard" size={28} color={colors.mutedForeground} />
               <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
                 No foods logged {isActualToday ? "today" : "for this day"}.
               </Text>
               <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
-                Tap the + button to start logging.
+                 Choose Add food above to start.
               </Text>
             </View>
-          ) : (
+           ) : (
             MEAL_TYPES.map((m) => {
               const foods = foodsByMeal[m.value];
               if (foods.length === 0) return null;
@@ -905,13 +961,13 @@ export default function LogScreen() {
                       style={[styles.foodRow, { backgroundColor: colors.background, borderColor: colors.border }]}
                     >
                       <View style={styles.foodRowMain}>
-                        <Text style={[styles.foodName, { color: colors.foreground }]} numberOfLines={2}>
+                         <Text style={[styles.foodName, { color: colors.foreground }]}>
                           {food.food_name}
                         </Text>
                         <View style={styles.foodTags}>
                           {(food.serving_label || food.servings != null) && (
                             <View style={[styles.foodTag, { backgroundColor: colors.secondary }]}>
-                              <Text style={[styles.foodTagText, { color: colors.mutedForeground }]}>
+                               <Text style={[styles.foodTagText, { color: colors.foreground }]}>
                                 {food.serving_label != null && food.servings != null
                                   ? scaleServingLabel(food.serving_label, food.servings)
                                   : food.serving_label
@@ -922,22 +978,22 @@ export default function LogScreen() {
                           )}
                           {food.potassium_mg != null && food.potassium_mg > 0 && (
                             <View style={[styles.foodTag, { backgroundColor: `${colors.potassium}15` }]}>
-                              <Text style={[styles.foodTagText, { color: colors.potassium }]}>
-                                K: {food.potassium_mg}mg
+                               <Text style={[styles.foodTagText, { color: colors.foreground }]}>
+                                 Potassium: {food.potassium_mg} milligrams
                               </Text>
                             </View>
                           )}
                           {food.sodium_mg != null && food.sodium_mg > 0 && (
                             <View style={[styles.foodTag, { backgroundColor: `${colors.sodium}15` }]}>
-                              <Text style={[styles.foodTagText, { color: colors.sodium }]}>
-                                Na: {food.sodium_mg}mg
+                               <Text style={[styles.foodTagText, { color: colors.foreground }]}>
+                                 Sodium: {food.sodium_mg} milligrams
                               </Text>
                             </View>
                           )}
                           {food.phosphorus_mg != null && food.phosphorus_mg > 0 && (
                             <View style={[styles.foodTag, { backgroundColor: `${colors.phosphorus}15` }]}>
-                              <Text style={[styles.foodTagText, { color: colors.phosphorus }]}>
-                                P: {food.phosphorus_mg}mg
+                               <Text style={[styles.foodTagText, { color: colors.foreground }]}>
+                                 Phosphorus: {food.phosphorus_mg} milligrams
                               </Text>
                             </View>
                           )}
@@ -957,17 +1013,21 @@ export default function LogScreen() {
                               },
                             })
                           }
-                          style={[styles.actionBtn, { backgroundColor: colors.secondary }]}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                           style={[styles.actionBtn, { backgroundColor: colors.secondary }]}
+                           accessibilityRole="button"
+                           accessibilityLabel={`Check ${food.food_name} again`}
                         >
-                          <Feather name="refresh-cw" size={14} color={colors.primary} />
+                           <Feather name="refresh-cw" size={20} color={colors.primary} />
+                           <Text style={[styles.actionText, { color: colors.primary }]}>Check again</Text>
                         </TouchableOpacity>
                         <TouchableOpacity
                           onPress={() => confirmDelete(food)}
-                          style={[styles.actionBtn, { backgroundColor: "#fef2f2" }]}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                           style={[styles.actionBtn, { backgroundColor: colors.secondary }]}
+                           accessibilityRole="button"
+                           accessibilityLabel={`Remove ${food.food_name} from log`}
                         >
-                          <Feather name="trash-2" size={14} color="#ef4444" />
+                           <Feather name="trash-2" size={20} color={colors.destructive} />
+                           <Text style={[styles.actionText, { color: colors.destructive }]}>Remove</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -978,51 +1038,6 @@ export default function LogScreen() {
           )}
         </View>
       </ScrollView>
-
-      <View style={[styles.floatingActionRow, { bottom: bottomPad + 16, right: 20 }]}>
-        {voiceLog.isSupported && (
-          <TouchableOpacity
-            style={[
-              styles.floatingVoiceBtn,
-              {
-                backgroundColor: voiceLog.state === "listening" ? "#ef4444" : colors.card,
-                borderColor: voiceLog.state === "listening" ? "#ef4444" : colors.border,
-              }
-            ]}
-            onPress={async () => {
-              if (voiceLog.state === "listening") {
-                await voiceLog.stop();
-              } else {
-                await voiceLog.start();
-              }
-            }}
-          >
-            <Feather
-              name="mic"
-              size={24}
-              color={voiceLog.state === "listening" ? "#ffffff" : colors.primary}
-            />
-          </TouchableOpacity>
-        )}
-        <RNAnimated.View
-          style={[
-            styles.fab,
-            {
-              backgroundColor: colors.primary,
-              transform: [{ scale: fabScale }],
-              shadowColor: colors.primary,
-            },
-          ]}
-        >
-          <Pressable
-            style={styles.fabInner}
-            onPress={() => openAddForm()}
-            testID="open-add-food"
-          >
-            <Feather name="plus" size={28} color="#ffffff" />
-          </Pressable>
-        </RNAnimated.View>
-      </View>
 
       <Modal
         visible={showAddForm}
@@ -1085,8 +1100,8 @@ const styles = StyleSheet.create({
     marginBottom: 24,
     borderWidth: 1,
   },
-  dateBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  dateStr: { fontSize: 15, fontFamily: "Rubik_600SemiBold" },
+   dateBtn: { width: 48, minHeight: 52, alignItems: "center", justifyContent: "center" },
+   dateStr: { fontSize: 18, fontFamily: "Rubik_600SemiBold", flexShrink: 1, textAlign: "center" },
   listeningBanner: {
     flexDirection: "row",
     alignItems: "center",
@@ -1095,7 +1110,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     marginBottom: 12,
   },
-  listeningText: { fontSize: 13, fontFamily: "Rubik_400Regular", flex: 1 },
+   listeningText: { fontSize: 16, lineHeight: 24, fontFamily: "Rubik_400Regular", flex: 1 },
   warningBanner: {
     flexDirection: "row",
     alignItems: "center",
@@ -1105,7 +1120,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginBottom: 8,
   },
-  warningText: { fontSize: 13, fontFamily: "Rubik_400Regular", lineHeight: 18 },
+   warningText: { fontSize: 16, fontFamily: "Rubik_400Regular", lineHeight: 24 },
+   dismissBtn: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
   summaryCard: {
     borderRadius: 20,
     borderWidth: 1,
@@ -1124,12 +1140,10 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   summarySubtitle: { fontSize: 12, fontFamily: "Rubik_400Regular", marginTop: 2 },
-  summaryRings: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-  },
-  summaryRing: { flex: 1, alignItems: "center" },
+   summaryRings: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-around", alignItems: "flex-start" },
+   summaryRing: { width: "50%", alignItems: "center", minHeight: 100 },
+   amountRow: { borderTopWidth: 1, paddingVertical: 10 },
+   amountText: { fontSize: 16, lineHeight: 24, fontFamily: "Rubik_500Medium" },
   card: {
     borderRadius: 20,
     borderWidth: 1,
@@ -1147,7 +1161,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 16,
   },
-  cardTitle: { fontSize: 17, fontFamily: "Rubik_600SemiBold" },
+   cardTitle: { fontSize: 22, fontFamily: "Rubik_600SemiBold", flexShrink: 1 },
   mealGroup: { marginBottom: 8 },
   mealGroupHeader: {
     flexDirection: "row",
@@ -1156,9 +1170,9 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     marginBottom: 4,
   },
-  mealGroupLabel: { fontSize: 16, fontFamily: "Rubik_600SemiBold" },
+   mealGroupLabel: { fontSize: 20, fontFamily: "Rubik_600SemiBold" },
   foodRow: {
-    flexDirection: "row",
+     flexDirection: "column",
     justifyContent: "space-between",
     alignItems: "flex-start",
     padding: 12,
@@ -1166,12 +1180,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginBottom: 10,
   },
-  foodRowMain: {
-    flex: 1,
-    paddingRight: 12,
-  },
+   foodRowMain: { width: "100%" },
   foodName: {
-    fontSize: 15,
+     fontSize: 18,
     fontFamily: "Rubik_500Medium",
     marginBottom: 8
   },
@@ -1186,58 +1197,58 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   foodTagText: {
-    fontSize: 12,
+     fontSize: 16,
     fontFamily: "Rubik_500Medium",
   },
   foodRowActions: {
-    flexDirection: "column",
+     flexDirection: "row",
+     flexWrap: "wrap",
     gap: 8,
+     marginTop: 12,
   },
   actionBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+     minHeight: 48,
+     paddingHorizontal: 12,
+     borderRadius: 12,
+     flexDirection: "row",
+     gap: 8,
     alignItems: "center",
     justifyContent: "center",
   },
   emptyState: { alignItems: "center", paddingVertical: 32, gap: 8 },
-  emptyText: { fontSize: 16, fontFamily: "Rubik_500Medium" },
-  emptySubtext: { fontSize: 13, fontFamily: "Rubik_400Regular" },
+   actionText: { fontSize: 16, fontFamily: "Rubik_600SemiBold" },
+   emptyText: { fontSize: 18, fontFamily: "Rubik_500Medium", textAlign: "center" },
+   emptySubtext: { fontSize: 16, fontFamily: "Rubik_400Regular", textAlign: "center" },
   floatingActionRow: {
-    position: "absolute",
     flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
+     flexWrap: "wrap",
+     gap: 10,
+     marginBottom: 20,
   },
   floatingVoiceBtn: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+     minHeight: 56,
+     paddingHorizontal: 16,
+     borderRadius: 14,
     borderWidth: 1,
+     flexDirection: "row",
+     gap: 8,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    elevation: 6,
   },
   fab: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+     minHeight: 56,
+     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 8,
   },
   fabInner: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+     minHeight: 56,
+     paddingHorizontal: 16,
+     flexDirection: "row",
+     gap: 8,
     alignItems: "center",
     justifyContent: "center",
   },
+   fabText: { fontSize: 17, fontFamily: "Rubik_600SemiBold" },
+   voiceBtnText: { fontSize: 16, fontFamily: "Rubik_600SemiBold" },
 });

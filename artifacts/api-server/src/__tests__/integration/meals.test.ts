@@ -214,6 +214,47 @@ describe("validated meal responses", () => {
       .toEqual(saved.map((meal) => meal.meal_id).sort());
   });
 
+  it("replaces a saved week only when requested, removing its old favorites", async () => {
+    const weekStart = "2030-03-03";
+    const original = await db.insert(mealsTable).values({
+      user_id: testUserId,
+      plan_date: weekStart,
+      meal_name: "Old costly dinner",
+      meal_type: "dinner",
+      ingredients: [{ name: "lobster", quantity: 1, unit: "piece" }],
+    }).returning();
+    const preference = await request(app).post("/api/meals/preference")
+      .set("Authorization", `Bearer ${authToken}`)
+      .send({ meal_id: original[0]!.meal_id, liked: true });
+    expect(preference.status).toBe(201);
+
+    let number = 0;
+    vi.mocked(generateMealsWithAI).mockImplementation(async (_context, mealTypes, options) => [{
+      meal_name: `Everyday meal ${++number}`,
+      meal_type: mealTypes[0]!,
+      cuisine_type: options?.requestedCuisine ?? "American",
+      calories: 250,
+      protein_g: 5,
+      potassium_mg: 100,
+      sodium_mg: 100,
+      phosphorus_mg: 100,
+      fluid_ml: 50,
+      ingredients: [{ name: "white rice", quantity: 1, unit: "cup" }],
+      recipe_steps: ["Cook and serve."],
+    }]);
+    const response = await request(app).post("/api/meals/generate-week")
+      .set("Authorization", `Bearer ${authToken}`)
+      .send({ week_start: weekStart, replace_existing: true });
+    expect(response.status).toBe(201);
+    expect(response.body.meals).toHaveLength(28);
+    expect(response.body.meals.some((meal: { meal_id: string }) => meal.meal_id === original[0]!.meal_id)).toBe(false);
+    const oldMeal = await db.select().from(mealsTable).where(eq(mealsTable.meal_id, original[0]!.meal_id));
+    expect(oldMeal).toHaveLength(0);
+    const favorites = await request(app).get("/api/meals/favorites").set("Authorization", `Bearer ${authToken}`);
+    expect(favorites.body.meals.some((meal: { meal_id: string }) => meal.meal_id === original[0]!.meal_id)).toBe(false);
+    vi.mocked(generateMealsWithAI).mockReset();
+  });
+
   it("keeps one persisted varied plan when weekly generation requests overlap", async () => {
     let generatedCount = 0;
     vi.mocked(generateMealsWithAI).mockImplementation(async (_context, mealTypes, options) => {
