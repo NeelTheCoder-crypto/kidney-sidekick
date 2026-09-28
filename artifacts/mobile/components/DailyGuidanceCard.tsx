@@ -146,7 +146,7 @@ export function DailyGuidanceCard({ guidance, loading }: DailyGuidanceCardProps)
             {rdb.sodium_mg     != null && <BudgetChip label="Na"      value={Math.round(rdb.sodium_mg)}     unit="mg" />}
             {rdb.phosphorus_mg != null && <BudgetChip label="P"       value={Math.round(rdb.phosphorus_mg)} unit="mg" />}
             {rdb.protein_g     != null && <BudgetChip label="Protein" value={rdb.protein_g}                 unit="g"  />}
-            {rdb.fluid_ml      != null && <BudgetChip label="Fluid"   value={Math.round(rdb.fluid_ml)}      unit="ml" />}
+            {rdb.fluid_ml      != null && <BudgetChip label="Fluid"   value={Math.round(rdb.fluid_ml)}      unit="mL" />}
           </View>
         </View>
       )}

@@ -153,7 +153,6 @@ export default function HomeScreen() {
           </View>
         ) : (
           <View>
-            <Text style={[styles.helperText, { color: colors.foreground }]}>These numbers show how much you have logged. Your daily limits may be different from someone else's.</Text>
             <View style={styles.ringsGrid}>
               {ringData.map((r) => (
                 <View key={r.label} style={styles.ringCell}>
@@ -161,12 +160,6 @@ export default function HomeScreen() {
                 </View>
               ))}
             </View>
-            {ringData.map((r) => (
-              <View key={`${r.label}-readable`} style={[styles.readableRow, { borderColor: colors.border }]}>
-                <Text style={[styles.limitLabel, { color: colors.foreground }]}>{r.label}</Text>
-                <Text style={[styles.limitValue, { color: colors.foreground }]}>{Math.round(r.value).toLocaleString()} of {Math.round(r.max).toLocaleString()} {r.unit === "mg" ? "milligrams" : "grams"}</Text>
-              </View>
-            ))}
           </View>
         )}
 
@@ -195,10 +188,10 @@ export default function HomeScreen() {
           <Text style={[styles.cardTitle, { color: colors.foreground }]}>Your daily limits</Text>
           <Text style={[styles.helperText, { color: colors.foreground }]}>Your care team sets these limits for you.</Text>
           <View style={styles.limitsList}>
-            {thresholds.potassium_mg_max && <LimitRow label="Potassium" value={`${thresholds.potassium_mg_max.toLocaleString()} milligrams`} color={colors.potassium} />}
-            {thresholds.sodium_mg_max && <LimitRow label="Sodium" value={`${thresholds.sodium_mg_max.toLocaleString()} milligrams`} color={colors.sodium} />}
-            {thresholds.phosphorus_mg_max && <LimitRow label="Phosphorus" value={`${thresholds.phosphorus_mg_max.toLocaleString()} milligrams`} color={colors.phosphorus} />}
-            {thresholds.protein_g_max && <LimitRow label="Protein" value={`${Math.round(thresholds.protein_g_max)} grams`} color={colors.protein} />}
+            {thresholds.potassium_mg_max && <LimitRow label="Potassium" value={`${thresholds.potassium_mg_max.toLocaleString()} mg`} color={colors.potassium} />}
+            {thresholds.sodium_mg_max && <LimitRow label="Sodium" value={`${thresholds.sodium_mg_max.toLocaleString()} mg`} color={colors.sodium} />}
+            {thresholds.phosphorus_mg_max && <LimitRow label="Phosphorus" value={`${thresholds.phosphorus_mg_max.toLocaleString()} mg`} color={colors.phosphorus} />}
+            {thresholds.protein_g_max && <LimitRow label="Protein" value={`${Math.round(thresholds.protein_g_max)} g`} color={colors.protein} />}
           </View>
         </View>
       )}
@@ -252,7 +245,6 @@ const styles = StyleSheet.create({
   helperText: { fontSize: 16, lineHeight: 24, fontFamily: "Rubik_400Regular", marginTop: 10 },
   ringsGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-around", paddingVertical: 8, rowGap: 16 },
   ringCell: { width: "50%", alignItems: "center", minHeight: 122 },
-  readableRow: { borderTopWidth: 1, paddingVertical: 12, gap: 4 },
   errorState: { alignItems: "center", paddingVertical: 24, gap: 10 },
   errorText: { fontSize: 16, lineHeight: 24, fontFamily: "Rubik_400Regular", textAlign: "center" },
   retryBtn: { paddingHorizontal: 20, minHeight: 48, justifyContent: "center", borderRadius: 20, borderWidth: 1 },

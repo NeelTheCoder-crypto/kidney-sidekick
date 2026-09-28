@@ -34,7 +34,7 @@ describe("resolveFoodNutrition", () => {
     vi.clearAllMocks();
   });
 
-  it("uses a direct USDA match and scales it by servings", async () => {
+  it("uses a direct USDA match and scales it by servings for uncatalogued foods", async () => {
     searchUSDAFood.mockResolvedValue({
       fdcId: 123,
       matchName: "Apples, raw, with skin",
@@ -51,13 +51,41 @@ describe("resolveFoodNutrition", () => {
       fluid_ml: 156,
     });
 
-    const result = await resolveFoodNutrition("apple", 2);
+    const result = await resolveFoodNutrition("pear", 2);
 
-    expect(searchUSDAFood).toHaveBeenCalledWith("apple", true);
-    expect(scaleUSDANutrients).toHaveBeenCalledWith(expect.any(Object), 182);
+    expect(searchUSDAFood).toHaveBeenCalledWith("pear", true);
+    expect(scaleUSDANutrients).toHaveBeenCalledWith(expect.any(Object), 100);
     expect(result.data_source).toBe("usda");
     expect(result.nutrients?.calories).toBe(190);
     expect(result.nutrients?.potassium_mg).toBe(390);
+    expect(decomposeFoodForUSDA).not.toHaveBeenCalled();
+  });
+
+  it("uses the same curated white-rice nutrition on repeated checks instead of variable USDA matches", async () => {
+    searchUSDAFood.mockResolvedValue({
+      fdcId: 9001,
+      matchName: "Rice, white, long-grain, regular, enriched, cooked",
+      servingSizeG: 158,
+      servingLabel: "1 cup",
+      per100g: {},
+    });
+
+    const first = await resolveFoodNutrition("white rice", 1);
+    const repeated = await resolveFoodNutrition("white rice", 1);
+    const doubled = await resolveFoodNutrition("white rice", 2);
+
+    expect(first).toEqual(repeated);
+    expect(first.data_source).toBe("curated");
+    expect(first.nutrition_source).toBe("Curated Food Database");
+    expect(first.nutrients).toMatchObject({
+      calories: 103,
+      protein_g: 2.1,
+      potassium_mg: 21,
+      sodium_mg: 0,
+      phosphorus_mg: 34,
+    });
+    expect(doubled.nutrients?.phosphorus_mg).toBe(68);
+    expect(searchUSDAFood).not.toHaveBeenCalled();
     expect(decomposeFoodForUSDA).not.toHaveBeenCalled();
   });
 
@@ -99,6 +127,33 @@ describe("resolveFoodNutrition", () => {
     expect(result.nutrition_source).toBe("USDA Ingredient Estimate");
     expect(result.nutrients?.calories).toBe(410);
     expect(result.base_rating).toBe("Yellow");
+  });
+
+  it("does not rate AI-decomposed foods Green even when estimated nutrients are low", async () => {
+    searchUSDAFood.mockResolvedValue(null);
+    decomposeFoodForUSDA.mockResolvedValue({
+      serving_label: "1 bowl",
+      total_weight_g: 150,
+      portion_guidance: "Estimated serving.",
+      ingredients: [{ ingredient: "Plain grain", amount_g: 150 }],
+    });
+    lookupMealNutrients.mockResolvedValue({
+      calories: 120,
+      protein_g: 2,
+      potassium_mg: 40,
+      sodium_mg: 10,
+      phosphorus_mg: 30,
+      fluid_ml: 80,
+      usda_coverage: 1,
+      usda_weight_coverage: 1,
+      ingredients_detail: [{ from_usda: true, usda_match: "Grain, cooked" }],
+    });
+
+    const result = await resolveFoodNutrition("estimated grain bowl", 1);
+
+    expect(result.data_source).toBe("usda+ai");
+    expect(result.base_rating).toBe("Yellow");
+    expect(result.explanation).toContain("rated at least moderate");
   });
 
   it("does not borrow serving metadata from a shorter fuzzy food name", async () => {

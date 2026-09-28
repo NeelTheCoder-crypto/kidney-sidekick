@@ -11,6 +11,7 @@ export type FoodCheckResultDataSource =
   | null;
 
 export const FoodCheckResultDataSource = {
+  curated: "curated",
   usda: "usda",
   "usda+ai": "usda+ai",
   unavailable: "unavailable",

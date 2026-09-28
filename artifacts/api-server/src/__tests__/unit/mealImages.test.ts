@@ -72,7 +72,7 @@ function setMealQueryResult(meals: typeof sampleMeal[] | []) {
   }));
 }
 
-function setupFetch(options: { headStatus?: number } = {}) {
+function setupFetch(options: { imageStatus?: number } = {}) {
   mockFetch = vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith("/object-storage/signed-object-url")) {
@@ -82,10 +82,8 @@ function setupFetch(options: { headStatus?: number } = {}) {
         headers: { "Content-Type": "application/json" },
       });
     }
-    if (url === "https://storage.test/HEAD") {
-      return new Response(null, { status: options.headStatus ?? 200 });
-    }
     if (url === "https://storage.test/GET") {
+      if (options.imageStatus === 404) return new Response(null, { status: 404 });
       return new Response(pngBytes, { status: 200, headers: { "Content-Type": "image/png" } });
     }
     if (url === "https://storage.test/PUT") {
@@ -153,12 +151,12 @@ describe("GET /meals/:meal_id/image", () => {
     expect(response.body).toEqual(pngBytes);
     expect(generateImageBuffer).not.toHaveBeenCalled();
     expect(openai.chat.completions.create).not.toHaveBeenCalled();
-    expect(mockFetch).toHaveBeenCalledTimes(4);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 
   it("fails closed on a gross image mismatch and does not store or return the image", async () => {
     setMealQueryResult([sampleMeal]);
-    setupFetch({ headStatus: 404 });
+    setupFetch({ imageStatus: 404 });
     vi.mocked(generateImageBuffer).mockResolvedValue(pngBytes);
     vi.mocked(openai.chat.completions.create).mockResolvedValue({
       choices: [{ message: { content: JSON.stringify({ matches: false, reason: "Different main dish" }) } }],
@@ -176,7 +174,7 @@ describe("GET /meals/:meal_id/image", () => {
 
   it("returns a non-200 fallback response when image generation fails", async () => {
     setMealQueryResult([sampleMeal]);
-    setupFetch({ headStatus: 404 });
+    setupFetch({ imageStatus: 404 });
     vi.mocked(generateImageBuffer).mockRejectedValue(new Error("generation failed"));
 
     const response = await request(app)

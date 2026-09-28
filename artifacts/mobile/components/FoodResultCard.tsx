@@ -57,10 +57,10 @@ interface FoodResultCardProps {
   onLogFood?: () => void;
 }
 
-const RATING_CONFIG: Record<SafetyRating, { bg: string; fg: string; icon: keyof typeof Feather.glyphMap; label: string; desc: string }> = {
-  Green: { bg: "#10b981", fg: "#ffffff", icon: "check-circle", label: "Safe to Eat", desc: "This food is kidney-friendly" },
-  Yellow: { bg: "#f59e0b", fg: "#ffffff", icon: "alert-circle", label: "Eat in Moderation", desc: "Some caution required" },
-  Red: { bg: "#ef4444", fg: "#ffffff", icon: "x-circle", label: "Avoid or Limit", desc: "High in restricted nutrients" },
+const RATING_CONFIG: Record<SafetyRating, { bg: string; fg: string; icon: keyof typeof Feather.glyphMap; label: string }> = {
+  Green: { bg: "#10b981", fg: "#ffffff", icon: "check-circle", label: "Safe to Eat" },
+  Yellow: { bg: "#f59e0b", fg: "#ffffff", icon: "alert-circle", label: "Eat in Moderation" },
+  Red: { bg: "#ef4444", fg: "#ffffff", icon: "x-circle", label: "Avoid or Limit" },
 };
 
 interface NutrientRowProps {
@@ -102,7 +102,6 @@ export function FoodResultCard({ result, prefillServingLabel, onDismiss, onLogFo
           <Feather name={cfg.icon} size={28} color={cfg.fg} />
           <View style={styles.heroTextGroup}>
             <Text style={[styles.heroLabel, { color: cfg.fg }]}>{cfg.label}</Text>
-            <Text style={[styles.heroDesc, { color: cfg.fg }]}>{cfg.desc}</Text>
           </View>
         </View>
         {result.restaurant_name && (
@@ -134,9 +133,6 @@ export function FoodResultCard({ result, prefillServingLabel, onDismiss, onLogFo
         )}
 
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Explanation</Text>
-          <Text style={[styles.explanation, { color: colors.mutedForeground }]}>{result.explanation}</Text>
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
           <View style={[styles.portionRow, { backgroundColor: colors.secondary }]}>
             <Feather name="info" size={14} color={colors.primary} />
             <Text style={[styles.portionText, { color: colors.primary }]}>{result.portion_guidance}</Text>
@@ -145,26 +141,13 @@ export function FoodResultCard({ result, prefillServingLabel, onDismiss, onLogFo
 
         {nb && (
           <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Nutrient Breakdown</Text>
-            {displayServingLabel && (
-              <View style={[styles.servingLabelRow, { backgroundColor: colors.secondary }]}>
-                <Feather name="layers" size={13} color={colors.primary} />
-                <Text style={[styles.servingLabelText, { color: colors.primary }]}>
-                  {(() => {
-                    const qty = result.servings ?? 1;
-                    const unit = qty === 1 ? "serving" : "servings";
-                    const scaled = scaleServingLabel(displayServingLabel, qty);
-                    return `${qty} ${unit} = ${scaled}`;
-                  })()}
-                </Text>
-              </View>
-            )}
+            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Nutrition</Text>
             {nb.calories != null && <NutrientRow label="Calories" value={nb.calories} unit=" kcal" color="#6366f1" />}
             {nb.potassium_mg != null && <NutrientRow label="Potassium" value={nb.potassium_mg} unit="mg" color="#8b5cf6" />}
             {nb.sodium_mg != null && <NutrientRow label="Sodium" value={nb.sodium_mg} unit="mg" color="#f59e0b" />}
             {nb.phosphorus_mg != null && <NutrientRow label="Phosphorus" value={nb.phosphorus_mg} unit="mg" color="#ef4444" />}
             {nb.protein_g != null && <NutrientRow label="Protein" value={nb.protein_g} unit="g" color="#10b981" />}
-            {nb.fluid_ml != null && nb.fluid_ml > 0 && <NutrientRow label="Fluid" value={nb.fluid_ml} unit="ml" color="#0891b2" />}
+            {nb.fluid_ml != null && nb.fluid_ml > 0 && <NutrientRow label="Fluid" value={nb.fluid_ml} unit="mL" color="#0891b2" />}
             {(result.data_source || result.nutrition_source) && (() => {
               const ds = result.data_source;
               const isSheet    = ds === "sheet";
@@ -317,7 +300,6 @@ const styles = StyleSheet.create({
   },
   heroTextGroup: { flex: 1 },
   heroLabel: { fontSize: 18, fontFamily: "Rubik_700Bold" },
-  heroDesc: { fontSize: 13, fontFamily: "Rubik_400Regular", opacity: 0.85 },
   heroRestaurant: { fontSize: 11, fontFamily: "Rubik_500Medium", letterSpacing: 0.5, textTransform: "uppercase" },
   heroFood: { fontSize: 17, fontFamily: "Rubik_600SemiBold" },
   heroQty: { fontSize: 12, fontFamily: "Rubik_400Regular" },
@@ -334,20 +316,12 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   sectionTitle: { fontSize: 14, fontFamily: "Rubik_600SemiBold", marginBottom: 8 },
-  explanation: { fontSize: 13, fontFamily: "Rubik_400Regular", lineHeight: 20 },
-  divider: { height: 1, marginVertical: 10 },
   portionRow: { flexDirection: "row", gap: 8, alignItems: "flex-start", padding: 10, borderRadius: 8 },
   portionText: { fontSize: 12, fontFamily: "Rubik_400Regular", flex: 1, lineHeight: 18 },
   warningBanner: {
     flexDirection: "row", gap: 8, alignItems: "flex-start", padding: 10, borderRadius: 10, borderWidth: 1, marginBottom: 10,
   },
   warningText: { fontSize: 12, fontFamily: "Rubik_400Regular", color: "#92400e", lineHeight: 17 },
-  aiNote: { fontSize: 11, fontFamily: "Rubik_400Regular", color: "#94a3b8", marginTop: 6, fontStyle: "italic" },
-  servingLabelRow: {
-    flexDirection: "row" as const, alignItems: "center" as const, gap: 6,
-    paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, marginBottom: 8,
-  },
-  servingLabelText: { fontSize: 12, fontFamily: "Rubik_500Medium", flex: 1 },
   actionRow: { flexDirection: "row", gap: 10, marginBottom: 14 },
   dismissBtn: { height: 42, paddingHorizontal: 18, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   dismissBtnText: { fontSize: 13, fontFamily: "Rubik_500Medium" },

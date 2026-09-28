@@ -71,7 +71,6 @@ const MEAL_TYPE_CONFIG: Record<MealType, { label: string; icon: string; color: s
 };
 
 const MEAL_TYPES: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
-const SHOPPING_CATEGORIES = ["Produce", "Proteins", "Grains", "Dairy", "Pantry", "Beverages", "Manual", "Other"];
 
 function MealPhoto({ meal, height }: { meal: Meal; height: number }) {
   const colors = useColors();
@@ -503,7 +502,7 @@ function RecipeDetailModal({
 
           {meal.recipe_steps && meal.recipe_steps.length > 0 && (
             <View style={[rdStyles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>How to make it</Text>
+              <Text style={[rdStyles.sectionTitle, { color: colors.foreground }]}>Step-by-step directions</Text>
               {meal.recipe_steps.map((step, i) => (
                 <View key={i} style={rdStyles.stepRow}>
                   <View style={[rdStyles.stepNum, { backgroundColor: colors.primary }]}>
@@ -549,9 +548,12 @@ function RecipeDetailModal({
           <TouchableOpacity
             style={[rdStyles.qaToggle, { backgroundColor: colors.card, borderColor: colors.border }]}
             onPress={() => setShowQA((v) => !v)}
+            accessibilityRole="button"
+            accessibilityLabel={showQA ? "Collapse questions about this recipe" : "Ask questions about this recipe"}
+            accessibilityState={{ expanded: showQA }}
           >
             <Feather name="message-circle" size={18} color={colors.primary} />
-            <Text style={[rdStyles.qaToggleText, { color: colors.primary }]}>Ask about this meal</Text>
+            <Text style={[rdStyles.qaToggleText, { color: colors.primary }]}>{showQA ? "Hide recipe questions" : "Questions about this recipe"}</Text>
             <Feather name={showQA ? "chevron-up" : "chevron-down"} size={16} color={colors.primary} />
           </TouchableOpacity>
 
@@ -1088,18 +1090,6 @@ export default function MealsScreen() {
     },
   });
 
-  const confirmReplacePlan = () => {
-    const message = "This will replace every planned meal this week. Saved favorites from this week will also be removed. Your food log will stay. Making a new week can take a few minutes. Continue?";
-    if (Platform.OS === "web") {
-      if (window.confirm(message)) generatePlanMutation.mutate(true);
-    } else {
-      Alert.alert("Replace this week's meals?", message, [
-        { text: "Keep my meals", style: "cancel" },
-        { text: "Replace meals", style: "destructive", onPress: () => generatePlanMutation.mutate(true) },
-      ]);
-    }
-  };
-
   const replaceMealInCaches = useCallback((replacedMealId: string, newMeal: Meal) => {
     queryClient.setQueryData<{ meals: Meal[]; ai_generated: boolean }>(["meals", selectedDate], (old) => {
       if (!old) return old;
@@ -1173,33 +1163,10 @@ export default function MealsScreen() {
     return map;
   }, [meals]);
 
-  const reusedFoods = React.useMemo(() => {
-    const counts = new Map<string, { name: string; meals: number }>();
-    for (const meal of weekQuery.data?.meals ?? []) {
-      const seen = new Set<string>();
-      for (const item of meal.ingredients ?? []) {
-        const name = item.name.trim();
-        const key = name.toLowerCase();
-        if (!key || seen.has(key)) continue;
-        seen.add(key);
-        const previous = counts.get(key);
-        counts.set(key, { name: previous?.name ?? name, meals: (previous?.meals ?? 0) + 1 });
-      }
-    }
-    return [...counts.values()].filter((item) => item.meals >= 2).sort((a, b) => b.meals - a.meals).slice(0, 5);
-  }, [weekQuery.data?.meals]);
-
-  const groupedShopping = React.useMemo(() => {
-    const items = shoppingList?.items ?? [];
-    const map: Record<string, ShoppingItem[]> = {};
-    for (const item of items) {
-      if (item.checked) continue;
-      const cat = item.category || "Other";
-      if (!map[cat]) map[cat] = [];
-      map[cat].push(item);
-    }
-    return map;
-  }, [shoppingList]);
+  const uncheckedShopping = React.useMemo(
+    () => (shoppingList?.items ?? []).filter((item) => !item.checked),
+    [shoppingList]
+  );
 
   const handlePreferenceChange = useCallback(
     (_mealId: string, _liked: boolean) => {
@@ -1359,30 +1326,8 @@ export default function MealsScreen() {
         {activeTab === "plan" && (
           <>
             <Text style={[styles.planHelp, { color: colors.foreground }]}>
-              New plans use everyday groceries when they fit your food limits. Check the label on canned or frozen foods.
+              Check labels on canned or frozen foods.
             </Text>
-            {reusedFoods.length > 0 && (
-              <View style={[styles.reuseCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Text style={[styles.reuseTitle, { color: colors.foreground }]}>Foods used again this week</Text>
-                <Text style={[styles.reuseHelp, { color: colors.foreground }]}>Use what you already have before buying more.</Text>
-                {reusedFoods.map((item) => (
-                  <Text key={item.name.toLowerCase()} style={[styles.reuseItem, { color: colors.foreground }]}>
-                    • {item.name} · {item.meals} meals
-                  </Text>
-                ))}
-              </View>
-            )}
-            {weekQuery.data?.complete && meals.length > 0 && (
-              <TouchableOpacity
-                onPress={confirmReplacePlan}
-                disabled={generatePlanMutation.isPending}
-                accessibilityRole="button"
-                accessibilityLabel="Replace this week's meals with a new plan using everyday groceries"
-                style={[styles.replacePlanButton, { borderColor: colors.primary }]}
-              >
-                <Text style={[styles.replacePlanText, { color: colors.primary }]}>Make a new plan with everyday groceries</Text>
-              </TouchableOpacity>
-            )}
             {mealsQuery.isLoading || weekQuery.isLoading || generatePlanMutation.isPending ? (
               <View style={styles.loadingState}>
                 <ActivityIndicator size="large" color={colors.primary} />
@@ -1408,9 +1353,6 @@ export default function MealsScreen() {
               <View style={styles.emptyState}>
                 <Feather name="book-open" size={36} color={colors.mutedForeground} />
                 <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No meals planned</Text>
-                <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
-                  Get simple meals for this week. Check each meal with your care team if you are unsure.
-                </Text>
                 {weekQuery.data?.complete ? (
                   <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
                     Your saved plan is loading. Try selecting this day again.
@@ -1488,9 +1430,7 @@ export default function MealsScreen() {
         {activeTab === "shopping" && (
           <>
             <View style={styles.shoppingHeader}>
-              <Text style={[styles.shoppingDate, { color: colors.mutedForeground }]}>
-                Shopping list for {todayStr}
-              </Text>
+              <Text style={[styles.shoppingDate, { color: colors.foreground }]}>Shopping list</Text>
             </View>
 
             {shoppingQuery.isLoading ? (
@@ -1499,46 +1439,39 @@ export default function MealsScreen() {
               <View style={styles.emptyState}>
                 <Feather name="shopping-cart" size={36} color={colors.mutedForeground} />
                 <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No shopping list yet</Text>
-                <Text style={[styles.emptySubtext, { color: colors.mutedForeground }]}>
-                  Add a food below, or add one from a recipe.
-                </Text>
               </View>
             ) : (
-              <>
-                {SHOPPING_CATEGORIES.filter((cat) => groupedShopping[cat]?.length).map((cat) => (
-                  <View key={cat} style={[styles.shoppingGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                    <Text style={[styles.shoppingGroupTitle, { color: colors.foreground }]}>{cat}</Text>
-                    {groupedShopping[cat].map((item) => {
-                      const isCrossingOut = checkingOutItems.has(item.name.toLowerCase());
-                      return (
-                        <TouchableOpacity
-                          key={item.name}
-                          style={styles.shoppingItem}
-                          onPress={() => checkOffShoppingItem(item.name)}
-                          disabled={isCrossingOut}
-                          activeOpacity={0.7}
-                          accessibilityRole="checkbox"
-                          accessibilityLabel={`${item.name}${item.quantity != null ? `, ${item.quantity} ${item.unit ?? ""}` : ""}`}
-                          accessibilityState={{ checked: isCrossingOut }}
-                        >
-                          <View style={[styles.checkbox, { borderColor: colors.border, backgroundColor: isCrossingOut ? colors.primary : "transparent" }]}>
-                            {isCrossingOut && <Feather name="check" size={12} color="#fff" />}
-                          </View>
-                          <Text style={[styles.itemName, { color: isCrossingOut ? colors.mutedForeground : colors.foreground, textDecorationLine: isCrossingOut ? "line-through" : "none" }]}>
-                            {item.name}
+              uncheckedShopping.length > 0 && (
+                <View style={[styles.shoppingListCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                  {uncheckedShopping.map((item) => {
+                    const isCrossingOut = checkingOutItems.has(item.name.toLowerCase());
+                    return (
+                      <TouchableOpacity
+                        key={item.name}
+                        style={styles.shoppingItem}
+                        onPress={() => checkOffShoppingItem(item.name)}
+                        disabled={isCrossingOut}
+                        activeOpacity={0.7}
+                        accessibilityRole="checkbox"
+                        accessibilityLabel={`${item.name}${item.quantity != null ? `, ${item.quantity} ${item.unit ?? ""}` : ""}`}
+                        accessibilityState={{ checked: isCrossingOut }}
+                      >
+                        <View style={[styles.checkbox, { borderColor: colors.border, backgroundColor: isCrossingOut ? colors.primary : "transparent" }]}>
+                          {isCrossingOut && <Feather name="check" size={12} color="#fff" />}
+                        </View>
+                        <Text style={[styles.itemName, { color: isCrossingOut ? colors.mutedForeground : colors.foreground, textDecorationLine: isCrossingOut ? "line-through" : "none" }]}>
+                          {item.name}
+                        </Text>
+                        {item.quantity != null && (
+                          <Text style={[styles.itemQty, { color: colors.mutedForeground }]}>
+                            {item.quantity}{item.unit ? ` ${item.unit}` : ""}
                           </Text>
-                          {item.quantity != null && (
-                            <Text style={[styles.itemQty, { color: colors.mutedForeground }]}>
-                              {item.quantity}{item.unit ? ` ${item.unit}` : ""}
-                            </Text>
-                          )}
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                ))}
-
-              </>
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )
             )}
 
             <View style={[styles.addItemRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -1654,12 +1587,6 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: 16, paddingTop: 16 },
   planHelp: { fontSize: 16, lineHeight: 23, fontFamily: "Rubik_400Regular", marginBottom: 16 },
-  reuseCard: { borderWidth: 1, borderRadius: 14, padding: 16, marginBottom: 16, gap: 5 },
-  reuseTitle: { fontSize: 19, lineHeight: 26, fontFamily: "Rubik_700Bold" },
-  reuseHelp: { fontSize: 16, lineHeight: 23, fontFamily: "Rubik_400Regular", marginBottom: 5 },
-  reuseItem: { fontSize: 17, lineHeight: 25, fontFamily: "Rubik_500Medium" },
-  replacePlanButton: { minHeight: 52, borderWidth: 1.5, borderRadius: 12, padding: 12, justifyContent: "center", marginBottom: 18 },
-  replacePlanText: { fontSize: 17, lineHeight: 24, fontFamily: "Rubik_600SemiBold", textAlign: "center" },
   loadingState: { alignItems: "center", paddingTop: 60, gap: 16 },
   loadingText: { fontSize: 17, fontFamily: "Rubik_400Regular" },
   emptyState: { alignItems: "center", paddingTop: 60, gap: 12 },
@@ -1671,8 +1598,7 @@ const styles = StyleSheet.create({
   shoppingDate: { fontSize: 16, fontFamily: "Rubik_400Regular", flex: 1 },
   refreshBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, borderWidth: 1 },
   refreshBtnText: { fontSize: 13, fontFamily: "Rubik_600SemiBold" },
-  shoppingGroup: { borderRadius: 14, borderWidth: 1, marginBottom: 12, overflow: "hidden" },
-  shoppingGroupTitle: { fontSize: 19, fontFamily: "Rubik_700Bold", padding: 12, paddingBottom: 8 },
+  shoppingListCard: { borderRadius: 14, borderWidth: 1, marginBottom: 12, overflow: "hidden" },
   shoppingItem: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, paddingVertical: 10, minHeight: 52 },
   checkbox: { width: 26, height: 26, borderRadius: 6, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   itemName: { flex: 1, fontSize: 17, fontFamily: "Rubik_400Regular" },

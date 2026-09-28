@@ -49,6 +49,10 @@ function localDateString(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+function abbreviateServingUnit(label: string): string {
+  return label.replace(/\bteaspoons?\b/gi, "tsp");
+}
+
 const MEAL_TYPES: {
   value: MealType;
   label: string;
@@ -332,21 +336,21 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
           )}
           {servingLabel != null && (
             <Text style={[addStyles.servingLabelChip, { color: colors.mutedForeground, borderColor: colors.border }]}>
-              {servingLabel}
+              {abbreviateServingUnit(servingLabel)}
             </Text>
           )}
           <View style={addStyles.nutrientGrid}>
             {checkedNutrients.potassium_mg != null && (
-               <Text style={[addStyles.nutrientChip, { color: colors.foreground, backgroundColor: colors.card }]}>Potassium: {checkedNutrients.potassium_mg} milligrams</Text>
+               <Text style={[addStyles.nutrientChip, { color: colors.foreground, backgroundColor: colors.card }]}>Potassium: {checkedNutrients.potassium_mg} mg</Text>
             )}
             {checkedNutrients.sodium_mg != null && (
-               <Text style={[addStyles.nutrientChip, { color: colors.foreground, backgroundColor: colors.card }]}>Sodium: {checkedNutrients.sodium_mg} milligrams</Text>
+               <Text style={[addStyles.nutrientChip, { color: colors.foreground, backgroundColor: colors.card }]}>Sodium: {checkedNutrients.sodium_mg} mg</Text>
             )}
             {checkedNutrients.phosphorus_mg != null && (
-               <Text style={[addStyles.nutrientChip, { color: colors.foreground, backgroundColor: colors.card }]}>Phosphorus: {checkedNutrients.phosphorus_mg} milligrams</Text>
+               <Text style={[addStyles.nutrientChip, { color: colors.foreground, backgroundColor: colors.card }]}>Phosphorus: {checkedNutrients.phosphorus_mg} mg</Text>
             )}
             {checkedNutrients.protein_g != null && (
-               <Text style={[addStyles.nutrientChip, { color: colors.foreground, backgroundColor: colors.card }]}>Protein: {checkedNutrients.protein_g} grams</Text>
+               <Text style={[addStyles.nutrientChip, { color: colors.foreground, backgroundColor: colors.card }]}>Protein: {checkedNutrients.protein_g} g</Text>
             )}
             {checkedNutrients.calories != null && (
                <Text style={[addStyles.nutrientChip, { color: colors.foreground, backgroundColor: colors.card }]}>Calories: {checkedNutrients.calories}</Text>
@@ -856,12 +860,7 @@ export default function LogScreen() {
 
         <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.summaryHeader}>
-            <View>
-               <Text style={[styles.cardTitle, { color: colors.foreground }]}>{isActualToday ? "Today's amounts" : "Amounts for this day"}</Text>
-              <Text style={[styles.summarySubtitle, { color: colors.mutedForeground }]}>
-                 Food you added compared with your daily limits
-              </Text>
-            </View>
+            <Text style={[styles.cardTitle, { color: colors.foreground }]}>{isActualToday ? "Today's amounts" : "Amounts for this day"}</Text>
             {(logsQuery.isLoading || prefsQuery.isLoading) && (
               <ActivityIndicator size="small" color={colors.primary} />
             )}
@@ -872,12 +871,7 @@ export default function LogScreen() {
                 <NutrientRing {...n} size={68} strokeWidth={7} />
               </View>
             ))}
-          </View>
-           {nutrientBars.map((n) => (
-             <View key={`${n.label}-amount`} style={[styles.amountRow, { borderColor: colors.border }]}>
-               <Text style={[styles.amountText, { color: colors.foreground }]}>{n.label}: {Math.round(n.value).toLocaleString()} of {Math.round(n.max).toLocaleString()} {n.unit === "mg" ? "milligrams" : "grams"}</Text>
-             </View>
-           ))}
+           </View>
         </View>
 
         {warnings.map((w) => (
@@ -921,8 +915,8 @@ export default function LogScreen() {
           ))}
           {thresholds?.fluid_ml_max != null && (
              <View>
-               <NutrientBar label="Fluids" value={todayLog?.total_fluid_ml ?? 0} max={thresholds.fluid_ml_max} unit="ml" color={colors.primary} />
-               <Text style={[styles.amountText, { color: colors.foreground }]}>Fluids: {Math.round(todayLog?.total_fluid_ml ?? 0)} of {Math.round(thresholds.fluid_ml_max)} milliliters</Text>
+               <NutrientBar label="Fluids" value={todayLog?.total_fluid_ml ?? 0} max={thresholds.fluid_ml_max} unit="mL" color={colors.primary} />
+               <Text style={[styles.amountText, { color: colors.foreground }]}>Fluids: {Math.round(todayLog?.total_fluid_ml ?? 0)} of {Math.round(thresholds.fluid_ml_max)} mL</Text>
              </View>
           )}
           {todayLog?.total_calories != null && thresholds?.calories_max != null && (
@@ -969,9 +963,9 @@ export default function LogScreen() {
                             <View style={[styles.foodTag, { backgroundColor: colors.secondary }]}>
                                <Text style={[styles.foodTagText, { color: colors.foreground }]}>
                                 {food.serving_label != null && food.servings != null
-                                  ? scaleServingLabel(food.serving_label, food.servings)
+                                  ? abbreviateServingUnit(scaleServingLabel(food.serving_label, food.servings))
                                   : food.serving_label
-                                    ? food.serving_label
+                                    ? abbreviateServingUnit(food.serving_label)
                                     : `${food.servings} ${food.servings === 1 ? "serving" : "servings"}`}
                               </Text>
                             </View>
@@ -979,21 +973,21 @@ export default function LogScreen() {
                           {food.potassium_mg != null && food.potassium_mg > 0 && (
                             <View style={[styles.foodTag, { backgroundColor: `${colors.potassium}15` }]}>
                                <Text style={[styles.foodTagText, { color: colors.foreground }]}>
-                                 Potassium: {food.potassium_mg} milligrams
+                                 Potassium: {food.potassium_mg} mg
                               </Text>
                             </View>
                           )}
                           {food.sodium_mg != null && food.sodium_mg > 0 && (
                             <View style={[styles.foodTag, { backgroundColor: `${colors.sodium}15` }]}>
                                <Text style={[styles.foodTagText, { color: colors.foreground }]}>
-                                 Sodium: {food.sodium_mg} milligrams
+                                 Sodium: {food.sodium_mg} mg
                               </Text>
                             </View>
                           )}
                           {food.phosphorus_mg != null && food.phosphorus_mg > 0 && (
                             <View style={[styles.foodTag, { backgroundColor: `${colors.phosphorus}15` }]}>
                                <Text style={[styles.foodTagText, { color: colors.foreground }]}>
-                                 Phosphorus: {food.phosphorus_mg} milligrams
+                                 Phosphorus: {food.phosphorus_mg} mg
                               </Text>
                             </View>
                           )}
@@ -1139,10 +1133,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 12,
   },
-  summarySubtitle: { fontSize: 12, fontFamily: "Rubik_400Regular", marginTop: 2 },
    summaryRings: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-around", alignItems: "flex-start" },
    summaryRing: { width: "50%", alignItems: "center", minHeight: 100 },
-   amountRow: { borderTopWidth: 1, paddingVertical: 10 },
    amountText: { fontSize: 16, lineHeight: 24, fontFamily: "Rubik_500Medium" },
   card: {
     borderRadius: 20,

@@ -99,6 +99,29 @@ function matchScore(query: string, description: string): number {
   return coverage + (startsWithQuery ? 0.5 : firstTokenMatches ? 0.2 : 0) - unrequestedTransforms * 0.5;
 }
 
+function compareRankedFoods(
+  a: { food: USDAFood; score: number },
+  b: { food: USDAFood; score: number }
+): number {
+  if (a.score !== b.score) return b.score - a.score;
+  const aDescription = a.food.description.trim().toLowerCase();
+  const bDescription = b.food.description.trim().toLowerCase();
+  if (aDescription !== bDescription) return aDescription < bDescription ? -1 : 1;
+  const aId = a.food.fdcId ?? Number.MAX_SAFE_INTEGER;
+  const bId = b.food.fdcId ?? Number.MAX_SAFE_INTEGER;
+  if (aId !== bId) return aId - bId;
+  const aNutrients = a.food.foodNutrients
+    .map(({ nutrientId, value }) => `${nutrientId}:${value}`)
+    .sort()
+    .join("|");
+  const bNutrients = b.food.foodNutrients
+    .map(({ nutrientId, value }) => `${nutrientId}:${value}`)
+    .sort()
+    .join("|");
+  if (aNutrients !== bNutrients) return aNutrients < bNutrients ? -1 : 1;
+  return a.food.description < b.food.description ? -1 : a.food.description > b.food.description ? 1 : 0;
+}
+
 function hasCoreNutrients(food: USDAFood): boolean {
   const ids = new Set(food.foodNutrients.map((nutrient) => nutrient.nutrientId));
   return [
@@ -152,7 +175,10 @@ export async function searchUSDAFood(name: string, requireStrongMatch = false): 
 
   const ranked = foods
     .map((food) => ({ food, score: matchScore(name, food.description) }))
-    .sort((a, b) => b.score - a.score);
+    // USDA may return equally-scored records in varying API order. Use stable
+    // descriptive and identifier tie-breakers so the selected nutrition record
+    // does not depend on response ordering.
+    .sort(compareRankedFoods);
   const best = ranked[0];
   if (!best || (requireStrongMatch && best.score < 1.2)) {
     searchCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, value: null });

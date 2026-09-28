@@ -47,13 +47,9 @@ async function signedStorageUrl(
 }
 
 async function readStoredImage(bucketName: string, objectName: string): Promise<Buffer | null> {
-  const headUrl = await signedStorageUrl(bucketName, objectName, "HEAD");
-  const headResponse = await fetch(headUrl, { method: "HEAD", signal: AbortSignal.timeout(30_000) });
-  if (headResponse.status === 404) return null;
-  if (!headResponse.ok) throw new Error("Could not check stored meal image");
-
   const getUrl = await signedStorageUrl(bucketName, objectName, "GET");
   const response = await fetch(getUrl, { signal: AbortSignal.timeout(30_000) });
+  if (response.status === 404) return null;
   if (!response.ok) throw new Error("Could not read stored meal image");
   return Buffer.from(await response.arrayBuffer());
 }
@@ -104,7 +100,7 @@ async function verifyImage(
         content: [
           {
             type: "image_url",
-            image_url: { url: `data:image/png;base64,${image.toString("base64")}`, detail: "high" },
+            image_url: { url: `data:image/png;base64,${image.toString("base64")}`, detail: "low" },
           },
           {
             type: "text",
@@ -128,7 +124,7 @@ async function createAndPersistImage(
   objectName: string,
 ): Promise<Buffer> {
   const prompt = makePrompt(meal);
-  const image = await generateImageBuffer(prompt, "1024x1024");
+  const image = await generateImageBuffer(prompt, "1024x1024", "low");
   if (image.length === 0) throw new Error("Image generation returned an empty image");
 
   const ingredients = (meal.ingredients ?? []).map((item) => item.name).filter(Boolean);

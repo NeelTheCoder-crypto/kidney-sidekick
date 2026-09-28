@@ -60,9 +60,16 @@ export const FoodCheckResponse = zod.object({
   warnings: zod.array(zod.string()),
   ai_generated: zod.boolean().optional(),
   nutrition_source: zod
-    .enum(["USDA FoodData Central", "USDA Ingredient Estimate", "Unavailable"])
+    .enum([
+      "Curated Food Database",
+      "USDA FoodData Central",
+      "USDA Ingredient Estimate",
+      "Unavailable",
+    ])
     .nullish(),
-  data_source: zod.enum(["usda", "usda+ai", "unavailable"]).nullish(),
+  data_source: zod
+    .enum(["curated", "usda", "usda+ai", "unavailable"])
+    .nullish(),
 });
 
 /**

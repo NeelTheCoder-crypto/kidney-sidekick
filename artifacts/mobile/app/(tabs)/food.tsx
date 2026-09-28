@@ -7,7 +7,6 @@ import {
   StyleSheet,
   Platform,
   ActivityIndicator,
-  ScrollView,
   Animated as RNAnimated,
 } from "react-native";
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
@@ -20,8 +19,6 @@ import { apiFetch } from "@/lib/apiClient";
 import { FoodResultCard, type FoodCheckResult } from "@/components/FoodResultCard";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { router, useLocalSearchParams } from "expo-router";
-import { useAuth } from "@/contexts/AuthContext";
-import { MealOptimizationCard, type MealOptimizationResult } from "@/components/MealOptimizationCard";
 
 type Mode = "food" | "restaurant";
 
@@ -100,8 +97,6 @@ export default function FoodCheckerScreen() {
     setFoodInput(params.prefill_food.trim());
     setServings(srv);
     setResult(null);
-    setOptimization(null);
-    setLoggedVersion(null);
     // Pass the label in variables so onSuccess binds it to this specific result.
     checkMutation.mutate({ food_name: params.prefill_food.trim(), servings: srv, prefillServingLabel: label });
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -110,80 +105,7 @@ export default function FoodCheckerScreen() {
   const [restaurantInput, setRestaurantInput] = React.useState("");
   const [menuItemInput, setMenuItemInput] = React.useState("");
 
-  const { token } = useAuth();
   const [result, setResult] = React.useState<FoodCheckResult | null>(null);
-  const [optimization, setOptimization] = React.useState<MealOptimizationResult | null>(null);
-  const [currentMealSlot, setCurrentMealSlot] = React.useState<"breakfast" | "lunch" | "dinner" | "snack">("lunch");
-  const [loggedVersion, setLoggedVersion] = React.useState<null | "original" | "modified">(null);
-
-  function detectMealSlot(): "breakfast" | "lunch" | "dinner" | "snack" {
-    const h = new Date().getHours();
-    if (h >= 5  && h < 10) return "breakfast";
-    if (h >= 10 && h < 14) return "lunch";
-    if (h >= 14 && h < 18) return "snack";
-    if (h >= 18 && h < 22) return "dinner";
-    return "snack";
-  }
-
-  const mealOptimizationMutation = useMutation({
-    mutationFn: (body: {
-      food_name: string;
-      restaurant_name: string | null;
-      current_rating: "Green" | "Yellow" | "Red";
-      meal_slot: "breakfast" | "lunch" | "dinner" | "snack";
-      food_nutrients: {
-        calories?: number | null;
-        potassium_mg?: number | null;
-        sodium_mg?: number | null;
-        phosphorus_mg?: number | null;
-        protein_g?: number | null;
-        fluid_ml?: number | null;
-      };
-    }) =>
-      apiFetch<MealOptimizationResult>("/api/food/meal-optimization", {
-        method: "POST",
-        body: JSON.stringify(body),
-      }),
-    onSuccess: (data) => setOptimization(data),
-  });
-
-  const logFoodMutation = useMutation({
-    mutationFn: (body: {
-      log_date: string;
-      foods: Array<{
-        meal_type: "breakfast" | "lunch" | "dinner" | "snack";
-        food_name: string;
-        calories?: number | null;
-        potassium_mg?: number | null;
-        sodium_mg?: number | null;
-        phosphorus_mg?: number | null;
-        protein_g?: number | null;
-        fluid_ml?: number | null;
-      }>;
-    }) =>
-      apiFetch("/api/logs/daily", { method: "POST", body: JSON.stringify(body) }),
-  });
-
-  function fireOptimization(data: FoodCheckResult) {
-    if (!token || (data.safety_rating !== "Yellow" && data.safety_rating !== "Red")) return;
-    const nb = data.nutrient_breakdown;
-    const slot = detectMealSlot();
-    setCurrentMealSlot(slot);
-    mealOptimizationMutation.mutate({
-      food_name:       data.food_name,
-      restaurant_name: data.restaurant_name ?? null,
-      current_rating:  data.safety_rating,
-      meal_slot:       slot,
-      food_nutrients: {
-        calories:      nb?.calories      ?? null,
-        potassium_mg:  nb?.potassium_mg  ?? null,
-        sodium_mg:     nb?.sodium_mg     ?? null,
-        phosphorus_mg: nb?.phosphorus_mg ?? null,
-        protein_g:     nb?.protein_g     ?? null,
-        fluid_ml:      nb?.fluid_ml      ?? null,
-      },
-    });
-  }
 
   const voiceInput = useVoiceInput((text) => {
     setFoodInput(text);
@@ -201,8 +123,6 @@ export default function FoodCheckerScreen() {
       }),
     onSuccess: (data, variables) => {
       setResult(data);
-      setOptimization(null);
-      setLoggedVersion(null);
       // Bind the serving label to this specific result; null for all non-prefill checks.
       setActiveServingLabel(variables.prefillServingLabel ?? null);
       Haptics.notificationAsync(
@@ -212,7 +132,6 @@ export default function FoodCheckerScreen() {
           ? Haptics.NotificationFeedbackType.Warning
           : Haptics.NotificationFeedbackType.Error
       );
-      fireOptimization(data);
     },
   });
 
@@ -224,8 +143,6 @@ export default function FoodCheckerScreen() {
       }),
     onSuccess: (data) => {
       setResult(data);
-      setOptimization(null);
-      setLoggedVersion(null);
       // Restaurant checks never have a prefill serving label.
       setActiveServingLabel(null);
       Haptics.notificationAsync(
@@ -235,7 +152,6 @@ export default function FoodCheckerScreen() {
           ? Haptics.NotificationFeedbackType.Warning
           : Haptics.NotificationFeedbackType.Error
       );
-      fireOptimization(data);
     },
   });
 
@@ -270,13 +186,9 @@ export default function FoodCheckerScreen() {
 
   function handleDismiss() {
     setResult(null);
-    setOptimization(null);
-    setLoggedVersion(null);
     setActiveServingLabel(null);
     checkMutation.reset();
     restaurantMutation.reset();
-    mealOptimizationMutation.reset();
-    logFoodMutation.reset();
   }
 
   const isBusy = checkMutation.isPending || restaurantMutation.isPending;
@@ -289,13 +201,9 @@ export default function FoodCheckerScreen() {
   function switchMode(newMode: Mode) {
     setMode(newMode);
     setResult(null);
-    setOptimization(null);
-    setLoggedVersion(null);
     setActiveServingLabel(null);
     checkMutation.reset();
     restaurantMutation.reset();
-    mealOptimizationMutation.reset();
-    logFoodMutation.reset();
   }
 
   return (
@@ -311,8 +219,8 @@ export default function FoodCheckerScreen() {
       >
         <View style={styles.headerRow}>
           <View>
-            <Text style={[styles.title, { color: colors.foreground }]}>Food Checker</Text>
-             <Text style={[styles.subtitle, { color: colors.foreground }]}>Check a food for your kidney diet. Results are based on your saved limits.</Text>
+             <Text style={[styles.title, { color: colors.foreground }]}>{result ? "Checked" : "Food Checker"}</Text>
+             {!result && <Text style={[styles.subtitle, { color: colors.foreground }]}>Check food for your kidney diet.</Text>}
           </View>
         </View>
 
@@ -360,10 +268,6 @@ export default function FoodCheckerScreen() {
                 </TouchableOpacity>
               )}
             </View>
-
-            <Text style={[styles.inputHint, { color: colors.mutedForeground }]}>
-               Enter a food name, then choose Check food.
-            </Text>
 
             <View style={styles.qtyRow}>
                <Text style={[styles.qtyLabel, { color: colors.foreground }]}>How many servings?</Text>
@@ -424,13 +328,13 @@ export default function FoodCheckerScreen() {
                 disabled={isBusy || !foodInput.trim()}
                 testID="food-check-button"
                  accessibilityRole="button"
-                 accessibilityLabel="Check food"
+                 accessibilityLabel={result ? "Re-check food" : "Check food"}
                  accessibilityState={{ disabled: isBusy || !foodInput.trim() }}
               >
                 {isBusy ? (
                   <ActivityIndicator size="small" color="#ffffff" />
                 ) : (
-                   <Text style={styles.checkBtnText}>Check food</Text>
+                    <Text style={styles.checkBtnText}>{result ? "Re-check" : "Check food"}</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -452,7 +356,7 @@ export default function FoodCheckerScreen() {
             <View style={[styles.restaurantHint, { backgroundColor: colors.secondary }]}>
               <Feather name="map-pin" size={13} color={colors.primary} />
               <Text style={[styles.restaurantHintText, { color: colors.mutedForeground }]}>
-                 Enter the restaurant and the food you want to order.
+                  Restaurant and menu item.
               </Text>
             </View>
 
@@ -503,7 +407,7 @@ export default function FoodCheckerScreen() {
               disabled={isBusy || !restaurantInput.trim() || !menuItemInput.trim()}
               testID="restaurant-check-button"
                accessibilityRole="button"
-               accessibilityLabel="Check menu item"
+                accessibilityLabel={result ? "Re-check menu item" : "Check menu item"}
                accessibilityState={{ disabled: isBusy || !restaurantInput.trim() || !menuItemInput.trim() }}
             >
               {isBusy ? (
@@ -511,7 +415,7 @@ export default function FoodCheckerScreen() {
               ) : (
                 <>
                   <Feather name="check-circle" size={16} color="#ffffff" />
-                  <Text style={styles.checkBtnText}>Check Menu Item</Text>
+                  <Text style={styles.checkBtnText}>{result ? "Re-check menu item" : "Check menu item"}</Text>
                 </>
               )}
             </TouchableOpacity>
@@ -572,95 +476,6 @@ export default function FoodCheckerScreen() {
               }
             }}
           />
-        )}
-
-        {result && !isBusy && (result.safety_rating === "Yellow" || result.safety_rating === "Red") && token && (
-          <MealOptimizationCard
-            optimization={optimization}
-            loading={mealOptimizationMutation.isPending}
-            originalFood={result.food_name}
-            originalNutrients={result.nutrient_breakdown}
-            originalRating={result.safety_rating as "Yellow" | "Red"}
-            mealSlot={currentMealSlot}
-            loggedVersion={loggedVersion}
-            isLogging={logFoodMutation.isPending}
-            onLogOriginal={() => {
-              const nb = result.nutrient_breakdown;
-              logFoodMutation.mutate(
-                {
-                  log_date: new Date().toISOString().slice(0, 10),
-                  foods: [{
-                    meal_type:    currentMealSlot,
-                    food_name:    result.food_name,
-                    calories:     nb?.calories      ?? null,
-                    potassium_mg: nb?.potassium_mg  ?? null,
-                    sodium_mg:    nb?.sodium_mg     ?? null,
-                    phosphorus_mg: nb?.phosphorus_mg ?? null,
-                    protein_g:    nb?.protein_g     ?? null,
-                    fluid_ml:     nb?.fluid_ml      ?? null,
-                  }],
-                },
-                { onSuccess: () => setLoggedVersion("original") }
-              );
-            }}
-            onLogModified={() => {
-              const mn = optimization?.modified_nutrients;
-              logFoodMutation.mutate(
-                {
-                  log_date: new Date().toISOString().slice(0, 10),
-                  foods: [{
-                    meal_type:     currentMealSlot,
-                    food_name:     optimization?.modified_food_name ?? result.food_name,
-                    calories:      mn?.calories      ?? null,
-                    potassium_mg:  mn?.potassium_mg  ?? null,
-                    sodium_mg:     mn?.sodium_mg     ?? null,
-                    phosphorus_mg: mn?.phosphorus_mg ?? null,
-                    protein_g:     mn?.protein_g     ?? null,
-                    fluid_ml:      mn?.fluid_ml      ?? null,
-                  }],
-                },
-                { onSuccess: () => setLoggedVersion("modified") }
-              );
-            }}
-          />
-        )}
-
-        {result && !isBusy && mode === "food" && (
-          <View style={styles.compactSuggestions}>
-             <Text style={[styles.compactSuggestionsLabel, { color: colors.foreground }]}>Check another food</Text>
-            <View style={styles.compactChips}>
-              {FOOD_SUGGESTIONS.slice(0, 4).map((s) => (
-                <TouchableOpacity
-                  key={s}
-                  style={[styles.suggestionChip, { backgroundColor: colors.card, borderColor: colors.border }]}
-                  onPress={() => handleSuggestion(s)}
-                   accessibilityRole="button"
-                   accessibilityLabel={`Check ${s}`}
-                >
-                  <Text style={[styles.suggestionText, { color: colors.foreground }]}>{s}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
-        )}
-
-        {result && !isBusy && mode === "restaurant" && (
-          <View style={styles.compactSuggestions}>
-             <Text style={[styles.compactSuggestionsLabel, { color: colors.foreground }]}>Check another restaurant meal</Text>
-            <View style={styles.compactChips}>
-              {RESTAURANT_SUGGESTIONS.slice(0, 3).map((s) => (
-                <TouchableOpacity
-                  key={`${s.restaurant}-${s.item}`}
-                  style={[styles.suggestionChip, { backgroundColor: colors.card, borderColor: colors.border }]}
-                  onPress={() => handleRestaurantSuggestion(s.restaurant, s.item)}
-                   accessibilityRole="button"
-                   accessibilityLabel={`Check ${s.item} at ${s.restaurant}`}
-                >
-                   <Text style={[styles.suggestionText, { color: colors.foreground }]}>{s.restaurant}: {s.item}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
         )}
 
         {!result && !isBusy && !isError && mode === "food" && (
@@ -734,7 +549,6 @@ const styles = StyleSheet.create({
   inputRow: { flexDirection: "row", alignItems: "center", borderWidth: 1.5, borderRadius: 14, paddingHorizontal: 14, minHeight: 56 },
   input: { flex: 1, minWidth: 0, minHeight: 56, fontSize: 17, fontFamily: "Rubik_400Regular" },
   clearBtn: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
-  inputHint: { fontSize: 16, lineHeight: 24, fontFamily: "Rubik_400Regular", marginTop: 10, marginBottom: 4 },
   qtyRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12, marginTop: 16 },
   qtyLabel: { width: "100%", fontSize: 17, fontFamily: "Rubik_500Medium" },
   stepperRow: { flexDirection: "row", alignItems: "center", borderWidth: 1.5, borderRadius: 10, minHeight: 52 },
@@ -763,7 +577,4 @@ const styles = StyleSheet.create({
   restaurantChipInner: { flex: 1 },
   restaurantChipName: { fontSize: 17, fontFamily: "Rubik_600SemiBold" },
   restaurantChipItem: { fontSize: 16, fontFamily: "Rubik_400Regular", marginTop: 4 },
-  compactSuggestions: { marginBottom: 8 },
-  compactSuggestionsLabel: { fontSize: 20, fontFamily: "Rubik_500Medium", marginBottom: 8 },
-  compactChips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

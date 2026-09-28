@@ -23,8 +23,8 @@ export interface FoodNutritionResolution {
     fluid_ml: number;
   } | null;
   base_rating: "Green" | "Yellow" | "Red";
-  nutrition_source: "USDA FoodData Central" | "USDA Ingredient Estimate" | "Unavailable";
-  data_source: USDADataSource;
+  nutrition_source: "Curated Food Database" | "USDA FoodData Central" | "USDA Ingredient Estimate" | "Unavailable";
+  data_source: USDADataSource | "curated";
   explanation: string;
   portion_guidance: string;
 }
@@ -64,7 +64,15 @@ function unavailable(foodName: string, servings: number): FoodNutritionResolutio
 }
 
 function normalizeExactName(value: string): string {
-  return value.trim().toLowerCase().replace(/\s+/g, " ");
+  return value.trim().toLowerCase().replace(/[_\s]+/g, " ");
+}
+
+function getCuratedFoodEntry(name: string): (typeof FOOD_DATABASE)[string] | undefined {
+  const normalizedName = normalizeExactName(name);
+  const entry = Object.entries(FOOD_DATABASE).find(
+    ([key]) => normalizeExactName(key) === normalizedName
+  );
+  return entry?.[1];
 }
 
 export async function resolveFoodNutrition(
@@ -76,10 +84,40 @@ export async function resolveFoodNutrition(
     return unavailable(foodName, servings);
   }
 
+  // Prefer a stable, portion-defined database entry over a fuzzy USDA search result.
+  // This keeps repeated checks for known foods from switching between USDA records
+  // (for example, cooked and uncooked rice) as search result ordering changes.
+  const curatedEntry = getCuratedFoodEntry(normalizedName);
+  if (curatedEntry) {
+    const nutrients = scaleTotals(
+      {
+        calories: curatedEntry.calories,
+        protein_g: curatedEntry.protein_g,
+        potassium_mg: curatedEntry.potassium_mg,
+        sodium_mg: curatedEntry.sodium_mg,
+        phosphorus_mg: curatedEntry.phosphorus_mg,
+        fluid_ml: curatedEntry.fluid_ml,
+      },
+      servings
+    );
+    return {
+      found: true,
+      food_name: normalizedName,
+      servings,
+      serving_label: curatedEntry.serving_label,
+      nutrients,
+      base_rating: computeBaseRating(nutrients),
+      nutrition_source: "Curated Food Database",
+      data_source: "curated",
+      explanation: curatedEntry.explanation,
+      portion_guidance: curatedEntry.portion_guidance,
+    };
+  }
+
   const direct = await searchUSDAFood(normalizedName, true);
   if (direct) {
     const exactName = normalizeExactName(normalizedName);
-    const servingHint = FOOD_DATABASE[exactName];
+    const servingHint = getCuratedFoodEntry(exactName);
     const servingSizeG = servingHint?.serving_size_g ?? direct.servingSizeG ?? 100;
     const nutrients = scaleTotals(scaleUSDANutrients(direct, servingSizeG), servings);
     return {
@@ -133,6 +171,7 @@ export async function resolveFoodNutrition(
       .filter((item) => item.from_usda && item.usda_match)
       .map((item) => item.usda_match)
       .slice(0, 4);
+    const estimatedRating = computeBaseRating(nutrients);
 
     return {
       found: true,
@@ -142,10 +181,13 @@ export async function resolveFoodNutrition(
         decomposition.serving_label ||
         `1 serving (approximately ${Math.round(decomposition.total_weight_g)}g)`,
       nutrients,
-      base_rating: computeBaseRating(nutrients),
+      // AI chooses the ingredient decomposition and serving weights. Keep those
+      // estimates from ever being presented as Green; only a direct or curated
+      // stable nutrition record can produce a Green rating.
+      base_rating: estimatedRating === "Red" ? "Red" : "Yellow",
       nutrition_source: "USDA Ingredient Estimate",
       data_source: "usda+ai",
-      explanation: `AI identified the ingredients and serving weights; nutrient values were summed from USDA matches${matchedNames.length ? ` including ${matchedNames.join(", ")}` : ""}.`,
+      explanation: `AI identified the ingredients and serving weights; nutrient values were summed from USDA matches${matchedNames.length ? ` including ${matchedNames.join(", ")}` : ""}. Because the ingredient breakdown is estimated, this result is rated at least moderate.`,
       portion_guidance:
         decomposition.portion_guidance || "Use the listed standard serving as an estimate.",
     };

@@ -57,6 +57,7 @@ export type FoodCheckResultNutritionSource =
   | null;
 
 export const FoodCheckResultNutritionSource = {
+  Curated_Food_Database: "Curated Food Database",
   USDA_FoodData_Central: "USDA FoodData Central",
   USDA_Ingredient_Estimate: "USDA Ingredient Estimate",
   Unavailable: "Unavailable",
@@ -67,6 +68,7 @@ export type FoodCheckResultDataSource =
   | null;
 
 export const FoodCheckResultDataSource = {
+  curated: "curated",
   usda: "usda",
   "usda+ai": "usda+ai",
   unavailable: "unavailable",

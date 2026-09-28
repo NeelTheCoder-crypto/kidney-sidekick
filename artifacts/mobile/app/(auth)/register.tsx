@@ -20,9 +20,9 @@ import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollV
 const CKD_STAGES = [1, 2, 3, 4, 5] as const;
 const DIALYSIS_TYPES = [
   { value: "none" as const, label: "I do not get dialysis" },
-  { value: "hemodialysis" as const, label: "Blood dialysis at a center" },
-  { value: "peritoneal" as const, label: "Belly dialysis" },
-  { value: "home" as const, label: "Blood dialysis at home" },
+  { value: "hemodialysis" as const, label: "Hemodialysis" },
+  { value: "home" as const, label: "Home Hemodialysis" },
+  { value: "peritoneal" as const, label: "Peritoneal dialysis" },
 ];
 const GENDERS = [
   { value: "male" as const, label: "Male" },
@@ -52,7 +52,7 @@ const NUTRIENT_CONFIGS: Array<{
   {
     key: "calories_level",
     label: "Calories",
-     unit: "calories per day",
+     unit: "kcal/day",
     icon: "zap",
     hint: "Total daily energy intake",
     levels: { low: "1,600", standard: "2,000", high: "2,400" },
@@ -60,7 +60,7 @@ const NUTRIENT_CONFIGS: Array<{
   {
     key: "protein_level",
     label: "Protein",
-     unit: "grams per kilogram of body weight per day",
+     unit: "g/kg/day",
     icon: "trending-up",
      hint: "Ask your care team how much protein is right for you",
      levels: { low: "0.6", standard: "Set for your kidney care plan", high: "1.2" },
@@ -68,7 +68,7 @@ const NUTRIENT_CONFIGS: Array<{
   {
     key: "potassium_level",
     label: "Potassium",
-     unit: "milligrams per day",
+     unit: "mg/day",
     icon: "droplet",
      hint: "Your blood test helps guide your limit",
     levels: { low: "1,500", standard: "2,500", high: "3,500" },
@@ -76,7 +76,7 @@ const NUTRIENT_CONFIGS: Array<{
   {
     key: "phosphorus_level",
     label: "Phosphorus",
-     unit: "milligrams per day",
+     unit: "mg/day",
     icon: "shield",
     hint: "Linked to bone and heart health",
     levels: { low: "700", standard: "900", high: "1,200" },
@@ -84,7 +84,7 @@ const NUTRIENT_CONFIGS: Array<{
   {
     key: "sodium_level",
     label: "Sodium",
-     unit: "milligrams per day",
+     unit: "mg/day",
     icon: "wind",
     hint: "Controls blood pressure and fluid balance",
     levels: { low: "1,500", standard: "2,300", high: "3,000" },
@@ -92,7 +92,7 @@ const NUTRIENT_CONFIGS: Array<{
   {
     key: "fluid_level",
     label: "Fluid",
-     unit: "milliliters per day",
+     unit: "mL/day",
     icon: "coffee",
      hint: "Only limit drinks if your care team tells you to",
     levels: { low: "1,000", standard: "1,500", high: "2,500" },
@@ -551,9 +551,8 @@ function Step2({ colors, form, update }: { colors: ReturnType<typeof useColors>;
 function Step3({ colors, form, update }: { colors: ReturnType<typeof useColors>; form: FormData; update: (k: keyof FormData, v: number | string) => void }) {
   return (
     <View>
-       <Text style={[styles.stepTitle, { color: colors.foreground }]}>Your kidney care</Text>
-       <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>Choose the stage your care team told you. Do not guess. This does not replace your care plan.</Text>
-       <Field label="Kidney disease stage">
+       <Text style={[styles.stepTitle, { color: colors.foreground }]}>Kidney care</Text>
+       <Field label="CKD stage:">
         <View style={styles.stageRow}>
           {CKD_STAGES.map((s) => (
             <TouchableOpacity
@@ -569,7 +568,7 @@ function Step3({ colors, form, update }: { colors: ReturnType<typeof useColors>;
           ))}
         </View>
         <Text style={[styles.stageHint, { color: colors.mutedForeground }]}>
-           {form.ckd_stage ? `Stage ${form.ckd_stage} selected. Your food and drink limits depend on your own test results and care plan.` : "Not sure of your stage? Ask your care team before you continue."}
+          {form.ckd_stage ? "Confirm your goals with your care team." : "Not sure? Ask your care team."}
         </Text>
       </Field>
        <Field label="Do you get dialysis?">
@@ -609,22 +608,22 @@ function Step4({
   onCategoryToggle: (items: string[]) => void;
 }) {
   const LEVELS: NutrientLevel[] = ["low", "standard", "high"];
-  const levelLabels: Record<NutrientLevel, string> = { low: "Low", standard: "Usual", high: "High" };
+  const levelLabels: Record<NutrientLevel, string> = { low: "Low", standard: "Normal", high: "High" };
 
   return (
     <View>
        <Text style={[styles.stepTitle, { color: colors.foreground }]}>Food and drink goals</Text>
-       <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>These are starting settings, not a prescription. Check them with your kidney care team, especially if you get dialysis.</Text>
+       <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>Set these starting goals with your kidney care team.</Text>
 
       <View style={[styles.stageBanner, { backgroundColor: colors.secondary, borderColor: colors.primary }]}>
         <Feather name="info" size={14} color={colors.primary} />
         <Text style={[styles.stageBannerText, { color: colors.primary }]}>
-           Your stage is {form.ckd_stage}. These are starting settings, not limits chosen for your stage. Ask your care team what is right for you.
+          CKD stage: {form.ckd_stage}
         </Text>
       </View>
 
        <Text style={[styles.sectionLabel, { color: colors.foreground }]}>Daily goals</Text>
-       <Text style={[styles.sectionHint, { color: colors.mutedForeground }]}>Choose low, usual, or high only if your care team gave you a goal. Your test results matter more than your stage alone.</Text>
+       <Text style={[styles.sectionHint, { color: colors.mutedForeground }]}>Choose low, normal, or high with your care team.</Text>
 
       {NUTRIENT_CONFIGS.map((nutrient) => {
         const currentLevel = form[nutrient.key] as NutrientLevel;
@@ -656,7 +655,7 @@ function Step4({
                   onPress={() => onLevelChange(nutrient.key, level)}
                    accessibilityRole="radio"
                    accessibilityState={{ checked: currentLevel === level }}
-                   accessibilityLabel={`${nutrient.label}, ${level === "standard" ? "usual" : level}, ${nutrient.levels[level]} ${nutrient.unit}`}
+                   accessibilityLabel={`${nutrient.label}, ${level === "standard" ? "normal" : level}, ${nutrient.levels[level]} ${nutrient.unit}`}
                 >
                   <Text style={[styles.levelBtnText, { color: currentLevel === level ? "#ffffff" : colors.mutedForeground }]}>
                     {levelLabels[level]}
