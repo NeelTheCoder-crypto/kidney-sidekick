@@ -1,4 +1,5 @@
 import { fetch as expoFetch } from "expo/fetch";
+import { ApiError } from "./apiError";
 
 let _baseUrl: string = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
 let _tokenGetter: (() => string | null) | null = null;
@@ -70,9 +71,9 @@ export async function apiFetch<T = unknown>(
   }
 
   if (!res.ok) {
-    let body: { error?: string } = {};
+    let body: { error?: string; details?: unknown } = {};
     try { body = await res.json(); } catch {}
-    throw new Error(body.error ?? `Request failed (${res.status})`);
+    throw new ApiError(body.error ?? `Request failed (${res.status})`, res.status, body.details);
   }
 
   const text = await res.text();

@@ -36,6 +36,25 @@ const LoginSchema = z.object({
 
 type NutrientLevel = "low" | "standard" | "high";
 
+const REGISTER_FIELD_ERRORS: Record<string, string> = {
+  username: "Name: enter between 2 and 50 characters.",
+  email: "Email: enter a valid email address, such as name@example.com.",
+  password: "Password: use at least 8 characters.",
+  date_of_birth: "Date of birth: enter year-month-day, for example 1950-06-15.",
+  gender: "Gender: choose one of the listed options.",
+  height_cm: "Height: enter a positive number in centimeters.",
+  weight_kg: "Weight: enter a positive number in kilograms.",
+  ckd_stage: "Kidney disease stage: choose a stage from 1 to 5.",
+  dialysis_type: "Dialysis: choose one of the listed options.",
+  calories_level: "Calories: choose Low, Standard, or High.",
+  protein_level: "Protein: choose Low, Standard, or High.",
+  potassium_level: "Potassium: choose Low, Standard, or High.",
+  phosphorus_level: "Phosphorus: choose Low, Standard, or High.",
+  sodium_level: "Sodium: choose Low, Standard, or High.",
+  fluid_level: "Fluid: choose Low, Standard, or High.",
+  food_exclusions: "Food exclusions: each food name must be no longer than 100 characters.",
+};
+
 function calcDefaultThresholds(ckd_stage: number, weight_kg: number, dialysis_type?: string) {
   const isDialysis = dialysis_type && dialysis_type !== "none";
 
@@ -105,7 +124,10 @@ function proteinLevelToDietType(level?: NutrientLevel): "high" | "normal" | "low
 router.post("/auth/register", async (req, res) => {
   const parse = RegisterSchema.safeParse(req.body);
   if (!parse.success) {
-    res.status(400).json({ error: "Invalid request", details: parse.error.issues });
+    const messages = [...new Set(parse.error.issues.map((issue) =>
+      REGISTER_FIELD_ERRORS[String(issue.path[0])] ?? "Please check your account details."
+    ))];
+    res.status(400).json({ error: messages.join(" "), details: parse.error.issues });
     return;
   }
 

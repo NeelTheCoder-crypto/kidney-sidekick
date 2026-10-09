@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { ApiError } from "@/lib/apiError";
+import { validateAccountDetails } from "@/lib/registrationValidation";
 import {
   View,
   Text,
@@ -189,18 +191,14 @@ export default function RegisterScreen() {
   }
 
   function validateStep1(): string | null {
-    if (form.username.trim().length < 2) return "Name must be at least 2 characters";
-    if (!form.email.trim() || !/\S+@\S+\.\S+/.test(form.email)) return "Enter a valid email";
-    if (form.password.length < 8) return "Password must be at least 8 characters";
-    if (form.password !== form.confirmPassword) return "Passwords do not match";
-    return null;
+    return validateAccountDetails(form);
   }
 
   function validateStep2(): string | null {
      const birthday = new Date(`${form.date_of_birth}T00:00:00Z`);
      if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date_of_birth) || Number.isNaN(birthday.getTime()) || birthday.toISOString().slice(0, 10) !== form.date_of_birth || birthday > new Date()) return "Enter a real date of birth as year-month-day, for example 1950-06-15.";
-    if (!form.height_cm || isNaN(Number(form.height_cm)) || Number(form.height_cm) <= 0) return "Enter a valid height";
-    if (!form.weight_kg || isNaN(Number(form.weight_kg)) || Number(form.weight_kg) <= 0) return "Enter a valid weight";
+    if (!form.height_cm || !Number.isFinite(Number(form.height_cm)) || Number(form.height_cm) <= 0) return "Enter a valid height in centimeters";
+    if (!form.weight_kg || !Number.isFinite(Number(form.weight_kg)) || Number(form.weight_kg) <= 0) return "Enter a valid weight in kilograms";
     return null;
   }
 
@@ -259,6 +257,18 @@ export default function RegisterScreen() {
       if (!isWeb) await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       router.replace("/(tabs)" as never);
     } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 400) {
+        const fieldSteps: Record<string, Step> = {
+          username: 1, email: 1, password: 1,
+          date_of_birth: 2, gender: 2, height_cm: 2, weight_kg: 2,
+          ckd_stage: 3, dialysis_type: 3,
+          calories_level: 4, protein_level: 4, potassium_level: 4,
+          phosphorus_level: 4, sodium_level: 4, fluid_level: 4, food_exclusions: 4,
+          top_cuisines: 5, comorbidity_name: 5, severity: 5,
+        };
+        const invalidStep = err.validationFields.map((field) => fieldSteps[field]).find(Boolean);
+        if (invalidStep) setStep(invalidStep);
+      }
       if (!isWeb) void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       const msg = err instanceof Error ? err.message : "Registration failed";
        showError("Could not create account", msg);
