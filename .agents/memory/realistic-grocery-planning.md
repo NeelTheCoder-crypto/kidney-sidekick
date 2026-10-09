@@ -23,3 +23,21 @@ Per-recipe affordability checks do not guarantee that a complete week can be gen
 **Why:** Live generation exhausted the weekly budget even though each previously accepted recipe passed the cumulative check. Mocked meals with a small shared pantry did not expose this.
 
 **How to apply:** Verify a complete real generated week before declaring planning complete, and preserve existing saved meals when the complete replacement fails.
+
+Use a mix of different recipes and a few repeats, rather than requiring every slot to be unique.
+
+**Why:** When asked about repetition, the user selected “Keep every meal different” but clarified “Mix of both” in the additional comment.
+
+**How to apply:** Preserve variety while allowing repeat portions; count both servings against the grocery purchases when the original recipe is accepted.
+
+Remove exhausted groceries from subsequent recipe prompts, not just from the final acceptance check.
+
+**Why:** Real generation repeatedly requested vegetables and lemons beyond the reserved quantities despite feedback listing remaining amounts. A broad ingredient catalog also conflicted with the narrower reserved basket.
+
+**How to apply:** Keep the prompt's allowed foods aligned with actual remaining groceries and disallow overdrawn foods on a retry instead of repeatedly asking the model to shrink the same recipe.
+
+Whole-week generation must fit the preview request deadline.
+
+**Why:** A real request was aborted after 120 seconds and returned HTML instead of API JSON; mocked recipe generation did not expose the timeout.
+
+**How to apply:** Generate independent drafts in bounded batches, reconcile shared quantities before acceptance, and verify a real full week through the preview API rather than only a direct server request.

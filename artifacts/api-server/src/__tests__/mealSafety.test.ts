@@ -96,10 +96,12 @@ describe("meal safety validation", () => {
       weeklyPantry: ["white rice", "cabbage", "cumin"],
       requiredPantryStaples: ["white rice", "cabbage"],
     });
-    expect(prompt).toContain("WEEKLY SHOPPING PALETTE");
+    expect(prompt).toContain("No purchases outside it are allowed");
+    expect(prompt).not.toContain("two new grocery items");
+    expect(prompt).not.toContain("low-sodium canned tuna");
     expect(prompt).toContain("white rice, cabbage, cumin");
     expect(prompt).toContain("at least one shared staple");
-    expect(prompt).toContain("not a claim that these foods are universally safe for CKD");
+    expect(prompt).toContain("not a claim that the foods are universally safe for CKD");
     expect(prompt).toContain("For hypertension");
     expect(prompt).toContain("For diabetes");
   });

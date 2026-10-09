@@ -51,6 +51,39 @@ const PACKAGES: Package[] = [
   })),
 ];
 export const affordableIngredientNames = PACKAGES.map((pack) => pack.name);
+export interface GroceryReservation {
+  total: number;
+  purchases: Array<{ name: string; packages: number; grams: number; cost: number }>;
+}
+
+// Reserve a varied, ordinary grocery basket before choosing recipes. Quantities
+// are purchase capacities, not instructions to consume every package in a week.
+export function reserveWeeklyGroceries(allowed: (name: string) => boolean): GroceryReservation {
+  const counts: Record<string, number> = {
+    "white rice": 2, "rolled oats": 1, "plain pasta": 1, chicken: 1, eggs: 1,
+    "no-salt-added canned black beans": 2, "frozen green beans": 2,
+    carrots: 1, cabbage: 1, onions: 1, apples: 1, bread: 1,
+    "vegetable oil": 1, garlic: 1, "black pepper": 1, cumin: 1, paprika: 1,
+    cinnamon: 1, oregano: 1, "low-sodium soy sauce": 1,
+    "no-salt-added canned tomatoes": 1, lemons: 1,
+  };
+  if (!allowed("chicken")) counts["dry lentils"] = 2;
+  if (!allowed("white rice")) counts["potatoes"] = 2;
+  if (!allowed("rolled oats")) counts["flour"] = 1;
+  const purchases = PACKAGES.filter((pack) => counts[pack.name] && allowed(pack.name)).map((pack) => ({
+    name: pack.name, packages: counts[pack.name]!, grams: pack.grams * counts[pack.name]!,
+    cost: pack.price * counts[pack.name]!,
+  }));
+  const cost = () => Math.round(purchases.reduce((sum, pack) => sum + pack.cost, 0) * 100) / 100;
+  for (const optional of ["oregano", "paprika", "lemons", "low-sodium soy sauce"]) {
+    if (cost() <= WEEKLY_GROCERY_LIMIT) break;
+    const index = purchases.findIndex((item) => item.name === optional);
+    if (index >= 0) purchases.splice(index, 1);
+  }
+  const total = cost();
+  if (total > WEEKLY_GROCERY_LIMIT || !purchases.length) throw new Error("No grocery basket could be reserved within the weekly budget.");
+  return { total, purchases };
+}
 
 function ingredientGrams(ingredient: Ingredient, pack: Package): number | null {
   if (typeof ingredient.unit !== "string") return null;
@@ -73,6 +106,9 @@ function ingredientGrams(ingredient: Ingredient, pack: Package): number | null {
   else if (/^(pieces?|whole|each|slices?|cloves?|eggs?|medium|small|large|heads?)$/.test(unit) && pack.eachGrams) grams = q * pack.eachGrams;
   else return null; // Unknown quantities must not receive a fake zero price.
   if (isCooked && pack.cookedRatio) grams /= pack.cookedRatio;
+  const countUnit = /^(pieces?|whole|each|eggs?|medium|small|large)$/.test(unit);
+  if (pack.name === "eggs" && /\bwhites?\b/i.test(ingredient.name) && !countUnit) grams *= 50 / 33;
+  if (pack.name === "lemons" && /\bjuice\b/i.test(ingredient.name) && !countUnit) grams *= 2;
   return grams;
 }
 
@@ -98,9 +134,30 @@ export function estimateWeeklyGroceries(meals: Array<{ ingredients?: unknown }>)
     name: pack.name, packages: Math.ceil(grams / pack.grams), cost: Math.ceil(grams / pack.grams) * pack.price,
   }));
   const total = Math.round(purchases.reduce((sum, purchase) => sum + purchase.cost, 0) * 100) / 100;
-  return { total, purchases, unpriced: [...unpriced], withinBudget: unpriced.size === 0 && total <= WEEKLY_GROCERY_LIMIT };
+  return { total, purchases, unpriced: [...unpriced], withinBudget: unpriced.size === 0 && total <= WEEKLY_GROCERY_LIMIT,
+    quantities: [...quantities].map(([pack, grams]) => ({ name: pack.name, grams })),
+  };
 }
 
+export function remainingGroceries(meals: Array<{ ingredients?: unknown }>, reservation: GroceryReservation) {
+  const used = new Map(estimateWeeklyGroceries(meals).quantities.map((item) => [item.name, item.grams]));
+  return reservation.purchases.map((item) => ({ name: item.name, grams_remaining: Math.round(item.grams - (used.get(item.name) ?? 0)) }));
+}
+
+export function fitsReservedGroceries(meals: Array<{ ingredients?: unknown }>, reservation: GroceryReservation) {
+  const basket = estimateWeeklyGroceries(meals);
+  if (!basket.withinBudget) return false;
+  const capacities = new Map(reservation.purchases.map((item) => [item.name, item.grams]));
+  return basket.quantities.every((item) => capacities.has(item.name) && item.grams <= capacities.get(item.name)! + 0.01);
+}
+export function reservedGroceryViolations(meals: Array<{ ingredients?: unknown }>, reservation: GroceryReservation) {
+  const capacities = new Map(reservation.purchases.map((item) => [item.name, item.grams]));
+  return estimateWeeklyGroceries(meals).quantities.flatMap((item) => {
+    const capacity = capacities.get(item.name);
+    if (capacity === undefined) return [`${item.name}: not reserved`];
+    return item.grams > capacity + 0.01 ? [`${item.name}: ${Math.round(item.grams)}g needed, ${capacity}g reserved`] : [];
+  });
+}
 export function underusedWeeklyStaples(meals: Array<{ ingredients?: unknown }>) {
   return ["white rice", "rolled oats", "plain pasta"].flatMap((name) => {
     const pack = PACKAGES.find((item) => item.name === name)!;

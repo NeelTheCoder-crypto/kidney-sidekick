@@ -239,7 +239,7 @@ describe("validated meal responses", () => {
       sodium_mg: 100,
       phosphorus_mg: 100,
       fluid_ml: 50,
-      ingredients: [{ name: "white rice", quantity: 1, unit: "cup" }],
+      ingredients: [{ name: "cooked white rice", quantity: 1, unit: "cup" }],
       recipe_steps: ["Cook and serve."],
     }]);
     const response = await request(app).post("/api/meals/generate-week")
@@ -247,9 +247,12 @@ describe("validated meal responses", () => {
       .send({ week_start: weekStart, replace_existing: true });
     expect(response.status).toBe(201);
     expect(response.body.meals).toHaveLength(28);
-    const calls = vi.mocked(generateMealsWithAI).mock.calls.slice(-28);
-    expect(calls[1]?.[2]?.avoidMealNames).toContain(response.body.meals[0].meal_name);
-    expect(calls[1]?.[2]?.regenerationFeedback).toContain('"name":"white rice"');
+    const calls = vi.mocked(generateMealsWithAI).mock.calls.slice(-24);
+    expect(calls[4]?.[2]?.avoidMealNames).toContain(response.body.meals[0].meal_name);
+    expect(calls[4]?.[2]?.regenerationFeedback).toContain('"name":"white rice"');
+    const names: string[] = response.body.meals.map((meal: { meal_name: string }) => meal.meal_name);
+    expect(new Set(names).size).toBe(24);
+    expect(Math.max(...names.map((name) => names.filter((other) => other === name).length))).toBe(2);
     expect(response.body.meals.some((meal: { meal_id: string }) => meal.meal_id === original[0]!.meal_id)).toBe(false);
     const oldMeal = await db.select().from(mealsTable).where(eq(mealsTable.meal_id, original[0]!.meal_id));
     expect(oldMeal).toHaveLength(0);
@@ -272,7 +275,7 @@ describe("validated meal responses", () => {
         sodium_mg: 100,
         phosphorus_mg: 100,
         fluid_ml: 50,
-        ingredients: [{ name: "white rice", quantity: 1, unit: "cup" }],
+        ingredients: [{ name: "cooked white rice", quantity: 1, unit: "cup" }],
         recipe_steps: ["Prepare and serve."],
       }];
     });
@@ -297,7 +300,7 @@ describe("validated meal responses", () => {
       {}
     );
     expect(Object.values(cuisineCounts)).toHaveLength(7);
-    expect(Object.values(cuisineCounts).every((count) => count === 4)).toBe(true);
+    expect(Object.values(cuisineCounts).every((count) => count >= 2 && count <= 5)).toBe(true);
     vi.mocked(generateMealsWithAI).mockReset();
   });
 });

@@ -1,7 +1,27 @@
 import { describe, it, expect } from "vitest";
-import { estimateWeeklyGroceries, weeklyStaplesAreReused } from "../../lib/groceryBudget.js";
+import { estimateWeeklyGroceries, weeklyStaplesAreReused, reserveWeeklyGroceries, fitsReservedGroceries, remainingGroceries } from "../../lib/groceryBudget.js";
 const meal = (name: string, quantity: number, unit = "g") => ({ ingredients: [{ name, quantity, unit }] });
 describe("whole-package weekly groceries", () => {
+  it("reserves the whole basket before choosing any recipes", () => {
+    const plan = reserveWeeklyGroceries(() => true);
+    expect(plan.total).toBeLessThanOrEqual(65);
+    expect(plan.purchases.find((item) => item.name === "white rice")?.packages).toBe(2);
+    expect(plan.purchases.some((item) => item.name === "vegetable oil")).toBe(true);
+    expect(fitsReservedGroceries([meal("dry white rice", 1814)], plan)).toBe(true);
+    expect(fitsReservedGroceries([meal("dry white rice", 1815)], plan)).toBe(false);
+    expect(fitsReservedGroceries([meal("cheese", 1)], plan)).toBe(false);
+    expect(remainingGroceries([meal("dry white rice", 100)], plan).find((item) => item.name === "white rice")?.grams_remaining).toBe(1714);
+  });
+  it("filters exclusions before reserving packages", () => {
+    const plan = reserveWeeklyGroceries((name) => name !== "chicken");
+    expect(plan.purchases.some((item) => item.name === "chicken")).toBe(false);
+    expect(plan.purchases.some((item) => item.name === "dry lentils")).toBe(true);
+    expect(plan.total).toBeLessThanOrEqual(65);
+    const withoutRice = reserveWeeklyGroceries((name) => name !== "white rice");
+    expect(withoutRice.total).toBeLessThanOrEqual(65);
+    expect(withoutRice.purchases.some((item) => item.name === "white rice")).toBe(false);
+    expect(withoutRice.purchases.some((item) => item.name === "potatoes")).toBe(true);
+  });
   it("charges a full bag even for one small portion, shares the same bag between meals", () => {
     expect(estimateWeeklyGroceries([meal("dry white rice", 50)]).total).toBe(3);
     const basket = estimateWeeklyGroceries(Array.from({ length: 7 }, () => meal("cooked white rice", 158)));
@@ -21,6 +41,11 @@ describe("whole-package weekly groceries", () => {
     const result = estimateWeeklyGroceries([meal("no-salt-added canned corn", 1, "can"), meal("vegetable oil", 1, "tsp")]);
     expect(result.total).toBe(4.3);
     expect(result.purchases).toHaveLength(2);
+  });
+  it("counts the whole eggs and fruit needed for separated whites or juice", () => {
+    expect(estimateWeeklyGroceries([meal("egg whites", 400)]).total).toBe(8);
+    expect(estimateWeeklyGroceries([meal("egg whites", 12, "pieces")]).total).toBe(4);
+    expect(estimateWeeklyGroceries([meal("lemon juice", 100)]).purchases[0]?.packages).toBe(2);
   });
   it("rejects unpriced ingredients, disguised expensive foods and unknown quantities", () => {
     expect(estimateWeeklyGroceries([meal("lobster rice", 50)]).withinBudget).toBe(false);
