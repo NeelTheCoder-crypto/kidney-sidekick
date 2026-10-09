@@ -9,3 +9,4 @@
 - [Food checking expectations](food-checking-expectations.md) — exclusions warn without blocking checks; menu descriptions infer actual items; logging preserves checked nutrition.
 - [Realistic grocery planning](realistic-grocery-planning.md) — one person, $65 per week, whole-package costs and repeated staples; no named or promotional features.
 - [Expo Go links](expo-go-links.md) — when asked for the Cloudflare link to open Expo, provide the current launch URI, not the browser URL.
+- [Expo web form feedback](expo-web-validation.md) — native alerts are no-ops on web; critical forms need visible inline errors and best-effort native-only haptics.

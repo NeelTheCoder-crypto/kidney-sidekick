@@ -155,6 +155,7 @@ export default function RegisterScreen() {
 
   const [step, setStep] = useState<Step>(1);
   const [isLoading, setIsLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState<FormData>({
     username: "",
     email: "",
@@ -178,11 +179,17 @@ export default function RegisterScreen() {
   });
 
   function update<K extends keyof FormData>(key: K, value: FormData[K]) {
+    setFormError(null);
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
+  function showError(title: string, message: string) {
+    setFormError(message);
+    if (!isWeb) Alert.alert(title, message);
+  }
+
   function validateStep1(): string | null {
-    if (!form.username.trim() || form.username.length < 2) return "Name must be at least 2 characters";
+    if (form.username.trim().length < 2) return "Name must be at least 2 characters";
     if (!form.email.trim() || !/\S+@\S+\.\S+/.test(form.email)) return "Enter a valid email";
     if (form.password.length < 8) return "Password must be at least 8 characters";
     if (form.password !== form.confirmPassword) return "Passwords do not match";
@@ -204,16 +211,17 @@ export default function RegisterScreen() {
   }
 
   function handleNext() {
+    setFormError(null);
     if (step === 1) {
       const err = validateStep1();
-      if (err) { Alert.alert("Invalid Input", err); return; }
+      if (err) { showError("Invalid Input", err); return; }
       setStep(2);
     } else if (step === 2) {
       const err = validateStep2();
-      if (err) { Alert.alert("Invalid Input", err); return; }
+      if (err) { showError("Invalid Input", err); return; }
       setStep(3);
      } else if (step === 3) {
-       if (!form.ckd_stage) { Alert.alert("Choose your kidney disease stage", "Find your stage in your doctor's notes. Ask your care team if you are not sure."); return; }
+       if (!form.ckd_stage) { showError("Choose your kidney disease stage", "Choose your kidney disease stage. Find it in your doctor's notes, or ask your care team if you are not sure."); return; }
       setStep(4);
     } else if (step === 4) {
       setStep(5);
@@ -221,8 +229,10 @@ export default function RegisterScreen() {
   }
 
   async function handleSubmit() {
+    if (isLoading) return;
+    setFormError(null);
     const err = validateStep5();
-    if (err) { Alert.alert("Invalid Input", err); return; }
+    if (err) { showError("Invalid Input", err); return; }
     setIsLoading(true);
     try {
       const data: RegisterData = {
@@ -246,12 +256,12 @@ export default function RegisterScreen() {
         top_cuisines: form.top_cuisines.map((c, i) => ({ cuisine_name: c, priority_rank: i + 1 })),
       };
       await register(data);
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      if (!isWeb) await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       router.replace("/(tabs)" as never);
     } catch (err: unknown) {
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      if (!isWeb) void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       const msg = err instanceof Error ? err.message : "Registration failed";
-       Alert.alert("Could not create account", msg);
+       showError("Could not create account", msg);
     } finally {
       setIsLoading(false);
     }
@@ -269,7 +279,7 @@ export default function RegisterScreen() {
       >
         <View style={styles.topRow}>
           {step > 1 ? (
-             <TouchableOpacity onPress={() => setStep((s) => (s - 1) as Step)} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Go to previous step">
+             <TouchableOpacity onPress={() => { setFormError(null); setStep((s) => (s - 1) as Step); }} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Go to previous step">
               <Feather name="arrow-left" size={22} color={colors.foreground} />
             </TouchableOpacity>
           ) : (
@@ -342,6 +352,12 @@ export default function RegisterScreen() {
             }}
           />
         )}
+
+        {formError ? (
+          <Text testID="register-error" accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.formError, { color: colors.destructive }]}>
+            {formError}
+          </Text>
+        ) : null}
 
         {step < 5 ? (
           <TouchableOpacity
@@ -807,6 +823,7 @@ const fStyles = StyleSheet.create({
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  formError: { fontFamily: "Rubik_400Regular", fontSize: 16, lineHeight: 24, marginTop: 8, marginBottom: 16 },
    scroll: { flexGrow: 1, paddingHorizontal: 20 },
    topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 },
    backBtn: { width: 52, height: 52, alignItems: "center", justifyContent: "center" },
