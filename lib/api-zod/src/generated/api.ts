@@ -91,6 +91,8 @@ export const RestaurantCheckBody = zod.object({
 export const RestaurantCheckResponse = zod.object({
   food_name: zod.string(),
   restaurant_name: zod.string(),
+  servings: zod.number().optional(),
+  serving_label: zod.string().nullish(),
   safety_rating: zod.enum(["Green", "Yellow", "Red"]),
   nutrient_breakdown: zod
     .object({

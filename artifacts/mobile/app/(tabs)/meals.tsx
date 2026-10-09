@@ -616,7 +616,7 @@ function RecipeDetailModal({
   );
 }
 const rdStyles = StyleSheet.create({
-  container: { flex: 1 },
+  container: { width: "100%", maxWidth: 760, alignSelf: "center", flex: 1 },
   dragHandle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginTop: 8, marginBottom: 4 },
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, gap: 12 },
   closeBtn: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
@@ -798,7 +798,7 @@ function SwapModal({
   );
 }
 const swapStyles = StyleSheet.create({
-  container: { flex: 1 },
+  container: { width: "100%", maxWidth: 760, alignSelf: "center", flex: 1 },
   dragHandle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginTop: 8, marginBottom: 4 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", padding: 16, borderBottomWidth: 1 },
   title: { fontSize: 18, fontFamily: "Rubik_600SemiBold" },
@@ -874,7 +874,7 @@ function RegenerateModal({
 }
 const regenStyles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", padding: 20 },
-  card: { borderRadius: 18, borderWidth: 1, padding: 18 },
+  card: { width: "100%", maxWidth: 560, alignSelf: "center", borderRadius: 18, borderWidth: 1, padding: 18 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
   title: { fontSize: 19, fontFamily: "Rubik_600SemiBold" },
   help: { fontSize: 17, lineHeight: 25, fontFamily: "Rubik_400Regular", marginBottom: 14 },

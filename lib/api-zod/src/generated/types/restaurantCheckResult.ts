@@ -14,6 +14,8 @@ import type { RestaurantCheckResultSafetyRating } from "./restaurantCheckResultS
 export interface RestaurantCheckResult {
   food_name: string;
   restaurant_name: string;
+  servings?: number;
+  serving_label?: string | null;
   safety_rating: RestaurantCheckResultSafetyRating;
   nutrient_breakdown?: NutrientBreakdown | null;
   portion_guidance: string;

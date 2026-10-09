@@ -81,10 +81,10 @@ function NutrientRow({ label, value, unit, color }: NutrientRowProps) {
 }
 
 const nStyles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: "#f1f5f9" },
-  dot: { width: 8, height: 8, borderRadius: 4, marginRight: 10 },
-  label: { flex: 1, fontSize: 14, fontFamily: "Rubik_400Regular", color: "#334155" },
-  val: { fontSize: 14, fontFamily: "Rubik_600SemiBold" },
+  row: { flexDirection: "row", alignItems: "center", paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: "#f1f5f9" },
+  dot: { width: 10, height: 10, borderRadius: 5, marginRight: 10 },
+  label: { flex: 1, fontSize: 16, fontFamily: "Rubik_400Regular", color: "#334155" },
+  val: { fontSize: 16, fontFamily: "Rubik_600SemiBold" },
 });
 
 export function FoodResultCard({ result, prefillServingLabel, onDismiss, onLogFood }: FoodResultCardProps) {
@@ -123,7 +123,7 @@ export function FoodResultCard({ result, prefillServingLabel, onDismiss, onLogFo
       <View style={styles.body}>
         {result.warnings.length > 0 && (
           <View style={[styles.warningBanner, { backgroundColor: "#fef3c7", borderColor: "#fde68a" }]}>
-            <Feather name="alert-triangle" size={14} color="#b45309" />
+            <Feather name="alert-triangle" size={18} color="#b45309" />
             <View style={{ flex: 1 }}>
               {result.warnings.map((w, i) => (
                 <Text key={i} style={styles.warningText}>{w}</Text>
@@ -134,7 +134,7 @@ export function FoodResultCard({ result, prefillServingLabel, onDismiss, onLogFo
 
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={[styles.portionRow, { backgroundColor: colors.secondary }]}>
-            <Feather name="info" size={14} color={colors.primary} />
+            <Feather name="info" size={18} color={colors.primary} />
             <Text style={[styles.portionText, { color: colors.primary }]}>{result.portion_guidance}</Text>
           </View>
         </View>
@@ -175,7 +175,7 @@ export function FoodResultCard({ result, prefillServingLabel, onDismiss, onLogFo
                 : result.nutrition_source ?? "AI estimated";
               return (
                 <View style={[styles.nutritionSourceBadge, { backgroundColor: bg, borderColor: border }]}>
-                  <Feather name={icon} size={11} color={fg} />
+                  <Feather name={icon} size={14} color={fg} />
                   <Text style={[styles.nutritionSourceText, { color: fg }]}>{label}</Text>
                 </View>
               );
@@ -263,7 +263,7 @@ export function FoodResultCard({ result, prefillServingLabel, onDismiss, onLogFo
               style={[styles.logBtn, { backgroundColor: cfg.bg }]}
               onPress={onLogFood}
             >
-              <Feather name="plus-circle" size={16} color="#ffffff" />
+              <Feather name="plus-circle" size={20} color="#ffffff" />
               <Text style={styles.logBtnText}>Log This Food</Text>
             </TouchableOpacity>
           )}
@@ -299,10 +299,10 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   heroTextGroup: { flex: 1 },
-  heroLabel: { fontSize: 18, fontFamily: "Rubik_700Bold" },
-  heroRestaurant: { fontSize: 11, fontFamily: "Rubik_500Medium", letterSpacing: 0.5, textTransform: "uppercase" },
-  heroFood: { fontSize: 17, fontFamily: "Rubik_600SemiBold" },
-  heroQty: { fontSize: 12, fontFamily: "Rubik_400Regular" },
+  heroLabel: { fontSize: 22, fontFamily: "Rubik_700Bold" },
+  heroRestaurant: { fontSize: 13, fontFamily: "Rubik_500Medium", letterSpacing: 0.5, textTransform: "uppercase" },
+  heroFood: { fontSize: 20, fontFamily: "Rubik_600SemiBold" },
+  heroQty: { fontSize: 17, fontFamily: "Rubik_600SemiBold", marginTop: 4 },
   body: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4, backgroundColor: "#ffffff" },
   card: {
     borderRadius: 14,
@@ -315,33 +315,33 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 1,
   },
-  sectionTitle: { fontSize: 14, fontFamily: "Rubik_600SemiBold", marginBottom: 8 },
+  sectionTitle: { fontSize: 18, fontFamily: "Rubik_600SemiBold", marginBottom: 8 },
   portionRow: { flexDirection: "row", gap: 8, alignItems: "flex-start", padding: 10, borderRadius: 8 },
-  portionText: { fontSize: 12, fontFamily: "Rubik_400Regular", flex: 1, lineHeight: 18 },
+  portionText: { fontSize: 16, fontFamily: "Rubik_400Regular", flex: 1, lineHeight: 24 },
   warningBanner: {
     flexDirection: "row", gap: 8, alignItems: "flex-start", padding: 10, borderRadius: 10, borderWidth: 1, marginBottom: 10,
   },
-  warningText: { fontSize: 12, fontFamily: "Rubik_400Regular", color: "#92400e", lineHeight: 17 },
+  warningText: { fontSize: 16, fontFamily: "Rubik_400Regular", color: "#92400e", lineHeight: 23 },
   actionRow: { flexDirection: "row", gap: 10, marginBottom: 14 },
-  dismissBtn: { height: 42, paddingHorizontal: 18, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
-  dismissBtnText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
-  logBtn: { flex: 1, height: 42, borderRadius: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
-  logBtnText: { fontSize: 14, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
+  dismissBtn: { minHeight: 48, paddingHorizontal: 20, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  dismissBtnText: { fontSize: 16, fontFamily: "Rubik_500Medium" },
+  logBtn: { flex: 1, minHeight: 48, borderRadius: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
+  logBtnText: { fontSize: 16, fontFamily: "Rubik_600SemiBold", color: "#ffffff" },
   altCard: { gap: 0 },
   altHeader: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 },
-  altItemName: { fontSize: 15, fontFamily: "Rubik_600SemiBold", color: "#15803d", marginBottom: 4 },
-  altReason: { fontSize: 12, fontFamily: "Rubik_400Regular", color: "#166534", lineHeight: 18, marginBottom: 6 },
+  altItemName: { fontSize: 18, fontFamily: "Rubik_600SemiBold", color: "#15803d", marginBottom: 4 },
+  altReason: { fontSize: 16, fontFamily: "Rubik_400Regular", color: "#166534", lineHeight: 23, marginBottom: 6 },
   altNutrients: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  altNutrientChip: { backgroundColor: "#dcfce7", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, alignItems: "center" },
-  altNutrientLabel: { fontSize: 10, fontFamily: "Rubik_500Medium", color: "#15803d", textTransform: "uppercase" as const },
-  altNutrientVal: { fontSize: 13, fontFamily: "Rubik_600SemiBold", color: "#166534" },
+  altNutrientChip: { backgroundColor: "#dcfce7", borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6, alignItems: "center" },
+  altNutrientLabel: { fontSize: 13, fontFamily: "Rubik_500Medium", color: "#15803d", textTransform: "uppercase" as const },
+  altNutrientVal: { fontSize: 16, fontFamily: "Rubik_600SemiBold", color: "#166534" },
   modsSection: { marginBottom: 8, gap: 4 },
-  modsTitle: { fontSize: 11, fontFamily: "Rubik_600SemiBold", color: "#166534", textTransform: "uppercase" as const, letterSpacing: 0.3, marginBottom: 4 },
+  modsTitle: { fontSize: 13, fontFamily: "Rubik_600SemiBold", color: "#166534", textTransform: "uppercase" as const, letterSpacing: 0.3, marginBottom: 4 },
   modRow: { flexDirection: "row" as const, alignItems: "flex-start" as const, gap: 6 },
-  modBullet: { width: 5, height: 5, borderRadius: 2.5, backgroundColor: "#16a34a", marginTop: 5, flexShrink: 0 },
-  modText: { flex: 1, fontSize: 12, fontFamily: "Rubik_400Regular", color: "#166534", lineHeight: 18 },
+  modBullet: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#16a34a", marginTop: 9, flexShrink: 0 },
+  modText: { flex: 1, fontSize: 16, fontFamily: "Rubik_400Regular", color: "#166534", lineHeight: 23 },
   estimatedRating: { alignSelf: "flex-start" as const, borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 3, marginTop: 4 },
-  estimatedRatingText: { fontSize: 11, fontFamily: "Rubik_600SemiBold" },
+  estimatedRatingText: { fontSize: 14, fontFamily: "Rubik_600SemiBold" },
   nutritionSourceBadge: {
     flexDirection: "row" as const,
     alignItems: "center" as const,
@@ -353,5 +353,5 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     marginTop: 8,
   },
-  nutritionSourceText: { fontSize: 11, fontFamily: "Rubik_500Medium" },
+  nutritionSourceText: { fontSize: 13, fontFamily: "Rubik_500Medium" },
 });

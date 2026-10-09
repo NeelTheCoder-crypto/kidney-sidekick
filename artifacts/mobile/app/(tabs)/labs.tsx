@@ -918,7 +918,7 @@ const labStyles = StyleSheet.create({
 
 const manualStyles = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "flex-end" },
-  sheet: { maxHeight: "90%", borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+  sheet: { width: "100%", maxWidth: 680, alignSelf: "center", maxHeight: "90%", borderTopLeftRadius: 24, borderTopRightRadius: 24 },
   sheetContent: { padding: 24, paddingBottom: 40 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 20 },
   title: { fontSize: 23, fontFamily: "Rubik_700Bold" },

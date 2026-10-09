@@ -14,8 +14,22 @@ import {
   clearSheetCache,
   validateSheetColumns,
   runStartupValidation,
+  matchScore,
 } from "../../lib/restaurantDb.js";
 import { logger } from "../../lib/logger.js";
+import { inferRestaurantMenuItem } from "../../lib/ai.js";
+vi.mock("../../lib/ai.js", () => ({ inferRestaurantMenuItem: vi.fn().mockResolvedValue(null) }));
+
+describe("menu wording", () => {
+  it("recognizes misspellings and common short names", () => {
+    expect(matchScore("chiken sandwitch", "Chicken Sandwich")).toBeGreaterThan(0.8);
+    expect(matchScore("bigmac", "Big Mac")).toBeGreaterThan(0.8);
+    expect(matchScore("grande strawberry frap", "Grande Strawberry Frappuccino")).toBeGreaterThan(0.8);
+  });
+  it("keeps a requested size relevant to the match", () => {
+    expect(matchScore("grande latte", "Grande Latte")).toBeGreaterThan(matchScore("grande latte", "Tall Latte"));
+  });
+});
 
 // ── GID constants (must match RESTAURANT_GID_MAP in restaurantDb.ts) ──────────
 
@@ -121,6 +135,16 @@ afterEach(() => {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("getRestaurantNutrition — GID-based tab routing", () => {
+  it("infers a description only by selecting an existing restaurant menu item", async () => {
+    vi.stubGlobal("fetch", mockFetch(buildGvizPayload("McDonald's", [
+      { menu_item: "Big Mac", sodium_mg: 1000, potassium_mg: 200, phosphorus_mg: 100, calories: 500, protein_g: 25 },
+      { menu_item: "Apple Slices", sodium_mg: 0, potassium_mg: 30, phosphorus_mg: 5, calories: 15, protein_g: 0 },
+    ])));
+    vi.mocked(inferRestaurantMenuItem).mockResolvedValueOnce("Big Mac");
+    const result = await getRestaurantNutrition("McDonald's", "the burger with two patties and special sauce");
+    expect(result.found && result.menu_item).toBe("Big Mac");
+    expect(inferRestaurantMenuItem).toHaveBeenCalledWith("McDonald's", "the burger with two patties and special sauce", ["Big Mac", "Apple Slices"]);
+  });
   it("returns Taco Bell nutrition from the Taco Bell GID tab", async () => {
     // This is the core regression test for the Crispy Potato Soft Taco bug:
     // the app was silently fetching the default (McDonald's) tab because the

@@ -454,13 +454,15 @@ export default function FoodCheckerScreen() {
             result={result}
             prefillServingLabel={activeServingLabel ?? undefined}
             onDismiss={handleDismiss}
-            onLogFood={() => {
+            onLogFood={result.nutrient_breakdown ? () => {
               if (result) {
                 const nb = result.nutrient_breakdown;
                 router.push({
                   pathname: "/(tabs)/log",
                   params: {
                     prefill_food: result.food_name,
+                    prefill_id: String(Date.now()),
+                    prefill_meal_type: result.meal_type ?? "",
                     prefill_servings: String(result.servings ?? 1),
                     prefill_serving_label: result.serving_label ?? "",
                     prefill_cal: nb?.calories != null ? String(nb.calories) : "",
@@ -474,7 +476,7 @@ export default function FoodCheckerScreen() {
               } else {
                 router.push("/(tabs)/log");
               }
-            }}
+            } : undefined}
           />
         )}
 

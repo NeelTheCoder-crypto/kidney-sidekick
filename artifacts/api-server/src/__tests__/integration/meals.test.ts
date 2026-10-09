@@ -247,6 +247,9 @@ describe("validated meal responses", () => {
       .send({ week_start: weekStart, replace_existing: true });
     expect(response.status).toBe(201);
     expect(response.body.meals).toHaveLength(28);
+    const calls = vi.mocked(generateMealsWithAI).mock.calls.slice(-28);
+    expect(calls[1]?.[2]?.avoidMealNames).toContain(response.body.meals[0].meal_name);
+    expect(calls[1]?.[2]?.regenerationFeedback).toContain('"name":"white rice"');
     expect(response.body.meals.some((meal: { meal_id: string }) => meal.meal_id === original[0]!.meal_id)).toBe(false);
     const oldMeal = await db.select().from(mealsTable).where(eq(mealsTable.meal_id, original[0]!.meal_id));
     expect(oldMeal).toHaveLength(0);

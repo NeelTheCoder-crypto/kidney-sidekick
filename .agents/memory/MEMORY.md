@@ -6,3 +6,6 @@
 - [Expo desktop debugger on Replit](expo-debugger-headless.md) — Expo's standalone desktop debugger needs unavailable native libraries here; headless Metro retains app previews without launching it.
 - [Expo browser checks](expo-browser-preview.md) — browser testers must open the direct Expo preview root, not the artifact's /mobile proxy path.
 - [Meal imagery honesty](meal-imagery.md) — example meal photos must be identified as examples; exact recipe imagery needs ingredient-aware matching.
+- [Food checking expectations](food-checking-expectations.md) — exclusions warn without blocking checks; menu descriptions infer actual items; logging preserves checked nutrition.
+- [Realistic grocery planning](realistic-grocery-planning.md) — one person, $65 per week, whole-package costs and repeated staples; no named or promotional features.
+- [Expo Go links](expo-go-links.md) — when asked for the Cloudflare link to open Expo, provide the current launch URI, not the browser URL.

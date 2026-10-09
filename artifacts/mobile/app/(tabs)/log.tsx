@@ -132,6 +132,21 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
   );
   const [checkError, setCheckError] = useState<string | null>(null);
   const [nutritionSource, setNutritionSource] = useState<string | null>(null);
+  const [checkedPortion, setCheckedPortion] = useState(Number(prefill?.servings) || 1);
+
+  function changeServings(next: number) {
+    if (checkedNutrients) {
+      const scaled = { ...checkedNutrients };
+      const keys = ["calories", "protein_g", "potassium_mg", "sodium_mg", "phosphorus_mg", "fluid_ml"] as const;
+      for (const key of keys) {
+        const value = checkedNutrients[key];
+        if (value != null) scaled[key] = Number((value * next / checkedPortion).toFixed(4));
+      }
+      setCheckedNutrients(scaled);
+      setCheckedPortion(next);
+    }
+    setServings(next);
+  }
 
   async function lookupNutrients() {
     if (!foodName.trim()) return;
@@ -156,13 +171,14 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
       });
       if (result.nutrient_breakdown) {
         setCheckedNutrients(result.nutrient_breakdown);
+        setCheckedPortion(servings);
         setServingLabel(result.serving_label ?? null);
         setNutritionSource(result.nutrition_source ?? null);
       } else {
-        setCheckError("Nutrient data not available — you can still log it.");
+        setCheckError("Nutrition is unavailable. Try a more specific food before logging.");
       }
     } catch {
-      setCheckError("Couldn't fetch nutrition data. You can still log the food.");
+      setCheckError("Couldn't fetch nutrition data. Please try again before logging.");
     } finally {
       setChecking(false);
     }
@@ -202,10 +218,14 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
           setNutritionSource(result.nutrition_source ?? null);
         }
       } catch {
-        // Submit without nutrients if lookup fails
+        setCheckError("Couldn't fetch nutrition data. Please try again before logging.");
       } finally {
         setChecking(false);
       }
+    }
+    if (!nutrients) {
+      setCheckError("Nutrition is unavailable. Try a more specific food before logging.");
+      return;
     }
 
     onSubmit({
@@ -282,8 +302,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
         <View style={[addStyles.stepperWrap, { borderColor: colors.border }]}>
           <TouchableOpacity
             onPress={() => {
-              setServings((s) => Math.max(0.5, Math.round((s - 0.5) * 10) / 10));
-              setCheckedNutrients(null);
+              changeServings(Math.max(0.5, Math.round((servings - 0.5) * 10) / 10));
             }}
             disabled={servings <= 0.5}
             style={addStyles.stepBtn}
@@ -296,8 +315,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
            <Text style={[addStyles.stepperVal, { color: colors.foreground }]} accessibilityLabel={`${servings} servings`}>{servings}</Text>
           <TouchableOpacity
             onPress={() => {
-              setServings((s) => Math.round((s + 0.5) * 10) / 10);
-              setCheckedNutrients(null);
+              changeServings(Math.round((servings + 0.5) * 10) / 10);
             }}
             style={addStyles.stepBtn}
              accessibilityRole="button"
@@ -306,7 +324,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
             <Feather name="plus" size={15} color={colors.primary} />
           </TouchableOpacity>
         </View>
-        <TouchableOpacity
+        {!checkedNutrients && <TouchableOpacity
           style={[addStyles.lookupBtn, { borderColor: colors.primary, backgroundColor: colors.secondary }]}
           onPress={lookupNutrients}
           disabled={checking || !foodName.trim()}
@@ -319,7 +337,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
           ) : (
              <Text style={[addStyles.lookupBtnText, { color: colors.primary }]}>Look up nutrition</Text>
           )}
-        </TouchableOpacity>
+        </TouchableOpacity>}
       </View>
 
       {checkError != null && (
@@ -382,7 +400,7 @@ function AddFoodForm({ onClose, onSubmit, isLoading, prefill, colors }: AddFoodF
 }
 
 const addStyles = StyleSheet.create({
-  sheet: { flex: 1 },
+  sheet: { flex: 1, width: "100%", maxWidth: 680, alignSelf: "center" },
    sheetContent: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 80, flexGrow: 1 },
   handle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginBottom: 16 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 20 },
@@ -412,7 +430,7 @@ const addStyles = StyleSheet.create({
     paddingHorizontal: 4,
     gap: 2,
   },
-  stepperLabel: { fontSize: 13, fontFamily: "Rubik_400Regular", paddingHorizontal: 6 },
+  stepperLabel: { fontSize: 16, fontFamily: "Rubik_400Regular", paddingHorizontal: 6 },
    stepBtn: { width: 48, minHeight: 54, alignItems: "center", justifyContent: "center" },
    stepperVal: { minWidth: 42, textAlign: "center", fontSize: 18, fontFamily: "Rubik_600SemiBold" },
   lookupBtn: {
@@ -470,6 +488,8 @@ export default function LogScreen() {
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{
     prefill_food?: string;
+    prefill_id?: string;
+    prefill_meal_type?: string;
     prefill_servings?: string;
     prefill_serving_label?: string;
     prefill_cal?: string;
@@ -494,7 +514,7 @@ export default function LogScreen() {
   const handledParamRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    const key = params.prefill_food;
+    const key = params.prefill_id ?? params.prefill_food;
     if (key && key !== handledParamRef.current) {
       handledParamRef.current = key;
       const nutrients: Partial<AddFoodData> = {};
@@ -507,11 +527,12 @@ export default function LogScreen() {
       if (params.prefill_fluid) nutrients.fluid_ml = parseFloat(params.prefill_fluid);
       openAddForm({
         food_name: params.prefill_food,
+        meal_type: (["breakfast", "lunch", "dinner", "snack"].includes(params.prefill_meal_type ?? "") ? params.prefill_meal_type : "lunch") as MealType,
         servings: params.prefill_servings ?? "1",
         checkedNutrients: Object.keys(nutrients).length > 0 ? nutrients : undefined,
       });
     }
-  }, [params.prefill_food]);
+  }, [params.prefill_food, params.prefill_id]);
 
   const logsQueryKey = getGetDailyLogsQueryKey({ date: selectedDate });
 

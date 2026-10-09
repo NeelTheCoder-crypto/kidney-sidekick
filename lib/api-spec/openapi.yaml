@@ -849,6 +849,11 @@ components:
           type: string
         restaurant_name:
           type: string
+        servings:
+          type: number
+        serving_label:
+          type: string
+          nullable: true
         safety_rating:
           type: string
           enum: [Green, Yellow, Red]

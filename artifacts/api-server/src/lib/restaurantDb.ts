@@ -12,6 +12,7 @@
  * Each chain's tab is fetched independently and cached for 60 minutes.
  */
 import { logger } from "./logger";
+import { inferRestaurantMenuItem } from "./ai";
 
 export type NutritionSource =
   | "Official Restaurant Database"
@@ -23,6 +24,8 @@ export interface RestaurantNutritionResult {
   restaurant: string;
   menu_item: string;
   serving_size?: string | null;
+  ingredients?: string | null;
+  allergens?: string | null;
   calories?: number | null;
   protein_g?: number | null;
   carbohydrates_g?: number | null;
@@ -39,6 +42,7 @@ export interface RestaurantNutritionResult {
 
 export interface RestaurantNutritionNotFound {
   found: false;
+  candidates?: string[];
 }
 
 export type RestaurantNutritionLookup = RestaurantNutritionResult | RestaurantNutritionNotFound;
@@ -172,9 +176,7 @@ function normalize(s: string): string {
  */
 const MENU_NOISE_WORDS = new Set([
   // coffee/drink sizes
-  "venti", "grande", "tall", "short",
   // generic size words
-  "small", "medium", "large", "xl", "sm",
   // order modifiers
   "no", "without", "extra", "add",
   // articles and connectors
@@ -183,7 +185,7 @@ const MENU_NOISE_WORDS = new Set([
 
 /** Tokenize for menu-item matching: normalize + strip noise words. */
 function tokenizeForMatch(s: string): string[] {
-  return normalize(s)
+  return normalize(s).replace(/\bbigmac\b/g, "big mac").replace(/\bmc chicken\b/g, "mcchicken")
     .split(" ")
     .filter((w) => w.length > 1 && !MENU_NOISE_WORDS.has(w));
 }
@@ -217,19 +219,25 @@ function resolveRestaurantName(restaurantName: string): string | null {
  *    Unlike the old matched/max-length, F1 does not unfairly penalize short
  *    queries against long candidate names.
  */
-function matchScore(query: string, candidate: string): number {
+export function matchScore(query: string, candidate: string): number {
   const qNorm = normalize(query);
   const cNorm = normalize(candidate);
 
   // Tier 1: exact match after basic normalization
   if (qNorm === cNorm) return 1.0;
 
-  const qTokens = tokenizeForMatch(query);
-  const cTokens = tokenizeForMatch(candidate);
+  const aliases: Record<string, string> = { hamburger: "burger", cheeseburgers: "cheeseburger", sm: "small", xl: "large", frap: "frappuccino", frappe: "frappuccino", nuggets: "nugget", sandwiches: "sandwich" };
+  const tokens = (value: string) => tokenizeForMatch(value).map((word) => aliases[word] ?? word);
+  const qTokens = tokens(query);
+  const cTokens = tokens(candidate);
   if (qTokens.length === 0 || cTokens.length === 0) return 0;
+  const importantOptions = new Set(["small", "medium", "large", "tall", "grande", "venti", "grilled", "crispy", "breaded", "spicy", "decaf", "iced", "hot"]);
+  if (qTokens.some((token) => importantOptions.has(token) && !cTokens.includes(token))) return 0;
 
   const cSet = new Set(cTokens);
-  const matched = qTokens.filter((t) => cSet.has(t)).length;
+  const matched = qTokens.filter((t) => cSet.has(t) || cTokens.some((candidateToken) =>
+    t.length >= 4 && candidateToken.length >= 4 && editDistance(t, candidateToken) <= (t.length >= 7 ? 2 : 1)
+  )).length;
   if (matched === 0) return 0;
 
   // Tier 2: all query tokens appear in the candidate (query is a subset)
@@ -244,6 +252,16 @@ function matchScore(query: string, candidate: string): number {
   const recall    = matched / qTokens.length;
   const precision = matched / cTokens.length;
   return (2 * recall * precision) / (recall + precision);
+}
+
+function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) current[j] = Math.min(current[j - 1]! + 1, previous[j]! + 1, previous[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    previous = current;
+  }
+  return previous[b.length]!;
 }
 
 // ─── gviz fetch & parse ────────────────────────────────────────────────────────
@@ -595,7 +613,19 @@ export async function getRestaurantNutrition(
       }
     }
 
-    if (!bestRow || bestScore < MATCH_THRESHOLD) return { found: false };
+    const ranked = chainRows.map((row) => ({ row, score: matchScore(menuItem, row.menu_item) }))
+      .sort((a, b) => b.score - a.score || a.row.menu_item.localeCompare(b.row.menu_item));
+  const ambiguous = bestScore < 1 && ranked[1] && ranked[0]!.score - ranked[1].score < 0.08;
+    if (!bestRow || bestScore < MATCH_THRESHOLD || ambiguous) {
+      let inferred: string | null = null;
+      try {
+        inferred = await inferRestaurantMenuItem(canonicalName, menuItem, [...new Set(chainRows.map((row) => row.menu_item))]);
+      } catch (err) {
+        logger.warn({ err }, "[restaurantDb] Menu inference unavailable");
+      }
+      bestRow = inferred ? chainRows.find((row) => row.menu_item === inferred) ?? null : null;
+      if (!bestRow) return { found: false, candidates: ranked.slice(0, 5).map(({ row }) => row.menu_item) };
+    }
 
     // Prefer the sheet's own "Nutrition Source" and "Estimated Fields" columns.
     // Fall back to computed values when the sheet columns are absent or empty.
@@ -626,6 +656,8 @@ export async function getRestaurantNutrition(
       restaurant: bestRow.restaurant,
       menu_item: bestRow.menu_item,
       serving_size: bestRow.serving_size || null,
+      ingredients: bestRow.ingredients || null,
+      allergens: bestRow.allergens || null,
       calories: bestRow.calories,
       protein_g: bestRow.protein_g,
       carbohydrates_g: bestRow.carbohydrates_g,

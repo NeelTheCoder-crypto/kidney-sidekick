@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { hasExcludedFood } from "../lib/exclusions";
 import { z } from "zod";
 import { db } from "@workspace/db";
 import {
@@ -122,30 +123,13 @@ router.post("/food/check", async (req, res) => {
     if (todayLog[0]) todayTotals = todayLog[0];
   }
 
-  const isExcluded = excludedFoods.some(
-    (ex) => food_name.toLowerCase().includes(ex) || ex.includes(food_name.toLowerCase())
-  );
-
-  if (isExcluded) {
-    validateAndRespond(req, res, FoodCheckResponseSchema, {
-      food_name,
-      safety_rating: "Red",
-      nutrient_breakdown: null,
-      serving_label: null,
-      servings,
-      portion_guidance: "This food is on your personal exclusion list.",
-      explanation: `"${food_name}" is excluded from your diet. Please check your food exclusions list.`,
-      personalized: true,
-      warnings: ["This food is on your personal exclusion list"],
-    });
-    return;
-  }
+  const isExcluded = hasExcludedFood(food_name, excludedFoods);
 
   const resolution = await resolveFoodNutrition(food_name, servings);
   if (!resolution.found || !resolution.nutrients) {
     validateAndRespond(req, res, FoodCheckResponseSchema, {
       food_name,
-      safety_rating: "Yellow",
+      safety_rating: isExcluded ? "Red" : "Yellow",
       nutrient_breakdown: null,
       serving_label: null,
       servings,
@@ -153,7 +137,7 @@ router.post("/food/check", async (req, res) => {
       portion_guidance: resolution.portion_guidance,
       explanation: resolution.explanation,
       personalized: !!userId,
-      warnings: [],
+      warnings: isExcluded ? ["This food is on your personal exclusion list. Checking it does not mean it is suitable for you."] : [],
       ai_generated: false,
       nutrition_source: resolution.nutrition_source,
       data_source: resolution.data_source,
@@ -187,7 +171,7 @@ router.post("/food/check", async (req, res) => {
 
   validateAndRespond(req, res, FoodCheckResponseSchema, {
     food_name,
-    safety_rating: finalRating,
+    safety_rating: isExcluded ? "Red" : finalRating,
     servings,
     serving_label: resolution.serving_label,
     meal_type: meal_type ?? null,
@@ -195,7 +179,7 @@ router.post("/food/check", async (req, res) => {
     portion_guidance: resolution.portion_guidance,
     explanation: resolution.explanation,
     personalized: !!userId,
-    warnings,
+    warnings: isExcluded ? ["This food is on your personal exclusion list. Checking it does not mean it is suitable for you.", ...warnings] : warnings,
     ai_generated: resolution.data_source === "usda+ai",
     nutrition_source: resolution.nutrition_source,
     data_source: resolution.data_source,
@@ -262,25 +246,7 @@ router.post("/food/restaurant-check", async (req, res) => {
     if (todayLog[0]) todayTotals = todayLog[0];
   }
 
-  const isExcluded = excludedFoods.some(
-    (ex) => menu_item.toLowerCase().includes(ex) || ex.includes(menu_item.toLowerCase())
-  );
-
-  if (isExcluded) {
-    validateAndRespond(req, res, RestaurantCheckResponseSchema, {
-      food_name: menu_item,
-      restaurant_name,
-      safety_rating: "Red",
-      nutrient_breakdown: null,
-      portion_guidance: "This food is on your personal exclusion list.",
-      explanation: `"${menu_item}" contains an ingredient on your exclusion list. Please review your dietary restrictions.`,
-      personalized: true,
-      warnings: ["This food is on your personal exclusion list"],
-      ai_generated: false,
-      best_alternative: null,
-    });
-    return;
-  }
+  let isExcluded = hasExcludedFood(menu_item, excludedFoods);
 
   const aiContext = userId
     ? await getUserAIContext(userId, true).catch(() => null)
@@ -300,10 +266,16 @@ router.post("/food/restaurant-check", async (req, res) => {
 
   // ── Step 1: Try official restaurant nutrition DB first ──────────────────────
   const dbLookup = await getRestaurantNutrition(restaurant_name, menu_item);
+  if (!dbLookup.found && dbLookup.candidates?.length) {
+    res.status(422).json({ error: `Please add the item’s size or main ingredients so we can match it accurately. Possible menu items: ${dbLookup.candidates.join("; ")}.` });
+    return;
+  }
 
   if (dbLookup.found) {
     // We have official data — merge with AI only for missing fields
     const db = dbLookup;
+    const matchedDescription = `${db.menu_item} ${db.ingredients ?? ""} ${db.allergens ?? ""}`.toLowerCase();
+    isExcluded ||= hasExcludedFood(matchedDescription, excludedFoods);
 
     // All required nutrients — any missing one triggers AI backfill
     const REQUIRED_NUTRIENTS_KEYS = ["calories", "protein_g", "potassium_mg", "sodium_mg", "phosphorus_mg"] as const;
@@ -343,7 +315,7 @@ router.post("/food/restaurant-check", async (req, res) => {
       // below is the enforcement point for this invariant.
       let aiResult;
       try {
-        aiResult = await checkRestaurantItemWithAI(restaurant_name, menu_item, aiContext);
+        aiResult = await checkRestaurantItemWithAI(restaurant_name, db.menu_item, aiContext);
       } catch {
         aiResult = null;
       }
@@ -417,6 +389,13 @@ router.post("/food/restaurant-check", async (req, res) => {
         checkAnon("phosphorus",mergedNutrients.phosphorus_mg, 900);
       }
 
+      if (isExcluded) {
+        finalRating = "Red";
+        warnings.unshift("This food is on your personal exclusion list. Checking it does not mean it is suitable for you.");
+      }
+      if (menu_item.trim().toLowerCase() !== db.menu_item.trim().toLowerCase()) {
+        warnings.push(`Matched your description to "${db.menu_item}". These numbers are for that menu item; check its size and options.`);
+      }
       let best_alternative = null;
       if (finalRating === "Yellow" || finalRating === "Red") {
         try {
@@ -439,8 +418,10 @@ router.post("/food/restaurant-check", async (req, res) => {
       }
 
       validateAndRespond(req, res, RestaurantCheckResponseSchema, {
-        food_name: menu_item,
-        restaurant_name,
+        food_name: db.menu_item,
+        restaurant_name: db.restaurant,
+        servings: 1,
+        serving_label: db.serving_size ?? null,
         safety_rating: finalRating,
         nutrient_breakdown: {
           calories:      mergedNutrients.calories      ?? undefined,
@@ -503,6 +484,10 @@ router.post("/food/restaurant-check", async (req, res) => {
       check("phosphorus", aiResult.phosphorus_mg, 900);
     }
 
+    if (isExcluded) {
+      finalRating = "Red";
+      warnings.unshift("This food is on your personal exclusion list. Checking it does not mean it is suitable for you.");
+    }
     let best_alternative = null;
     if (finalRating === "Yellow" || finalRating === "Red") {
       try {

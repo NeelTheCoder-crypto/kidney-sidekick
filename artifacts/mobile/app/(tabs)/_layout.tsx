@@ -31,7 +31,7 @@ function NativeTabLayout() {
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="labs">
         <NativeTabs.Trigger.Icon sf={{ default: "waveform.path.ecg", selected: "waveform.path.ecg.rectangle.fill" }} />
-         <NativeTabs.Trigger.Label>Lab tests</NativeTabs.Trigger.Label>
+         <NativeTabs.Trigger.Label>Labs</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
     </NativeTabs>
   );
@@ -134,7 +134,8 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="labs"
         options={{
-           title: "Lab tests",
+          title: "Lab tests",
+          tabBarLabel: "Labs",
            tabBarAccessibilityLabel: "Lab results tab",
           tabBarIcon: ({ color }) =>
             isIOS ? (
