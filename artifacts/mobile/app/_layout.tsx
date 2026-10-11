@@ -76,8 +76,8 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
-          <GestureHandlerRootView style={{ flex: 1, backgroundColor: Platform.OS === "web" ? "#e8edf2" : undefined }}>
-            <View style={{ flex: 1, width: "100%", maxWidth: Platform.OS === "web" ? 960 : undefined, alignSelf: "center", overflow: "hidden" }}>
+          <GestureHandlerRootView style={{ flex: 1, width: "100%", height: Platform.OS === "web" ? "100%" : undefined }}>
+            <View style={{ flex: 1, width: "100%", height: Platform.OS === "web" ? "100%" : undefined, overflow: "hidden" }}>
             <KeyboardProvider>
               <AuthProvider>
                 <RootLayoutNav />

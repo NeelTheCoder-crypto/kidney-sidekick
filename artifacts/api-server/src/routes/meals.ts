@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { z, ZodError } from "zod";
-import { affordableIngredientNames, estimateWeeklyGroceries, weeklyStaplesAreReused, underusedWeeklyStaples, reserveWeeklyGroceries, fitsReservedGroceries, reservedGroceryViolations, remainingGroceries, type GroceryReservation } from "../lib/groceryBudget";
+import { affordableIngredientNames, estimateWeeklyGroceries, weeklyStaplesAreReused, underusedWeeklyStaples, reserveWeeklyGroceries, fitsReservedGroceries, reservedGroceryViolations, remainingGroceries, weeklyIngredientLimits, type GroceryReservation } from "../lib/groceryBudget";
 import { WEEKLY_REPEAT_SOURCES, recipeOccurrences, reserveScheduledMeals } from "../lib/weeklyMealSchedule";
 import { db } from "@workspace/db";
 import { mealsTable, mealPreferenceLogsTable } from "@workspace/db";
@@ -287,6 +287,9 @@ async function generateAcceptedMeal(
     try {
       const remaining = reservation ? remainingGroceries(budgetMeals, reservation).filter((item) => item.grams_remaining > 0 && !unavailable.has(item.name)) : [];
       const availableNames = remaining.map((item) => item.name);
+      const ingredientLimits = reservation ? weeklyIngredientLimits(reservation, mealType).filter((limit) => availableNames.includes(limit.name)).map((limit) => ({
+        ...limit, maxGrams: Math.min(limit.maxGrams, (remaining.find((item) => item.name === limit.name)?.grams_remaining ?? 0) / occurrences),
+      })).filter((limit) => limit.maxGrams > 0) : undefined;
       if (reservation && !availableNames.length) { lastRejection = "groceries exhausted"; break; }
       const [candidate] = await generateMealsWithAI(context, [mealType], {
         avoidMealNames,
@@ -298,7 +301,8 @@ async function generateAcceptedMeal(
         requestedCuisine,
         ...pantryOptions,
         ...(reservation ? {
-          weeklyPantry: availableNames,
+          weeklyPantry: ingredientLimits!.map((limit) => limit.name),
+          ingredientLimits,
           requiredPantryStaples: (pantryOptions?.requiredPantryStaples ?? []).filter((staple) =>
             availableNames.some((name) => normalizedMealName(name).includes(normalizedMealName(staple)) || normalizedMealName(staple).includes(normalizedMealName(name)))),
         } : {}),
@@ -326,10 +330,20 @@ async function generateAcceptedMeal(
         retryFeedback = "The prior recipe used a costly specialty ingredient for one use. Replace it with a common low-cost palette ingredient unless the user explicitly requested it or it is culturally important to this cuisine.";
         continue;
       }
+      const ingredientTotals = new Map<string, number>();
+      for (const ingredient of candidate.ingredients) ingredientTotals.set(ingredient.name, (ingredientTotals.get(ingredient.name) ?? 0) + ingredient.quantity);
+      if (ingredientLimits && candidate.ingredients.some((ingredient) =>
+        ingredient.name !== "tap water" && (
+          ingredient.unit !== "g" || (ingredientTotals.get(ingredient.name) ?? 0) > (ingredientLimits.find((limit) => limit.name === ingredient.name)?.maxGrams ?? 0)
+        ))) {
+        lastRejection = "ingredient allocation";
+        retryFeedback = "Use exact listed grocery names and gram amounts no greater than the per-serving allocations. Do not use a grocery more than once in the ingredient list.";
+        continue;
+      }
       const nextBasket = [...budgetMeals, ...Array.from({ length: occurrences }, () => candidate)];
       const basket = estimateWeeklyGroceries(nextBasket);
       if (!basket.withinBudget) {
-        lastRejection = basket.unpriced.length ? "unpriced ingredient or unit" : "weekly grocery cost";
+        lastRejection = basket.unpriced.length ? `unpriced ingredient or unit: ${basket.unpriced.join(", ")}` : "weekly grocery cost";
         retryFeedback = basket.unpriced.length
           ? `Use only priced grocery ingredients and measurable units. Unpriced entries: ${basket.unpriced.join(", ")}. Replace these with medically appropriate staples from the list.`
           : `Whole packages for this recipe and the existing meals cost an estimated $${basket.total}, above $65. Reuse already purchased foods and remove new purchases. Do not reduce adequate portions or override dietary limits.`;
@@ -576,6 +590,21 @@ router.post("/meals/generate-week", requireAuth, async (req, res) => {
       requiredPantryStaples: SHARED_WEEKLY_STAPLES.filter((staple) =>
         weeklyPantry.some((name) => normalizedMealName(name).includes(normalizedMealName(staple)))),
     };
+    // Independent slots have their own ingredient allocations. Draft them in
+    // bounded batches, then reconcile and persist the complete week atomically.
+    const weekDrafts = new Map<number, Awaited<ReturnType<typeof generateMealsWithAI>>[number]>();
+    const uniqueSlots = Array.from({ length: 28 }, (_, slot) => slot).filter((slot) => WEEKLY_REPEAT_SOURCES[slot] === undefined);
+    for (let batch = 0; batch < uniqueSlots.length; batch += 6) {
+      await Promise.all(uniqueSlots.slice(batch, batch + 6).map(async (slotIndex) => {
+        const day = Math.floor(slotIndex / MEAL_TYPES.length);
+        const slot = slotIndex % MEAL_TYPES.length;
+        const draft = await generateAcceptedMeal(
+          user_id, context, MEAL_TYPES[slot]!, [], undefined,
+          cuisineSchedule[day]![slot], palette, [], reservation, recipeOccurrences(slotIndex)
+        );
+        weekDrafts.set(slotIndex, draft);
+      }));
+    }
     for (let day = 0; day < 7; day += 1) {
       const date = new Date(`${bounds.start}T12:00:00`);
       date.setDate(date.getDate() + day);
@@ -589,11 +618,9 @@ router.post("/meals/generate-week", requireAuth, async (req, res) => {
             if (!original || original.meal_type !== mealType) throw new Error("A planned repeated meal was unavailable.");
             return { ...original };
           }
-          return generateAcceptedMeal(
-              user_id, context, mealType, avoidNames, undefined,
-              cuisineSchedule[day]![slot], mergeReusablePantry(palette, generated),
-              reserveScheduledMeals(generated), reservation, recipeOccurrences(slotIndex)
-          );
+          const draft = weekDrafts.get(slotIndex);
+          if (!draft) throw new Error("A weekly meal draft was unavailable.");
+          return draft;
       }));
       // Drafts can run concurrently, but acceptance always reconciles against
       // the updated basket, including future servings of repeated recipes.

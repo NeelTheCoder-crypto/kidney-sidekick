@@ -2,6 +2,7 @@ import { openai } from "@workspace/integrations-openai-ai-server";
 import { lookupMealNutrients, computeBaseRating } from "./usda";
 import { z } from "zod";
 import { affordableIngredientNames } from "./groceryBudget";
+import { mealOutputSchema } from "./mealOutput";
 
 const AI_TIMEOUT_MS = 20_000;
 const RESTAURANT_TIMEOUT_MS = 10_000;
@@ -118,7 +119,8 @@ export async function callAI(
   systemPrompt: string,
   model = "gpt-4o-mini",
   maxRetries = 2,
-  jsonMode = false
+  jsonMode = false,
+  outputSchema?: Record<string, unknown>
 ): Promise<string> {
   let lastErr: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -128,7 +130,10 @@ export async function callAI(
       const raw = await openai.chat.completions.create(
         {
           model,
-           ...(jsonMode ? { response_format: { type: "json_object" as const } } : {}),
+          ...(outputSchema ? { response_format: {
+            type: "json_schema" as const,
+            json_schema: { name: "meal_recipe", strict: true, schema: outputSchema },
+          } } : jsonMode ? { response_format: { type: "json_object" as const } } : {}),
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: prompt },
@@ -290,6 +295,7 @@ export interface MealPantryOptions {
   weeklyPantry?: string[];
   /** Shared ingredients the generated recipe should use when medically suitable. */
   requiredPantryStaples?: string[];
+  ingredientLimits?: Array<{ name: string; maxGrams: number }>;
 }
 
 export async function inferRestaurantMenuItem(
@@ -363,6 +369,7 @@ export function buildMealPrompt(
     requestedCuisine?: string;
     weeklyPantry?: string[];
     requiredPantryStaples?: string[];
+    ingredientLimits?: Array<{ name: string; maxGrams: number }>;
   }
 ): string {
   const cuisineStr = context.top_cuisines?.length
@@ -411,7 +418,8 @@ ${context.comorbidities.some((item) => /heart|cardiovascular/i.test(item)) ? "Fo
 Do not introduce obvious luxury or specialty one-off ingredients (for example truffle, caviar, lobster, scallops, or pine nuts) unless the user explicitly requests them or they are culturally important to the requested cuisine and medically suitable. Never override an allergy, exclusion, or patient-specific medical restriction to preserve the palette.
 RECIPE INSTRUCTIONS: Give the meal a short everyday name. Write 4–7 practical, ordered cooking steps that a first-time cook can follow. State how to prepare each ingredient, how much to use when it matters, the heat or oven temperature, approximate cooking time, and a visible sign that the food is done. Cover the whole process from preparation to serving; do not skip steps or assume cooking knowledge. Use plain words and household measures (cups, tbsp, tsp, pieces, oz). Keep each step concise, but specific enough to cook the dish. For meat and poultry, include a safe internal temperature when appropriate. Never introduce an ingredient that is absent from ingredients.
 Generate exactly 1 realistic CKD-safe ${mealType}. It must not duplicate or closely resemble an avoided meal. Prefer the user's cuisines, but vary cuisine, primary ingredient, cooking method, and texture across the week. Use specific ingredient quantities and verify every nutrient estimate before responding.
- Every ingredient quantity must be a JSON number greater than zero. Put units such as "tsp" in unit; never write unquoted values like to taste. For ingredients with no standard measure choose an actual measure such as "piece" or "pinch"; never leave unit blank.
+ Every ingredient name must be an EXACT listed grocery name (no descriptors or combined ingredients), and every quantity must be a positive JSON number in grams with unit "g". Grain quantities are DRY purchase weights; chicken quantities are RAW purchase weights; canned food quantities are DRAINED weights. Explain cooking in the steps, without changing those ingredient names. Tap water may be listed as "tap water". Do not use amounts such as "to taste".
+${options?.ingredientLimits?.length ? `Maximum grams for each ingredient in this serving: ${JSON.stringify(options.ingredientLimits)}. Use a suitable subset, not every ingredient. These limits reserve the rest for other meals across the week; repeated recipes receive their own second portion. Make satisfying combinations within these amounts and the nutrient targets; do not add unlisted food or shrink nutrition estimates dishonestly.` : ""}
  Return exactly one JSON object with these fields: meal_name (descriptive nonempty string), meal_type ("${mealType}"), cuisine_type (${requestedCuisine ? `exactly "${requestedCuisine}"` : "nonempty cuisine name"}), calories, protein_g, potassium_mg, sodium_mg, phosphorus_mg, fluid_ml (nonnegative numbers), ingredients (nonempty array of objects with nonempty name, positive numeric quantity, nonempty unit), and recipe_steps (nonempty array of nonempty instruction strings). No empty strings, placeholder zero-quantity ingredients, comments, or trailing commas.`;
 }
 
@@ -424,11 +432,13 @@ export async function generateMealsWithAI(
     requestedCuisine?: string;
     weeklyPantry?: string[];
     requiredPantryStaples?: string[];
+    ingredientLimits?: Array<{ name: string; maxGrams: number }>;
   }
 ): Promise<MealAIResult[]> {
   const results: MealAIResult[] = [];
   for (const mealType of mealTypes) {
-    const content = await callAI(buildMealPrompt(mealType, context, options), MEAL_GEN_SYSTEM, "gpt-4o-mini", 2, true);
+    const schema = mealOutputSchema(mealType, options?.weeklyPantry?.length ? options.weeklyPantry : affordableIngredientNames, options?.ingredientLimits);
+    const content = await callAI(buildMealPrompt(mealType, context, options), MEAL_GEN_SYSTEM, "gpt-4o-mini", 0, true, schema);
     results.push(parseGeneratedMeal(content));
   }
   return results;

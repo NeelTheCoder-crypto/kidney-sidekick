@@ -1,7 +1,18 @@
 import { describe, it, expect } from "vitest";
-import { estimateWeeklyGroceries, weeklyStaplesAreReused, reserveWeeklyGroceries, fitsReservedGroceries, remainingGroceries } from "../../lib/groceryBudget.js";
+import { estimateWeeklyGroceries, weeklyStaplesAreReused, reserveWeeklyGroceries, fitsReservedGroceries, remainingGroceries, weeklyIngredientLimits } from "../../lib/groceryBudget.js";
 const meal = (name: string, quantity: number, unit = "g") => ({ ingredients: [{ name, quantity, unit }] });
 describe("whole-package weekly groceries", () => {
+  it("allocates all 28 servings without overusing any purchased package", () => {
+    const reservation = reserveWeeklyGroceries(() => true);
+    const slots = ["breakfast", "lunch", "dinner", "snack"] as const;
+    const servings = Array.from({ length: 7 }, () => slots.map((slot) => ({
+      ingredients: weeklyIngredientLimits(reservation, slot).map((limit) => ({ name: limit.name, quantity: limit.maxGrams, unit: "g" })),
+    }))).flat();
+    expect(fitsReservedGroceries(servings, reservation)).toBe(true);
+    expect(estimateWeeklyGroceries(servings).unpriced).toEqual([]);
+    expect(estimateWeeklyGroceries(servings).total).toBeLessThanOrEqual(65);
+    expect(weeklyIngredientLimits(reservation, "breakfast").some((item) => item.name === "rolled oats")).toBe(true);
+  });
   it("reserves the whole basket before choosing any recipes", () => {
     const plan = reserveWeeklyGroceries(() => true);
     expect(plan.total).toBeLessThanOrEqual(65);

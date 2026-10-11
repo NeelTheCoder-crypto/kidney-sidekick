@@ -10,3 +10,4 @@
 - [Realistic grocery planning](realistic-grocery-planning.md) — one person, $65 per week, whole-package costs and repeated staples; no named or promotional features.
 - [Expo Go links](expo-go-links.md) — when asked for the Cloudflare link to open Expo, provide the current launch URI, not the browser URL.
 - [Expo web form feedback](expo-web-validation.md) — native alerts are no-ops on web; critical forms need visible inline errors and best-effort native-only haptics.
+- [Full-screen device layout](responsive-layout.md) — the user expects the app to fill its available screen on every device, without a fixed desktop outer frame.

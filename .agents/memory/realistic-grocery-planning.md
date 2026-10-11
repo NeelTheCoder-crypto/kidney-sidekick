@@ -41,3 +41,9 @@ Whole-week generation must fit the preview request deadline.
 **Why:** A real request was aborted after 120 seconds and returned HTML instead of API JSON; mocked recipe generation did not expose the timeout.
 
 **How to apply:** Generate independent drafts in bounded batches, reconcile shared quantities before acceptance, and verify a real full week through the preview API rather than only a direct server request.
+
+Allocate grocery quantities across the week's servings before independent drafts are generated; free-form ingredient descriptions and measurements must not control purchase accounting.
+
+**Why:** Live requests failed despite valid recipe JSON because ingredient names or units could not be priced. Merely constraining names still allowed zero quantities, causing more retries.
+
+**How to apply:** Constrain both grocery identity and positive purchase-weight quantities, include repeated servings in the allocations, and preserve a final cumulative package-cost check. Cooking instructions do not change dry/raw/drained purchase weights.

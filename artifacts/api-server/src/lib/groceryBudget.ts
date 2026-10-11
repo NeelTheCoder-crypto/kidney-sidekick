@@ -56,6 +56,22 @@ export interface GroceryReservation {
   purchases: Array<{ name: string; packages: number; grams: number; cost: number }>;
 }
 
+// Seven servings of each slot must fit the same purchased packages. Allocate
+// common breakfast/snack foods differently from lunch/dinner ingredients.
+export function weeklyIngredientLimits(reservation: GroceryReservation, slot: "breakfast" | "lunch" | "dinner" | "snack") {
+  return reservation.purchases.flatMap((purchase) => {
+    let shares = { breakfast: 0.25, lunch: 0.3, dinner: 0.3, snack: 0.15 };
+    if (purchase.name === "white rice") shares = { breakfast: 0.2, lunch: 0.35, dinner: 0.35, snack: 0.1 };
+    else if (purchase.name === "rolled oats") shares = { breakfast: 0.65, lunch: 0, dinner: 0, snack: 0.35 };
+    else if (purchase.name === "apples" || purchase.name === "unsweetened canned peaches") shares = { breakfast: 0.5, lunch: 0, dinner: 0, snack: 0.5 };
+    else if (purchase.name === "bread") shares = { breakfast: 0.5, lunch: 0.1, dinner: 0.1, snack: 0.3 };
+    else if (purchase.name === "eggs") shares = { breakfast: 0.8, lunch: 0.1, dinner: 0.1, snack: 0 };
+    else if (/chicken|tuna|beans|lentils|plain pasta|cabbage|carrots|onions|tomato/.test(purchase.name)) shares = { breakfast: 0.1, lunch: 0.45, dinner: 0.45, snack: 0 };
+    const maxGrams = Math.floor(purchase.grams * shares[slot] / 7 * 100) / 100;
+    return maxGrams > 0 ? [{ name: purchase.name, maxGrams }] : [];
+  });
+}
+
 // Reserve a varied, ordinary grocery basket before choosing recipes. Quantities
 // are purchase capacities, not instructions to consume every package in a week.
 export function reserveWeeklyGroceries(allowed: (name: string) => boolean): GroceryReservation {
@@ -130,9 +146,12 @@ export function estimateWeeklyGroceries(meals: Array<{ ingredients?: unknown }>)
       quantities.set(pack, (quantities.get(pack) ?? 0) + grams);
     }
   }
-  const purchases = [...quantities].map(([pack, grams]) => ({
-    name: pack.name, packages: Math.ceil(grams / pack.grams), cost: Math.ceil(grams / pack.grams) * pack.price,
-  }));
+  const purchases = [...quantities].map(([pack, grams]) => {
+    // Summing gram portions can put an exact package a floating-point fraction
+    // over its size. Never charge an extra package for numerical roundoff.
+    const packages = Math.max(1, Math.ceil(grams / pack.grams - 1e-10));
+    return { name: pack.name, packages, cost: packages * pack.price };
+  });
   const total = Math.round(purchases.reduce((sum, purchase) => sum + purchase.cost, 0) * 100) / 100;
   return { total, purchases, unpriced: [...unpriced], withinBudget: unpriced.size === 0 && total <= WEEKLY_GROCERY_LIMIT,
     quantities: [...quantities].map(([pack, grams]) => ({ name: pack.name, grams })),
