@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import { formatIngredientMeasure } from "../kitchenMeasures";
+
+const measure = (name: string, quantity: number, unit = "g") => formatIngredientMeasure({ name, quantity, unit });
+assert.equal(measure("white rice", 92.5), "about 1/2 cup (dry)");
+assert.equal(measure("rolled oats", 40), "about 1/2 cup (dry)");
+assert.equal(measure("cooked white rice", 79), "about 1/2 cup (cooked)");
+assert.equal(measure("vegetable oil", 13.625), "about 1 tbsp");
+assert.equal(measure("black pepper", 0.5), "about 1/4 tsp");
+assert.equal(measure("apples", 90), "about 1/2 medium apple");
+assert.equal(measure("eggs", 50), "about 1 large egg");
+assert.equal(measure("eggs", 15), "about 1 tbsp (beaten)");
+assert.equal(measure("bread", 28), "about 1 slice");
+assert.equal(measure("garlic", 3), "about 1 clove");
+assert.equal(measure("chicken", 56.699), "about 2 oz");
+assert.equal(measure("tap water", 120, "ml"), "about 1/2 cup");
+assert.equal(measure("white rice", 0.0925, "kg"), "about 1/2 cup (dry)");
+assert.equal(measure("white rice", 1, "cup"), "1 cup");
+assert.equal(measure("white rice", 1.23, "cup"), "1.23 cup");
+assert.equal(measure("white rice", 79, "g (cooked)"), "about 1/2 cup (cooked)");
+assert.equal(measure("unknown food", 56.699), "about 2 oz");
+assert.equal(measure("rice", 0), "");
+const ingredient = { name: "white rice", quantity: 51.8, unit: "g" };
+const before = JSON.stringify(ingredient);
+assert.equal(formatIngredientMeasure(ingredient), "about 1/4 cup + 1 1/2 tsp (dry)");
+assert.equal(JSON.stringify(ingredient), before);
+console.log("Kitchen measurement checks passed");

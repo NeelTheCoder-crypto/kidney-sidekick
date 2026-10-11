@@ -47,3 +47,9 @@ Allocate grocery quantities across the week's servings before independent drafts
 **Why:** Live requests failed despite valid recipe JSON because ingredient names or units could not be priced. Merely constraining names still allowed zero quantities, causing more retries.
 
 **How to apply:** Constrain both grocery identity and positive purchase-weight quantities, include repeated servings in the allocations, and preserve a final cumulative package-cost check. Cooking instructions do not change dry/raw/drained purchase weights.
+
+The user says: "do not give the ingredients in grams but in measurements that are easy to measure."
+
+**Why:** The user asked for practical kitchen measurements rather than the generator's internal weights.
+
+**How to apply:** Display household measures without replacing the underlying quantities used for nutrition and package budgeting. Use ingredient-specific equivalents, distinguish dry from cooked, and identify approximate conversions.
