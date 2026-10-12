@@ -4,10 +4,12 @@
 - [Expo keyboard handling](expo-keyboard-web.md) — direct keyboard-controller avoidance can blank web previews; use the project’s web-safe compatibility wrapper for full-page forms.
 - [Shopping list ownership](shopping-list-ownership.md) — shopping lists are user-built from manual entries or chosen meal ingredients, never auto-filled from the weekly plan.
 - [Expo desktop debugger on Replit](expo-debugger-headless.md) — Expo's standalone desktop debugger needs unavailable native libraries here; headless Metro retains app previews without launching it.
-- [Expo browser checks](expo-browser-preview.md) — browser testers must open the direct Expo preview root, not the artifact's /mobile proxy path.
+- [Expo browser checks](expo-browser-preview.md) — Metro checks use the direct Expo domain; website publishing checks must use the actual browser export.
 - [Meal imagery honesty](meal-imagery.md) — example meal photos must be identified as examples; exact recipe imagery needs ingredient-aware matching.
 - [Food checking expectations](food-checking-expectations.md) — exclusions warn without blocking checks; menu descriptions infer actual items; logging preserves checked nutrition.
 - [Realistic grocery planning](realistic-grocery-planning.md) — one person, $65 per week, whole-package costs and repeated staples; no named or promotional features.
 - [Expo Go links](expo-go-links.md) — when asked for the Cloudflare link to open Expo, provide the current launch URI, not the browser URL.
 - [Expo web form feedback](expo-web-validation.md) — native alerts are no-ops on web; critical forms need visible inline errors and best-effort native-only haptics.
 - [Full-screen device layout](responsive-layout.md) — the user expects the app to fill its available screen on every device, without a fixed desktop outer frame.
+- [Website publishing](website-publishing.md) — the published main address must open the usable browser app, not an Expo Go launch page.
+- [Authentication bootstrap](auth-bootstrap.md) — navigation redirects alone do not prevent early unauthenticated requests from erasing a restored session.

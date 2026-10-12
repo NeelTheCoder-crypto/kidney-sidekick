@@ -1,13 +1,13 @@
 kind = "api"
-previewPath = "/api" # TODO - should be excluded from preview in the first place
-title = "API Server"
+previewPath = "/"
+title = "Kidney Sidekick website"
 version = "1.0.0"
 id = "3B4_FFSkEVBkAeYMFRJ2e"
 
 [[services]]
 localPort = 4000
 name = "API Server"
-paths = ["/api"]
+paths = ["/api", "/"]
 
 [services.env]
 PORT = "4000"
@@ -18,7 +18,7 @@ run = "pnpm --filter @workspace/api-server run dev"
 [services.production]
 
 [services.production.build]
-args = ["pnpm", "--filter", "@workspace/api-server", "run", "build"]
+args = ["pnpm", "--filter", "@workspace/api-server", "run", "build:website"]
 
 [services.production.build.env]
 NODE_ENV = "production"

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "sh -c 'if [ -z \"$EXPO_TOKEN\" ] && [ -n \"$REPLIT_EXPO_SESSION_SECRET\" ]; then pnpm exec create-launch login --session \"$REPLIT_EXPO_SESSION_SECRET\" || true; fi' && bash scripts/dev-with-tunnel.sh",
     "build": "node scripts/build.js",
+    "build:web": "expo export --platform web --output-dir web-dist",
     "serve": "node server/serve.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "../../scripts/node_modules/.bin/tsx lib/__tests__/servingLabel.test.ts"

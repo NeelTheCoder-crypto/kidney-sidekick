@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
@@ -73,13 +73,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const tokenRef = useRef<string | null>(null);
 
-  const getToken = useCallback((): string | null => token, [token]);
+  const getToken = useCallback((): string | null => tokenRef.current, []);
 
   const doLogout = useCallback(async () => {
-    await Promise.all([secureDelete(TOKEN_KEY), secureDelete(USER_KEY)]);
+    tokenRef.current = null;
     setToken(null);
     setUser(null);
+    await Promise.all([secureDelete(TOKEN_KEY), secureDelete(USER_KEY)]);
   }, []);
 
   useEffect(() => {
@@ -95,8 +97,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           secureGet(USER_KEY),
         ]);
         if (storedToken && storedUser) {
+          const restoredUser: User = JSON.parse(storedUser);
+          tokenRef.current = storedToken;
           setToken(storedToken);
-          setUser(JSON.parse(storedUser));
+          setUser(restoredUser);
         }
       } catch {
         // ignore
@@ -116,6 +120,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       secureSet(TOKEN_KEY, data.token),
       secureSet(USER_KEY, JSON.stringify(data.user)),
     ]);
+    tokenRef.current = data.token;
     setToken(data.token);
     setUser(data.user);
   }, []);
@@ -132,6 +137,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       secureSet(TOKEN_KEY, data.token),
       secureSet(USER_KEY, JSON.stringify(data.user)),
     ]);
+    tokenRef.current = data.token;
     setToken(data.token);
     setUser(data.user);
 
@@ -170,7 +176,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout: doLogout,
       }}
     >
-      {children}
+      {/* Protected pages must not send requests before stored auth is ready. */}
+      {isLoading ? null : children}
     </AuthContext.Provider>
   );
 }

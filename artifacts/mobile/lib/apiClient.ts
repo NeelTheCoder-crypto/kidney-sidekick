@@ -1,7 +1,13 @@
 import { fetch as expoFetch } from "expo/fetch";
 import { ApiError } from "./apiError";
+import { Platform } from "react-native";
 
-let _baseUrl: string = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
+// Published browsers use their own website origin, never a temporary Expo
+// tunnel or workspace URL. Native builds and the separate Metro web preview
+// still use the domain supplied by their build/dev launcher.
+const _baseUrl: string = Platform.OS === "web" && !__DEV__
+  ? (typeof window === "undefined" ? "" : window.location.origin)
+  : `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
 let _tokenGetter: (() => string | null) | null = null;
 let _onUnauthorized: (() => void) | null = null;
 
@@ -21,6 +27,14 @@ export function getApiToken(): string | null {
   return _tokenGetter?.() ?? null;
 }
 
+function handleUnauthorized(requestToken: string | null): void {
+  // A request made before sign-in (or under an older session) must not erase
+  // the session that was restored or established while it was in flight.
+  if (requestToken && _tokenGetter?.() === requestToken) {
+    _onUnauthorized?.();
+  }
+}
+
 export async function apiFetchMultipart<T = unknown>(
   path: string,
   body: FormData
@@ -33,7 +47,7 @@ export async function apiFetchMultipart<T = unknown>(
   }
   const res = await expoFetch(url, { method: "POST", headers, body });
   if (res.status === 401) {
-    _onUnauthorized?.();
+    handleUnauthorized(token);
     throw new Error("Unauthorized");
   }
   if (!res.ok) {
@@ -66,7 +80,7 @@ export async function apiFetch<T = unknown>(
   const res = await fetch(url, { ...options, headers });
 
   if (res.status === 401) {
-    _onUnauthorized?.();
+    handleUnauthorized(token);
     throw new Error("Unauthorized");
   }
 
