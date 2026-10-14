@@ -1,8 +1,21 @@
 uploads = []
-outputs = []
 
 [[generated]]
 id = "nZuE_jL23stHsnYSsYV75"
 uri = "file://artifacts/mobile/assets/images/icon.png"
 type = "image"
 title = "generated_image"
+
+[[outputs]]
+id = "BJxmA0f-HvXbl89VhV5qa"
+uri = "file://docs/LOCAL_COPY_PLAN.md"
+type = "text"
+title = "Kidney Sidekick local setup plan"
+description = "Read-only audit and instructions for an independent Supabase-backed local copy. Includes startup commands, portability blockers, privacy safeguards, and verification steps; no live application changes."
+logical_id = "f90d42d1-c28c-47e1-92e8-38d398789c68"
+content_hash = "sha256:51b85d7ad821f244f7b18b5bb03ab6cf3c43ff09beca1d551bd53b4a256b34f3"
+size = 9732
+mtime_ms = 1792010503702
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:c9b995e0-b9a0-4faa-8f7d-c3848655c6d0/f90d42d1-c28c-47e1-92e8-38d398789c68/2495eab0-cf21-46b6-bc18-df194d80ded8"
+storage_version_token = "1792010532040486"
+content_type = "text/markdown"
