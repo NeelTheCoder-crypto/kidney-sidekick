@@ -48,3 +48,6 @@ Thumbs.db
 .cache/
 /artifacts/mobile/web-dist/
 .local/
+
+# Private database backups
+/kidney_sidekick.dump

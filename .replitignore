@@ -6,3 +6,6 @@
 
 # web-dist is generated during publishing and required by the website server.
 # Keep it out of Git, but include it in the published image.
+
+# Never publish private database backups.
+/kidney_sidekick.dump
