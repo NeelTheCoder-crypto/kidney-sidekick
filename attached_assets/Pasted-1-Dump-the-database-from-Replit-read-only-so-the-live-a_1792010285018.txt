@@ -1,0 +1,29 @@
+1. Dump the database from Replit (read-only, so the live app keeps running).
+In the Replit Shell:
+
+bash
+pg_dump "$DATABASE_URL" --no-owner --no-privileges -Fc -f kidney_sidekick.dump
+
+pg_dump takes a consistent snapshot without blocking your app’s writes. If the shell says pg_dump isn’t found, or complains about a version mismatch, run the same command from your own computer instead, using the connection string from Replit’s Secrets tab. Your local pg_dump needs to be the same version as the Replit server or newer. Download the .dump file, and keep it out of GitHub and out of chats.
+
+2. Create the Supabase project and get its connection string.
+In the project’s database settings, copy the Postgres connection string. Use the direct connection if your network supports it. If that fails, the session pooler string works over IPv4. Avoid the transaction pooler for a restore.
+
+3. Restore into Supabase.
+
+bash
+pg_restore --no-owner --no-privileges -d "YOUR_SUPABASE_CONNECTION_STRING" kidney_sidekick.dump
+
+If the app uses Postgres extensions, enable them in Supabase first. Then check that it worked by comparing row counts per table between Replit and Supabase.
+
+4. Get the code and point it at Supabase.
+Connect the Repl to GitHub, clone it locally, and make sure .env is in .gitignore. Because the app already reads DATABASE_URL, it may run against Supabase with little more than a changed value in your local .env. Then open the repo in Claude Code and ask it to audit for Replit-specific pieces (.replit, replit.nix, @replit/* packages, Replit Auth or storage, hard-coded ports) and to write a CLAUDE.md. Ask for a plan before it edits.
+
+Things to watch:
+
+Never copy Replit’s DATABASE_URL into the copy’s .env. If you do, your “test copy” will read and write your live data. Use only the Supabase string there.
+Row Level Security is off on tables restored this way. That only matters if you use Supabase’s own API or client libraries from the browser. If the app’s server connects with the Postgres string, as it does now, you’re fine.
+The copy goes stale. The live app keeps changing its data after your dump. When you’re ready to cut over, you’ll dump and restore again to catch up.
+Use test keys for any email, SMS, payment, or other API in the copy so it can’t act on real users.
+
+Want to start with step 1? If the dump command errors in the Replit Shell, paste the error (not the connection string) and I’ll help sort it out.
