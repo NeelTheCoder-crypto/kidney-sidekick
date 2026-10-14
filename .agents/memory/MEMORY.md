@@ -13,3 +13,4 @@
 - [Full-screen device layout](responsive-layout.md) — the user expects the app to fill its available screen on every device, without a fixed desktop outer frame.
 - [Website publishing](website-publishing.md) — the published main address must open the usable browser app, not an Expo Go launch page.
 - [Authentication bootstrap](auth-bootstrap.md) — navigation redirects alone do not prevent early unauthenticated requests from erasing a restored session.
+- [Supabase data privacy](supabase-data-privacy.md) — copied account and health tables need RLS; existing app identities are not automatically Supabase Auth identities.
