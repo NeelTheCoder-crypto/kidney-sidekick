@@ -51,3 +51,9 @@ Thumbs.db
 
 # Private database backups
 /kidney_sidekick.dump
+*.dump
+
+# Local credentials (only sanitized example files may be committed)
+.env
+.env.*
+!.env.example
