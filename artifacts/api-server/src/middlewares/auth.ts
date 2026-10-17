@@ -1,6 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 
+if (!process.env["SESSION_SECRET"] && process.env["NODE_ENV"] === "production") {
+  throw new Error("SESSION_SECRET must be set in production.");
+}
+
 const JWT_SECRET = process.env["SESSION_SECRET"] ?? "fallback-dev-secret";
 
 export interface AuthPayload {
