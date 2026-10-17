@@ -4,10 +4,11 @@ import { Platform } from "react-native";
 
 // Published browsers use their own website origin, never a temporary Expo
 // tunnel or workspace URL. Native builds and the separate Metro web preview
-// still use the domain supplied by their build/dev launcher.
+// use EXPO_PUBLIC_API_URL (which may be local HTTP, e.g. http://localhost:4000)
+// or else the HTTPS domain supplied by their build/dev launcher.
 const _baseUrl: string = Platform.OS === "web" && !__DEV__
   ? (typeof window === "undefined" ? "" : window.location.origin)
-  : `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
+  : process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, "") ?? `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
 let _tokenGetter: (() => string | null) | null = null;
 let _onUnauthorized: (() => void) | null = null;
 

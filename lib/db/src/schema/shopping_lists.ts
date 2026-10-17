@@ -7,7 +7,7 @@ export const shoppingListsTable = pgTable("shopping_lists", {
   shopping_list_id: uuid("shopping_list_id").primaryKey().defaultRandom(),
   user_id: uuid("user_id").notNull().references(() => usersTable.user_id, { onDelete: "cascade" }),
   list_date: date("list_date").notNull(),
-  items: json("items").$type<Array<{ name: string; quantity: number; unit: string; category: string; checked: boolean }>>(),
+  items: json("items").$type<Array<{ name: string; quantity?: number; unit?: string; category: string; checked: boolean; source?: "manual" | "meal" }>>(),
   created_at: timestamp("created_at").notNull().defaultNow(),
   updated_at: timestamp("updated_at").notNull().defaultNow(),
 });

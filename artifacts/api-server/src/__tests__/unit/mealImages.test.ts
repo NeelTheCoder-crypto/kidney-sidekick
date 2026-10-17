@@ -57,7 +57,10 @@ const sampleMeal = {
 const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
 
 let app: express.Express;
-let privateObjectDirBeforeTest: string | undefined;
+const storageEnvNames = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_STORAGE_BUCKET"] as const;
+const storageEnvBeforeTest: Partial<Record<(typeof storageEnvNames)[number], string>> = {};
+const objectUrl = `https://storage.test/storage/v1/object/meal-images/meal-images/${sampleMeal.meal_id}.png`;
+const readUrl = `https://storage.test/storage/v1/object/authenticated/meal-images/meal-images/${sampleMeal.meal_id}.png`;
 let mockFetch: ReturnType<typeof vi.fn>;
 let whereConditions: unknown;
 
@@ -75,19 +78,12 @@ function setMealQueryResult(meals: typeof sampleMeal[] | []) {
 function setupFetch(options: { imageStatus?: number } = {}) {
   mockFetch = vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = String(input);
-    if (url.endsWith("/object-storage/signed-object-url")) {
-      const body = JSON.parse(String(init?.body)) as { method: string };
-      return new Response(JSON.stringify({ signed_url: `https://storage.test/${body.method}` }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-    if (url === "https://storage.test/GET") {
+    if (url === readUrl && (init?.method ?? "GET") === "GET") {
       if (options.imageStatus === 404) return new Response(null, { status: 404 });
       return new Response(pngBytes, { status: 200, headers: { "Content-Type": "image/png" } });
     }
-    if (url === "https://storage.test/PUT") {
-      return new Response(null, { status: 200 });
+    if (url === objectUrl && init?.method === "POST") {
+      return new Response(JSON.stringify({ Key: "stored" }), { status: 200 });
     }
     throw new Error(`Unexpected fetch URL: ${url}`);
   });
@@ -97,8 +93,10 @@ function setupFetch(options: { imageStatus?: number } = {}) {
 beforeEach(() => {
   app = express();
   app.use(mealImagesRouter);
-  privateObjectDirBeforeTest = process.env.PRIVATE_OBJECT_DIR;
-  process.env.PRIVATE_OBJECT_DIR = "/test-bucket/private";
+  for (const name of storageEnvNames) storageEnvBeforeTest[name] = process.env[name];
+  process.env.SUPABASE_URL = "https://storage.test/";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-key";
+  delete process.env.SUPABASE_STORAGE_BUCKET;
   whereConditions = undefined;
   dbSelect.mockReset();
   eqMock.mockClear();
@@ -110,8 +108,11 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  if (privateObjectDirBeforeTest === undefined) delete process.env.PRIVATE_OBJECT_DIR;
-  else process.env.PRIVATE_OBJECT_DIR = privateObjectDirBeforeTest;
+  for (const name of storageEnvNames) {
+    const value = storageEnvBeforeTest[name];
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
 });
 
 describe("GET /meals/:meal_id/image", () => {
@@ -151,7 +152,58 @@ describe("GET /meals/:meal_id/image", () => {
     expect(response.body).toEqual(pngBytes);
     expect(generateImageBuffer).not.toHaveBeenCalled();
     expect(openai.chat.completions.create).not.toHaveBeenCalled();
-    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch).toHaveBeenCalledWith(readUrl, expect.objectContaining({
+      headers: { Authorization: "Bearer test-service-key", apikey: "test-service-key" },
+    }));
+  });
+
+  it("stores a verified new image in the private bucket before serving it", async () => {
+    setMealQueryResult([sampleMeal]);
+    setupFetch({ imageStatus: 404 });
+    vi.mocked(generateImageBuffer).mockResolvedValue(pngBytes);
+    vi.mocked(openai.chat.completions.create).mockResolvedValue({
+      choices: [{ message: { content: JSON.stringify({ matches: true, reason: "" }) } }],
+    } as Awaited<ReturnType<typeof openai.chat.completions.create>>);
+
+    const response = await request(app)
+      .get(`/meals/${sampleMeal.meal_id}/image`)
+      .set("Authorization", `Bearer ${ownerToken}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(pngBytes);
+    expect(mockFetch).toHaveBeenCalledWith(objectUrl, expect.objectContaining({
+      method: "POST",
+      headers: expect.objectContaining({ "Content-Type": "image/png", "x-upsert": "true", apikey: "test-service-key" }),
+    }));
+  });
+
+  it("treats Supabase's 400 not-found response as a missing image", async () => {
+    setMealQueryResult([sampleMeal]);
+    mockFetch.mockImplementationOnce(async () =>
+      new Response(JSON.stringify({ statusCode: "404", error: "not_found", message: "Object not found" }), { status: 400 }),
+    );
+    vi.mocked(generateImageBuffer).mockRejectedValue(new Error("generation failed"));
+
+    const response = await request(app)
+      .get(`/meals/${sampleMeal.meal_id}/image`)
+      .set("Authorization", `Bearer ${ownerToken}`);
+
+    expect(response.status).toBe(502);
+    expect(generateImageBuffer).toHaveBeenCalled();
+  });
+
+  it("fails closed when Supabase Storage is not configured", async () => {
+    setMealQueryResult([sampleMeal]);
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    const response = await request(app)
+      .get(`/meals/${sampleMeal.meal_id}/image`)
+      .set("Authorization", `Bearer ${ownerToken}`);
+
+    expect(response.status).toBe(502);
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(generateImageBuffer).not.toHaveBeenCalled();
   });
 
   it("fails closed on a gross image mismatch and does not store or return the image", async () => {
@@ -169,7 +221,7 @@ describe("GET /meals/:meal_id/image", () => {
     expect(response.status).toBe(502);
     expect(response.headers["content-type"]).toContain("application/json");
     expect(response.body.error).toMatch(/no image was served/i);
-    expect(mockFetch).not.toHaveBeenCalledWith("https://storage.test/PUT", expect.anything());
+    expect(mockFetch).not.toHaveBeenCalledWith(objectUrl, expect.anything());
   });
 
   it("returns a non-200 fallback response when image generation fails", async () => {

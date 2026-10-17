@@ -7,58 +7,53 @@ import { requireAuth } from "../middlewares/auth";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
-const SIDECAR_ENDPOINT = "http://127.0.0.1:1106";
+const DEFAULT_STORAGE_BUCKET = "meal-images";
 const CACHE_TTL_SECONDS = 86_400;
 const GENERATION_FAILURE_COOLDOWN_MS = 60_000;
 const inFlight = new Map<string, Promise<Buffer>>();
 const failedRecently = new Map<string, number>();
 
-function privateObjectLocation(mealId: string): { bucketName: string; objectName: string } {
-  const privateDir = process.env.PRIVATE_OBJECT_DIR;
-  if (!privateDir) throw new Error("App Storage is not configured");
-
-  const path = `${privateDir.replace(/\/+$/, "")}/meal-images/${mealId}.png`;
-  const parts = path.replace(/^\/+/, "").split("/");
-  const bucketName = parts.shift();
-  if (!bucketName || parts.length === 0) throw new Error("Invalid App Storage path");
-  return { bucketName, objectName: parts.join("/") };
+interface StorageLocation {
+  objectUrl: string;
+  readUrl: string;
+  headers: Record<string, string>;
 }
 
-async function signedStorageUrl(
-  bucketName: string,
-  objectName: string,
-  method: "GET" | "PUT" | "HEAD",
-): Promise<string> {
-  const response = await fetch(`${SIDECAR_ENDPOINT}/object-storage/signed-object-url`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      bucket_name: bucketName,
-      object_name: objectName,
-      method,
-      expires_at: new Date(Date.now() + 60_000).toISOString(),
-    }),
+/** Private Supabase Storage object for a meal; the service key never leaves the server. */
+function privateObjectLocation(mealId: string): StorageLocation {
+  const supabaseUrl = process.env.SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey) throw new Error("Supabase Storage is not configured");
+
+  const bucket = process.env.SUPABASE_STORAGE_BUCKET || DEFAULT_STORAGE_BUCKET;
+  const base = `${supabaseUrl.replace(/\/+$/, "")}/storage/v1/object`;
+  const objectName = `meal-images/${mealId}.png`;
+  return {
+    objectUrl: `${base}/${bucket}/${objectName}`,
+    readUrl: `${base}/authenticated/${bucket}/${objectName}`,
+    headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
+  };
+}
+
+async function readStoredImage(location: StorageLocation): Promise<Buffer | null> {
+  const response = await fetch(location.readUrl, {
+    headers: location.headers,
     signal: AbortSignal.timeout(30_000),
   });
-  if (!response.ok) throw new Error("Could not access App Storage");
-  const body = (await response.json()) as { signed_url?: string };
-  if (!body.signed_url) throw new Error("App Storage returned no signed URL");
-  return body.signed_url;
-}
-
-async function readStoredImage(bucketName: string, objectName: string): Promise<Buffer | null> {
-  const getUrl = await signedStorageUrl(bucketName, objectName, "GET");
-  const response = await fetch(getUrl, { signal: AbortSignal.timeout(30_000) });
   if (response.status === 404) return null;
+  if (response.status === 400) {
+    // Storage reports a missing object as a 400 whose body carries a 404 status.
+    const body = (await response.json().catch(() => null)) as { statusCode?: string; error?: string } | null;
+    if (body?.statusCode === "404" || /not.?found/i.test(body?.error ?? "")) return null;
+  }
   if (!response.ok) throw new Error("Could not read stored meal image");
   return Buffer.from(await response.arrayBuffer());
 }
 
-async function saveImage(bucketName: string, objectName: string, image: Buffer): Promise<void> {
-  const url = await signedStorageUrl(bucketName, objectName, "PUT");
-  const response = await fetch(url, {
-    method: "PUT",
-    headers: { "Content-Type": "image/png" },
+async function saveImage(location: StorageLocation, image: Buffer): Promise<void> {
+  const response = await fetch(location.objectUrl, {
+    method: "POST",
+    headers: { ...location.headers, "Content-Type": "image/png", "x-upsert": "true" },
     body: new Uint8Array(image),
     signal: AbortSignal.timeout(60_000),
   });
@@ -120,8 +115,7 @@ async function verifyImage(
 
 async function createAndPersistImage(
   meal: NonNullable<Awaited<ReturnType<typeof findOwnedMeal>>>,
-  bucketName: string,
-  objectName: string,
+  location: StorageLocation,
 ): Promise<Buffer> {
   const prompt = makePrompt(meal);
   const image = await generateImageBuffer(prompt, "1024x1024", "low");
@@ -134,7 +128,7 @@ async function createAndPersistImage(
     throw new Error(`Generated image did not match the saved meal: ${verification.reason}`);
   }
 
-  await saveImage(bucketName, objectName, image);
+  await saveImage(location, image);
   return image;
 }
 
@@ -169,8 +163,8 @@ router.get("/meals/:meal_id/image", requireAuth, async (req, res) => {
       return;
     }
 
-    const { bucketName, objectName } = privateObjectLocation(mealId);
-    const stored = await readStoredImage(bucketName, objectName);
+    const location = privateObjectLocation(mealId);
+    const stored = await readStoredImage(location);
     const image = stored?.length ? stored : await (async () => {
       const previousFailureUntil = failedRecently.get(mealId) ?? 0;
       if (previousFailureUntil > Date.now()) {
@@ -180,7 +174,7 @@ router.get("/meals/:meal_id/image", requireAuth, async (req, res) => {
 
       let pending = inFlight.get(mealId);
       if (!pending) {
-        pending = createAndPersistImage(meal, bucketName, objectName);
+        pending = createAndPersistImage(meal, location);
         inFlight.set(mealId, pending);
         void pending.then(
           () => failedRecently.delete(mealId),

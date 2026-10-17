@@ -292,7 +292,7 @@ describe("validated meal responses", () => {
     expect(first.body.meals.map((meal: { meal_id: string }) => meal.meal_id).sort())
       .toEqual(second.body.meals.map((meal: { meal_id: string }) => meal.meal_id).sort());
 
-    const cuisineCounts = first.body.meals.reduce<Record<string, number>>(
+    const cuisineCounts = (first.body.meals as Array<{ cuisine_type: string }>).reduce<Record<string, number>>(
       (counts: Record<string, number>, meal: { cuisine_type: string }) => {
         counts[meal.cuisine_type] = (counts[meal.cuisine_type] ?? 0) + 1;
         return counts;
