@@ -84,6 +84,17 @@ pnpm test            # api-server vitest
   refuses a URL matching `.env`'s DATABASE_URL (host, port, db, user).
   `PGSSLMODE` in `.env.test` is passed through.
 
+Test database: Homebrew `postgresql@17` (matches Supabase's 17.x), database
+`kidney_sidekick_test` on localhost, trust auth. `.env.test` holds
+`TEST_DATABASE_URL=postgres://<mac-user>@localhost:5432/kidney_sidekick_test`
+and `PGSSLMODE=disable`. To rebuild it, dump the Supabase structure with
+`pg_dump --schema-only --schema=public --no-owner --no-privileges`
+(credentials via PG* environment variables, never argv). Then remove the
+`CREATE SCHEMA public;` line and apply it with
+`psql -v ON_ERROR_STOP=1 --single-transaction` to a freshly created database.
+Never apply anything to the Supabase copy.
+`brew services stop postgresql@17` stops the server.
+
 ## Do not run here
 
 - Root `pnpm run build` (workspace-wide typecheck plus native builds).
