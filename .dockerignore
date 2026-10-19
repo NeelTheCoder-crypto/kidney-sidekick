@@ -1,0 +1,11 @@
+.git
+**/node_modules
+**/dist
+artifacts/mobile/web-dist
+.env
+.env.*
+*.dump
+attached_assets
+.local
+.cache
+.expo

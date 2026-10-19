@@ -95,6 +95,16 @@ and `PGSSLMODE=disable`. To rebuild it, dump the Supabase structure with
 Never apply anything to the Supabase copy.
 `brew services stop postgresql@17` stops the server.
 
+## Cloud Run (hosted test copy)
+
+`Dockerfile` builds the website and API bundle, then ships only
+`artifacts/api-server/dist`, `artifacts/mobile/web-dist`, `pnpm-workspace.yaml`
+and `certs/supabase-ca-2021.crt` (the public Supabase root CA). Cloud Run
+supplies PORT. Set the other variables in Cloud Run, with secrets in Secret
+Manager. DATABASE_URL there uses
+`sslmode=verify-full&sslrootcert=/app/certs/supabase-ca-2021.crt`. Deploys come
+from the `claude-migration` branch; `main` stays Replit's.
+
 ## Do not run here
 
 - Root `pnpm run build` (workspace-wide typecheck plus native builds).
