@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, date, real, timestamp, pgEnum } from "drizzle-orm/pg-core";
+import { pgTable, uuid, varchar, date, real, integer, timestamp, pgEnum } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -10,9 +10,11 @@ export const usersTable = pgTable("users", {
   username: varchar("username", { length: 50 }).notNull(),
   email: varchar("email", { length: 100 }).notNull().unique(),
   password_hash: varchar("password_hash", { length: 256 }).notNull(),
-  date_of_birth: date("date_of_birth").notNull(),
+  // Sign-up now asks for age instead; older accounts keep their date of birth and height.
+  date_of_birth: date("date_of_birth"),
+  birth_year: integer("birth_year"),
   gender: genderEnum("gender").notNull(),
-  height_cm: real("height_cm").notNull(),
+  height_cm: real("height_cm"),
   weight_kg: real("weight_kg").notNull(),
   ckd_stage: real("ckd_stage").notNull(),
   dialysis_type: dialysisTypeEnum("dialysis_type"),

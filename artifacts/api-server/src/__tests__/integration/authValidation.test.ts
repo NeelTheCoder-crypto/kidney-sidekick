@@ -8,9 +8,8 @@ const account = {
   username: "Signup validation",
   email: "signup-validation@example.invalid",
   password: "test-password-123",
-  date_of_birth: "1970-01-15",
+  age: 56,
   gender: "male",
-  height_cm: 175,
   weight_kg: 75,
   ckd_stage: 3,
 };
@@ -39,11 +38,11 @@ describe("signup validation feedback", () => {
   });
 
   it("identifies all rejected fields without echoing account values", async () => {
-    const res = await request(app).post("/api/auth/register").send({ ...account, height_cm: null, weight_kg: 0 });
+    const res = await request(app).post("/api/auth/register").send({ ...account, age: 101, weight_kg: 0 });
     expect(res.status).toBe(400);
-    expect(res.body.error).toContain("Height:");
+    expect(res.body.error).toContain("Age:");
     expect(res.body.error).toContain("Weight:");
-    expect(new ApiError(res.body.error, res.status, res.body.details).validationFields).toEqual(["height_cm", "weight_kg"]);
+    expect(new ApiError(res.body.error, res.status, res.body.details).validationFields).toEqual(["age", "weight_kg"]);
     expect(res.body.error).not.toContain(account.email);
     expect(res.body.error).not.toContain(account.password);
   });

@@ -35,9 +35,9 @@ export interface RegisterData {
   username: string;
   email: string;
   password: string;
-  date_of_birth: string;
+  /** Whole years; 100 means "100 or older". */
+  age: number;
   gender: "male" | "female" | "other";
-  height_cm: number;
   weight_kg: number;
   ckd_stage: number;
   dialysis_type?: "hemodialysis" | "peritoneal" | "home" | "none";

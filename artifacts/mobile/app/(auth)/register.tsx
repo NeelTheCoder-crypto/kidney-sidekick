@@ -10,6 +10,9 @@ import {
   ActivityIndicator,
   Alert,
   Platform,
+  Modal,
+  Pressable,
+  FlatList,
 } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -121,6 +124,15 @@ const EXCLUSION_CATEGORIES: Array<{ category: string; items: string[] }> = [
 
 type Step = 1 | 2 | 3 | 4 | 5;
 
+// Goals are calculated in kilograms; people enter pounds.
+const KG_PER_LB = 0.45359237;
+const MAX_AGE = 100;
+const AGE_OPTIONS = Array.from({ length: MAX_AGE }, (_, i) => i + 1);
+
+function ageLabel(age: number): string {
+  return age === MAX_AGE ? `${MAX_AGE} or older` : String(age);
+}
+
 interface Comorbidity {
   comorbidity_name: string;
   severity: "mild" | "moderate" | "severe";
@@ -131,10 +143,9 @@ interface FormData {
   email: string;
   password: string;
   confirmPassword: string;
-  date_of_birth: string;
+  age: number;
   gender: "male" | "female" | "other";
-  height_cm: string;
-  weight_kg: string;
+  weight_lb: string;
   ckd_stage: number;
   dialysis_type: "hemodialysis" | "peritoneal" | "home" | "none";
   calories_level: NutrientLevel;
@@ -163,10 +174,9 @@ export default function RegisterScreen() {
     email: "",
     password: "",
     confirmPassword: "",
-    date_of_birth: "",
+    age: 0,
     gender: "male",
-    height_cm: "",
-    weight_kg: "",
+    weight_lb: "",
      ckd_stage: 0,
     dialysis_type: "none",
     calories_level: "standard",
@@ -195,10 +205,8 @@ export default function RegisterScreen() {
   }
 
   function validateStep2(): string | null {
-     const birthday = new Date(`${form.date_of_birth}T00:00:00Z`);
-     if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date_of_birth) || Number.isNaN(birthday.getTime()) || birthday.toISOString().slice(0, 10) !== form.date_of_birth || birthday > new Date()) return "Enter a real date of birth as year-month-day, for example 1950-06-15.";
-    if (!form.height_cm || !Number.isFinite(Number(form.height_cm)) || Number(form.height_cm) <= 0) return "Enter a valid height in centimeters";
-    if (!form.weight_kg || !Number.isFinite(Number(form.weight_kg)) || Number(form.weight_kg) <= 0) return "Enter a valid weight in kilograms";
+    if (!form.age) return "Choose your age from the list.";
+    if (!form.weight_lb || !Number.isFinite(Number(form.weight_lb)) || Number(form.weight_lb) <= 0) return "Enter a valid weight in pounds";
     return null;
   }
 
@@ -237,10 +245,9 @@ export default function RegisterScreen() {
         username: form.username.trim(),
         email: form.email.trim().toLowerCase(),
         password: form.password,
-        date_of_birth: form.date_of_birth,
+        age: form.age,
         gender: form.gender,
-        height_cm: Number(form.height_cm),
-        weight_kg: Number(form.weight_kg),
+        weight_kg: Number(form.weight_lb) * KG_PER_LB,
         ckd_stage: form.ckd_stage,
         dialysis_type: form.dialysis_type,
         calories_level: form.calories_level,
@@ -260,7 +267,7 @@ export default function RegisterScreen() {
       if (err instanceof ApiError && err.status === 400) {
         const fieldSteps: Record<string, Step> = {
           username: 1, email: 1, password: 1,
-          date_of_birth: 2, gender: 2, height_cm: 2, weight_kg: 2,
+          age: 2, gender: 2, weight_kg: 2,
           ckd_stage: 3, dialysis_type: 3,
           calories_level: 4, protein_level: 4, potassium_level: 4,
           phosphorus_level: 4, sodium_level: 4, fluid_level: 4, food_exclusions: 4,
@@ -486,60 +493,65 @@ function Step1({ colors, form, update }: { colors: ReturnType<typeof useColors>;
   );
 }
 
-function computeAge(dob: string): number | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) return null;
-  const birth = new Date(dob);
-  if (isNaN(birth.getTime())) return null;
-  const today = new Date();
-  let age = today.getFullYear() - birth.getFullYear();
-  const m = today.getMonth() - birth.getMonth();
-  if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
-  return age > 0 && age < 130 ? age : null;
+function AgeDropdown({ colors, value, onChange }: { colors: ReturnType<typeof useColors>; value: number; onChange: (age: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const rowHeight = 56;
+
+  return (
+    <>
+      <TouchableOpacity
+        style={[fStyles.inputWrap, { borderColor: colors.border, backgroundColor: colors.background }]}
+        onPress={() => setOpen(true)}
+        accessibilityRole="button"
+        accessibilityLabel={value ? `Age: ${ageLabel(value)}. Change age` : "Choose your age"}
+      >
+        <Feather name="user" size={15} color={colors.mutedForeground} style={{ marginRight: 8 }} />
+        <Text style={[fStyles.input, styles.dropdownText, { color: value ? colors.foreground : colors.mutedForeground }]}>
+          {value ? ageLabel(value) : "Choose your age"}
+        </Text>
+        <Feather name="chevron-down" size={20} color={colors.mutedForeground} />
+      </TouchableOpacity>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setOpen(false)} accessibilityLabel="Close age list">
+          <Pressable style={[styles.modalSheet, { backgroundColor: colors.background, borderColor: colors.border }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.sectionLabel, { color: colors.foreground, marginBottom: 0 }]}>Your age</Text>
+              <TouchableOpacity onPress={() => setOpen(false)} style={fStyles.iconButton} accessibilityRole="button" accessibilityLabel="Close age list">
+                <Feather name="x" size={22} color={colors.foreground} />
+              </TouchableOpacity>
+            </View>
+            <FlatList
+              data={AGE_OPTIONS}
+              keyExtractor={(age) => String(age)}
+              getItemLayout={(_, index) => ({ length: rowHeight, offset: rowHeight * index, index })}
+              initialScrollIndex={value ? value - 1 : 0}
+              renderItem={({ item: age }) => (
+                <TouchableOpacity
+                  style={[styles.ageRow, { height: rowHeight, backgroundColor: age === value ? colors.secondary : "transparent" }]}
+                  onPress={() => { onChange(age); setOpen(false); }}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: age === value }}
+                  accessibilityLabel={ageLabel(age)}
+                >
+                  <Text style={[styles.choiceBtnText, { color: age === value ? colors.primary : colors.foreground }]}>{ageLabel(age)}</Text>
+                  {age === value && <Feather name="check" size={20} color={colors.primary} />}
+                </TouchableOpacity>
+              )}
+            />
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </>
+  );
 }
 
-function formatDateInput(raw: string): string {
-  const digits = raw.replace(/\D/g, "").slice(0, 8);
-  if (digits.length <= 4) return digits;
-  if (digits.length <= 6) return `${digits.slice(0, 4)}-${digits.slice(4)}`;
-  return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6)}`;
-}
-
-function Step2({ colors, form, update }: { colors: ReturnType<typeof useColors>; form: FormData; update: (k: keyof FormData, v: string) => void }) {
-  const age = computeAge(form.date_of_birth);
-
-  function handleDateChange(raw: string) {
-    update("date_of_birth", formatDateInput(raw));
-  }
-
+function Step2({ colors, form, update }: { colors: ReturnType<typeof useColors>; form: FormData; update: (k: keyof FormData, v: number | string) => void }) {
   return (
     <View>
       <Text style={[styles.stepTitle, { color: colors.foreground }]}>About you</Text>
        <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>We use this information to help show food goals. Your care team should check your goals.</Text>
-      <Field label="Date of Birth">
-        <View style={[fStyles.inputWrap, { borderColor: colors.border, backgroundColor: colors.background }]}>
-          <Feather name="calendar" size={15} color={colors.mutedForeground} style={{ marginRight: 8 }} />
-          <TextInput
-            style={[fStyles.input, { color: colors.foreground }]}
-            value={form.date_of_birth}
-            onChangeText={handleDateChange}
-             placeholder="Year-month-day"
-             accessibilityLabel="Date of birth, year-month-day"
-            placeholderTextColor={colors.mutedForeground}
-            keyboardType="numeric"
-            maxLength={10}
-          />
-          {form.date_of_birth.length > 0 && (
-            <Text style={[fStyles.dateMask, { color: colors.mutedForeground }]}>
-               {form.date_of_birth.length < 10 ? "YYYY-MM-DD".slice(form.date_of_birth.length) : ""}
-            </Text>
-          )}
-        </View>
-        {age !== null && (
-          <View style={[styles.ageBadge, { backgroundColor: colors.secondary }]}>
-            <Feather name="user" size={13} color={colors.primary} />
-            <Text style={[styles.ageText, { color: colors.primary }]}>Age: {age} years</Text>
-          </View>
-        )}
+      <Field label="Age">
+        <AgeDropdown colors={colors} value={form.age} onChange={(age) => update("age", age)} />
       </Field>
       <Field label="Gender">
         <View style={styles.choiceRow}>
@@ -557,19 +569,9 @@ function Step2({ colors, form, update }: { colors: ReturnType<typeof useColors>;
           ))}
         </View>
       </Field>
-      <View style={styles.row2}>
-        <View style={{ flex: 1 }}>
-           <Field label="Height in centimeters">
-             <InputBox label="Height in centimeters" value={form.height_cm} onChangeText={(v) => update("height_cm", v)} placeholder="170" keyboardType="numeric" icon="trending-up" colors={colors} selectTextOnFocus autoComplete="off" />
-          </Field>
-        </View>
-        <View style={{ width: 12 }} />
-        <View style={{ flex: 1 }}>
-           <Field label="Weight in kilograms">
-             <InputBox label="Weight in kilograms" value={form.weight_kg} onChangeText={(v) => update("weight_kg", v)} placeholder="70" keyboardType="numeric" icon="droplet" colors={colors} selectTextOnFocus autoComplete="off" />
-          </Field>
-        </View>
-      </View>
+      <Field label="Weight in pounds">
+        <InputBox label="Weight in pounds" value={form.weight_lb} onChangeText={(v) => update("weight_lb", v)} placeholder="155" keyboardType="decimal-pad" icon="droplet" colors={colors} selectTextOnFocus autoComplete="off" />
+      </Field>
     </View>
   );
 }
@@ -827,7 +829,6 @@ const fStyles = StyleSheet.create({
    label: { fontSize: 17, fontFamily: "Rubik_500Medium", marginBottom: 8 },
    inputWrap: { flexDirection: "row", alignItems: "center", borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 12, minHeight: 56 },
    input: { flex: 1, fontSize: 17, minHeight: 54, fontFamily: "Rubik_400Regular" },
-   dateMask: { fontSize: 16, fontFamily: "Rubik_400Regular", opacity: 0.35 },
    iconButton: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
 });
 
@@ -854,7 +855,6 @@ const styles = StyleSheet.create({
    choiceRow: { gap: 8 },
    choiceBtn: { minHeight: 50, borderRadius: 10, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
    choiceBtnText: { fontSize: 17, fontFamily: "Rubik_500Medium" },
-   row2: { gap: 12 },
   stageRow: { flexDirection: "row", gap: 8, marginBottom: 10 },
    stageBtn: { flex: 1, minHeight: 52, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
    stageBtnText: { fontSize: 18, fontFamily: "Rubik_700Bold" },
@@ -869,8 +869,11 @@ const styles = StyleSheet.create({
   chipGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
    chip: { paddingHorizontal: 16, minHeight: 50, justifyContent: "center", borderRadius: 20, borderWidth: 1.5 },
    chipText: { fontSize: 17, fontFamily: "Rubik_500Medium" },
-  ageBadge: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, alignSelf: "flex-start" },
-   ageText: { fontSize: 17, fontFamily: "Rubik_500Medium" },
+  dropdownText: { minHeight: 0, lineHeight: 24 },
+  modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)", alignItems: "center", justifyContent: "center", padding: 20 },
+  modalSheet: { width: "100%", maxWidth: 420, maxHeight: "80%", borderRadius: 16, borderWidth: 1.5, paddingHorizontal: 12, paddingBottom: 12 },
+  modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: 8 },
+  ageRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, borderRadius: 10 },
   nutrientCard: { borderWidth: 1.5, borderRadius: 14, padding: 14, marginBottom: 10 },
    nutrientHeader: { gap: 8, marginBottom: 12 },
   nutrientIconWrap: { width: 32, height: 32, borderRadius: 8, alignItems: "center", justifyContent: "center" },

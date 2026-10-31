@@ -16,8 +16,8 @@ const date = "2026-08-17";
 beforeAll(async () => {
   const result = await request(app).post("/api/auth/register").send({
     username: "Checker regression", email: `checker-${Date.now()}@example.invalid`,
-    password: "test-password-123", date_of_birth: "1970-01-15", gender: "male",
-    height_cm: 175, weight_kg: 75, ckd_stage: 3, dialysis_type: "none",
+    password: "test-password-123", age: 56, gender: "male",
+    weight_kg: 75, ckd_stage: 3, dialysis_type: "none",
   });
   expect(result.status).toBe(201);
   token = result.body.token;

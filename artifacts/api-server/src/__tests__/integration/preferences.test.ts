@@ -30,9 +30,8 @@ beforeAll(async () => {
       username: "Preferences Integration User",
       email: TEST_EMAIL,
       password: "test-password-123",
-      date_of_birth: "1970-01-15",
+      age: 56,
       gender: "other",
-      height_cm: 170,
       weight_kg: 70,
       ckd_stage: 4,
       dialysis_type: "none",
@@ -50,6 +49,15 @@ afterAll(async () => {
   if (testUserId) {
     await db.delete(usersTable).where(eq(usersTable.user_id, testUserId));
   }
+});
+
+describe("signup profile", () => {
+  it("stores the birth year from the chosen age and no height or birthday", async () => {
+    const [user] = await db.select().from(usersTable).where(eq(usersTable.user_id, testUserId));
+    expect(user.birth_year).toBe(new Date().getUTCFullYear() - 56);
+    expect(user.date_of_birth).toBeNull();
+    expect(user.height_cm).toBeNull();
+  });
 });
 
 describe("validated preference responses", () => {
