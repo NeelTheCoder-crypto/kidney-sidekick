@@ -1,13 +1,13 @@
-# Kidney Sidekick: local copy on Supabase
+# Kidney Sidekick
 
-An independent local/test copy of the Replit app, backed by a restored Supabase
-snapshot (taken from the Replit workspace DB, not verified against production;
-not a live sync). Background: docs/LOCAL_COPY_PLAN.md.
+Web app hosted on Google Cloud Run, backed by Supabase (Postgres and Storage).
+It began as a Replit app; Replit is no longer used. The Supabase database,
+restored from a Replit workspace snapshot, is now the real database.
+Background: docs/LOCAL_COPY_PLAN.md.
 
 ## Safety rules
 
-- Never use the original Replit DATABASE_URL here. Never change the live Replit
-  secrets, database, or publishing configuration.
+- Never use the original Replit DATABASE_URL here.
 - Do not run `drizzle-kit push`, `pnpm --filter @workspace/db run push` /
   `push-force`, or `scripts/post-merge.sh`. Do not change schema or data, or
   restore over existing data, without explicit approval.
@@ -16,7 +16,7 @@ not a live sync). Background: docs/LOCAL_COPY_PLAN.md.
   medical documents and private logs out of Git.
 - Keep the custom bcrypt/JWT auth and the API's per-user ownership filters.
   Do not add anon/authenticated RLS or Storage policies to account/health data.
-- Before spending on AI calls (text, gpt-image-1, transcription), ask first.
+- Before spending on AI calls (text, image generation, transcription), ask first.
 
 ## Layout
 
@@ -25,9 +25,11 @@ pnpm workspace (Node 24, pnpm 10.26.1 pinned via `packageManager`):
 - `artifacts/api-server`: Express API; also serves the exported website.
 - `artifacts/mobile`: Expo/React Native app; browser export in `web-dist/`.
 - `artifacts/mockup-sandbox`: design sandbox (not needed for the product).
-- `lib/db`: pg + Drizzle, reads DATABASE_URL. `lib/integrations-openai-ai-server`:
-  shared lazy OpenAI client. `lib/api-spec`, `lib/api-zod`, `lib/api-client-react`:
-  OpenAPI contracts and generated clients.
+- `lib/db`: pg + Drizzle, reads DATABASE_URL. Schema changes are hand-written
+  SQL in `lib/db/migrations/`: apply to the test DB first, then Supabase (with
+  approval). `lib/integrations-openai-ai-server`: shared lazy OpenAI client.
+  `lib/api-spec`, `lib/api-zod`, `lib/api-client-react`: OpenAPI contracts and
+  generated clients.
 
 ## Environment (root `.env`, names only)
 
@@ -39,6 +41,7 @@ pnpm workspace (Node 24, pnpm 10.26.1 pinned via `packageManager`):
 | SESSION_SECRET | Local-only JWT secret; required when NODE_ENV=production |
 | OPENAI_API_KEY | Optional; AI routes fail gracefully without it. Old `AI_INTEGRATIONS_OPENAI_*` names still work |
 | OPENAI_BASE_URL | Optional; defaults to api.openai.com |
+| OPENAI_IMAGE_MODEL | Optional; meal images, defaults to `gpt-image-2` (`gpt-image-1` was shut down 2026-10-23) |
 | SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY | Server-only; meal images in private Storage |
 | SUPABASE_STORAGE_BUCKET | Optional; defaults to `meal-images` (private bucket) |
 | USDA_API_KEY | Optional; USDA food lookups |
@@ -95,7 +98,7 @@ and `PGSSLMODE=disable`. To rebuild it, dump the Supabase structure with
 Never apply anything to the Supabase copy.
 `brew services stop postgresql@17` stops the server.
 
-## Cloud Run (hosted test copy)
+## Cloud Run (main website)
 
 `Dockerfile` builds the website and API bundle, then ships only
 `artifacts/api-server/dist`, `artifacts/mobile/web-dist`, `pnpm-workspace.yaml`
@@ -104,6 +107,30 @@ supplies PORT. Set the other variables in Cloud Run, with secrets in Secret
 Manager. DATABASE_URL there uses
 `sslmode=verify-full&sslrootcert=/app/certs/supabase-ca-2021.crt`. Deploys come
 from the `claude-migration` branch; `main` stays Replit's.
+
+- Service `kidney-sidekick-git`, project `kidney-sidekick`, region `us-east1`
+  (Supabase is AWS us-east-1): https://kidney-sidekick-git-1061683964681.us-east1.run.app
+- Every push to `claude-migration` triggers Cloud Build and a redeploy
+  (about 30 minutes). Roll back via Cloud Run → Revisions.
+- Free-tier settings: request-based billing, min instances 0, max 1. Runtime
+  and build both use the default compute service account.
+- The hosted site and the local server share the same (real) Supabase
+  database. Use the local test DB (a second server on another port) for
+  destructive testing.
+
+## Current status (2026-10-31)
+
+- The Cloud Run site is the main website (web only). Replit is gone and had no
+  real users, so no production data needed migrating.
+- Deploys come from `claude-migration`; `main` holds the old Replit history.
+  Don't push to `main` until the branches are deliberately consolidated.
+  PR #1 stays open, unmerged.
+- To check in Cloud Run: service and revision scaling both min 0 / max 1,
+  no leading space in SUPABASE_URL, and an Artifact Registry cleanup policy
+  (keep the 2 most recent images).
+- Not started (only on request): App Store and Play Store builds with EAS
+  (replacing the Replit mobile build scripts), a custom domain before the store
+  apps ship, tighter CORS, a separate build service account.
 
 ## Do not run here
 
@@ -116,7 +143,6 @@ from the `claude-migration` branch; `main` stays Replit's.
 ## Known gaps
 
 - Meal images saved on Replit were not in the dump; they regenerate on demand
-  (AI cost) once Storage and OpenAI are configured.
+  (AI cost).
 - Restaurant data comes from public Google Sheets; food data from USDA.
   Both need network access.
-- Any move of the live app needs a separate approved cutover and rollback plan.
