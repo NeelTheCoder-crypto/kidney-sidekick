@@ -99,7 +99,7 @@ async function verifyImage(
           },
           {
             type: "text",
-            text: `Saved meal: ${mealName}\nKey ingredients: ${ingredientNames.join(", ") || "not specified"}\nPreparation and serving style: ${preparation || "one plated serving"}\nDoes the image grossly mismatch the named dish, key visible ingredients, or serving style?`,
+            text: `Saved meal: ${mealName}\nKey ingredients: ${ingredientNames.join(", ") || "not specified"}\nPreparation and serving style: ${preparation || "one plated serving"}\nSet "matches" to true unless the image grossly mismatches the named dish, key visible ingredients, or serving style.`,
           },
         ],
       },

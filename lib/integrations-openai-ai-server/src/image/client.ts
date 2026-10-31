@@ -5,13 +5,18 @@ import { Buffer } from "node:buffer";
 
 export { openai };
 
+// gpt-image-1 was shut down on 2026-10-23; override when this model is retired too.
+function imageModel(): string {
+  return process.env.OPENAI_IMAGE_MODEL || "gpt-image-2";
+}
+
 export async function generateImageBuffer(
   prompt: string,
   size: "1024x1024" | "512x512" | "256x256" = "1024x1024",
   quality?: "low" | "medium" | "high",
 ): Promise<Buffer> {
   const response = await openai.images.generate({
-    model: "gpt-image-1",
+    model: imageModel(),
     prompt,
     size,
     ...(quality ? { quality } : {}),
@@ -34,7 +39,7 @@ export async function editImages(
   );
 
   const response = await openai.images.edit({
-    model: "gpt-image-1",
+    model: imageModel(),
     image: images,
     prompt,
   });
